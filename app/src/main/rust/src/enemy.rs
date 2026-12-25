@@ -217,14 +217,11 @@ fn spawn_enemy_wavy_shot(
 
 #[inline(always)]
 fn wrap_angle_diff(target: f32, current: f32) -> f32 {
-    let mut diff = target - current;
-    while diff < -std::f32::consts::PI {
-        diff += std::f32::consts::TAU;
+    let diff = target - current;
+    if !diff.is_finite() {
+        return 0.0;
     }
-    while diff > std::f32::consts::PI {
-        diff -= std::f32::consts::TAU;
-    }
-    diff
+    (diff + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
 }
 
 impl Enemy {
@@ -368,6 +365,16 @@ impl Enemy {
         self.anchor != EnemyAnchor::FreeFlying
     }
 
+    /// Devuelve `true` si el enemigo ha salido de los márgenes generosos del viewport,
+    /// armonizados con `level.rs` y `game.rs` para evitar purgas prematuras al spawnear fuera de pantalla.
+    #[inline(always)]
+    pub fn is_offscreen(&self, screen_w: f32, screen_h: f32) -> bool {
+        self.x < -190.0
+            || self.x > screen_w + 220.0
+            || self.y < -210.0
+            || self.y > screen_h + 210.0
+    }
+
     /// Devuelve `true` si `self.front_shield` está activo y el proyectil en `(bullet_x, bullet_y)`
     /// impacta desde el hemisferio frontal (dentro de ~70° de `self.heading` o el lado `-x`).
     /// Recompensa flanquear con Satélites 360°, girar 180° tras él, Láser perforante o Misiles Homing.
@@ -378,13 +385,14 @@ impl Enemy {
         let dx = bullet_x - self.x;
         let dy = bullet_y - self.y;
         let dist_sq = dx * dx + dy * dy;
-        if dist_sq < 0.0001 {
+        if !dist_sq.is_finite() || dist_sq < 0.0001 {
             return false;
         }
         let is_vertical = self.vy.abs() > self.vx.abs() * 1.15 && self.vy.abs() > 25.0;
-        let (fx, fy) = if is_vertical {
+        let heading_valid = self.heading.is_finite();
+        let (fx, fy) = if heading_valid && is_vertical {
             (self.heading.cos(), self.heading.sin())
-        } else if self.heading.cos().abs() > 0.25 {
+        } else if heading_valid && self.heading.cos().abs() > 0.25 {
             (self.heading.cos(), self.heading.sin())
         } else {
             (-1.0, 0.0)
@@ -929,7 +937,7 @@ impl Enemy {
                 // En el ápice del arco despliega las aletas (`telegraph_timer > 0`) y dispara
                 // un nítido abanico de 3 dardos de escama/hidro-plasma:
                 // - Variante 1 (Abadox): BulletType::BioAcid bioluminiscente
-                // - Variantes 0/2 (Aero / Quantum): BulletType::EnemyPlasma cian/dorado o carmesí/cian
+                // - Variantes 0/2 (Aero / Quantum): BulletType::ScalePlasma iridiscente cian/dorado o carmesí/cian
                 EnemyType::CyberFlyingFish => {
                     self.telegraph_timer = self.telegraph_timer.max(0.32);
                     for i in -1..=1 {
@@ -961,7 +969,7 @@ impl Enemy {
                                     345.0,
                                     5.5,
                                     13.0,
-                                    BulletType::EnemyPlasma,
+                                    BulletType::ScalePlasma,
                                     col,
                                 );
                             }
@@ -975,7 +983,7 @@ impl Enemy {
                                     325.0,
                                     5.5,
                                     12.0,
-                                    BulletType::EnemyPlasma,
+                                    BulletType::ScalePlasma,
                                     col,
                                 );
                             }
@@ -1216,11 +1224,7 @@ impl Enemy {
             }
         }
 
-        if self.x < -140.0
-            || self.x > screen_w + 150.0
-            || self.y < -170.0
-            || self.y > screen_h + 170.0
-        {
+        if self.is_offscreen(screen_w, screen_h) {
             self.active = false;
         }
     }

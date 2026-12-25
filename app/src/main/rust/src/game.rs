@@ -1,26 +1,30 @@
 //! Bucle Principal del Juego (Master Game Loop) de IA Rebellion
-//! Orquesta lógica de juego, colisiones, 8 niveles, 8 jefes, audio y multijugador
+//! Orquesta lógica de juego, narrativa, cinemáticas, colisiones, 8 niveles, 8 jefes, audio NES y multijugador
 
 use std::sync::{Arc, Mutex};
-use crate::audio::{AudioEngine, SoundEffect};
-use crate::level::{LevelManager, StagePhase};
+use crate::audio::{AudioEngine, MusicTrack, SoundEffect};
 use crate::boss::Boss;
 use crate::bullet::{Bullet, BulletOwner, BulletType};
 use crate::enemy::{Enemy, EnemyAnchor, EnemyType, Item, ItemType};
+use crate::level::{LevelManager, StagePhase};
 use crate::multiplayer::MultiplayerManager;
 use crate::player::{Player, WeaponType};
 use crate::renderer::Renderer;
+use crate::story::{self, DialogueBeat};
 use crate::touch::TouchControls;
 use crate::ui;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GameState {
     TitleMenu,
+    Prologue,
     MultiplayerMenu,
     SettingsMenu,
     StageIntro,
     InGame,
+    BossIntro,
     BossBattle,
+    BossDying,
     Paused,
     StageClear,
     GameOver,
@@ -47,7 +51,23 @@ pub struct Game {
 
     pub total_score: u32,
     pub paused_from_boss: bool,
+    pub paused_return_state: GameState,
     pub settings_from_pause: bool,
+
+    // Narrativa, cinemáticas y transmisiones tácticas de radio
+    pub prologue_slide: usize,
+    pub prologue_timer: f32,
+    pub victory_slide: usize,
+    pub victory_timer: f32,
+    pub victory_credits: bool,
+    pub radio_beat: Option<DialogueBeat>,
+    pub radio_timer: f32,
+    pub radio_blip_accum: f32,
+    pub boss_dying_explosion_accum: f32,
+    pub prev_satellite_lock: bool,
+
+    // Bandera de un fotograma para reportar uso de EMP al paquete Bluetooth
+    bomb_fired_this_frame: bool,
 
     // Feedback inmediato de recogida de power-ups (HUD toast)
     pub pickup_notice: String,
@@ -62,6 +82,11 @@ pub struct Game {
 impl Game {
     pub fn new_with_audio(w: usize, h: usize, audio_engine: Arc<Mutex<AudioEngine>>) -> Self {
         let h_f = h as f32;
+
+        if let Ok(mut engine) = audio_engine.lock() {
+            engine.set_paused_duck(false);
+            engine.set_track(MusicTrack::TitleTheme);
+        }
 
         let p1 = Player::new(0, 160.0, h_f * 0.5);
         let players = vec![p1];
@@ -83,7 +108,19 @@ impl Game {
             multiplayer: MultiplayerManager::new(true, 0),
             total_score: 0,
             paused_from_boss: false,
+            paused_return_state: GameState::InGame,
             settings_from_pause: false,
+            prologue_slide: 0,
+            prologue_timer: 0.0,
+            victory_slide: 0,
+            victory_timer: 0.0,
+            victory_credits: false,
+            radio_beat: None,
+            radio_timer: 0.0,
+            radio_blip_accum: 0.0,
+            boss_dying_explosion_accum: 0.0,
+            prev_satellite_lock: false,
+            bomb_fired_this_frame: false,
             pickup_notice: String::new(),
             pickup_notice_timer: 0.0,
             pickup_notice_color: ui::GOLD,
@@ -106,6 +143,15 @@ impl Game {
     }
 
     #[inline(always)]
+    pub fn play_sfx_panned(&self, sfx: SoundEffect, world_x: f32) {
+        let w = (self.width as f32).max(1.0);
+        let pan = ((world_x / w) * 2.0 - 1.0).clamp(-0.9, 0.9);
+        if let Ok(mut engine) = self.audio_engine.lock() {
+            engine.play_sfx_panned(sfx, pan);
+        }
+    }
+
+    #[inline(always)]
     pub fn trigger_sfx(audio: &Arc<Mutex<AudioEngine>>, sfx: SoundEffect) {
         if let Ok(mut engine) = audio.lock() {
             engine.play_sfx(sfx);
@@ -113,9 +159,37 @@ impl Game {
     }
 
     #[inline(always)]
+    pub fn trigger_sfx_panned(
+        audio: &Arc<Mutex<AudioEngine>>,
+        sfx: SoundEffect,
+        world_x: f32,
+        width: usize,
+    ) {
+        let w = (width as f32).max(1.0);
+        let pan = ((world_x / w) * 2.0 - 1.0).clamp(-0.9, 0.9);
+        if let Ok(mut engine) = audio.lock() {
+            engine.play_sfx_panned(sfx, pan);
+        }
+    }
+
+    #[inline(always)]
+    pub fn set_track(&self, track: MusicTrack) {
+        if let Ok(mut engine) = self.audio_engine.lock() {
+            engine.set_track(track);
+        }
+    }
+
+    #[inline(always)]
+    pub fn set_paused_duck(&self, duck: bool) {
+        if let Ok(mut engine) = self.audio_engine.lock() {
+            engine.set_paused_duck(duck);
+        }
+    }
+
+    #[inline(always)]
     pub fn set_stage_theme(&mut self, stage: u8) {
         if let Ok(mut engine) = self.audio_engine.lock() {
-            engine.stage_theme = stage;
+            engine.set_stage_theme(stage);
         }
     }
 
@@ -133,29 +207,357 @@ impl Game {
         self.renderer.resize(w, h);
     }
 
-    /// Reinicia completamente una nueva campaña desde el Nivel 1 con todas las vidas, bombas y armas restauradas
+    #[inline]
+    fn typewriter_duration(beat: &DialogueBeat) -> f32 {
+        let total_chars: usize = beat.lines.iter().map(|line| line.chars().count()).sum();
+        ((total_chars as f32) / 34.0)
+            .min(beat.duration * 0.72)
+            .max(0.6)
+    }
+
+    fn update_radio_beat(&mut self, dt: f32) {
+        if let Some(beat) = self.radio_beat {
+            self.radio_timer += dt;
+            if self.radio_timer < Self::typewriter_duration(&beat) {
+                self.radio_blip_accum += dt;
+                if self.radio_blip_accum >= 0.14 {
+                    self.radio_blip_accum -= 0.14;
+                    self.play_sfx(SoundEffect::DialogueBlip);
+                }
+            }
+            if self.radio_timer >= beat.duration {
+                self.radio_beat = None;
+                self.radio_timer = 0.0;
+                self.radio_blip_accum = 0.0;
+            }
+        }
+    }
+
+    fn sync_renderer_camera(&mut self) {
+        self.renderer.stage_progress = self.level_manager.stage_progress;
+        self.renderer.scroll_x = self.level_manager.scroll_x;
+        self.renderer.scroll_y = self.level_manager.scroll_y;
+        self.renderer.scroll_vx = self.level_manager.scroll_vx;
+        self.renderer.scroll_vy = self.level_manager.scroll_vy;
+        self.renderer.stage_phase = self.level_manager.current_phase;
+        self.renderer.horiz_scroll_x = self.level_manager.horiz_scroll_x;
+        self.renderer.shaft_scroll_y = self.level_manager.shaft_scroll_y;
+        self.renderer.shaft_blend = self.level_manager.shaft_blend;
+        self.renderer.chamber_blend = self.level_manager.chamber_blend;
+        self.renderer.turn_hint = self.level_manager.turn_hint;
+    }
+
+    fn start_prologue(&mut self) {
+        self.touch_controls.reset();
+        self.prev_satellite_lock = false;
+        self.radio_beat = None;
+        self.radio_timer = 0.0;
+        self.radio_blip_accum = 0.0;
+        self.prologue_slide = 0;
+        self.prologue_timer = 0.0;
+        self.state = GameState::Prologue;
+        self.state_timer = 0.0;
+        self.set_paused_duck(false);
+        self.set_track(MusicTrack::PrologueTheme);
+    }
+
+    fn advance_prologue_slide(&mut self) {
+        if self.prologue_slide + 1 < story::PROLOGUE_SLIDES.len() {
+            self.prologue_slide += 1;
+            self.prologue_timer = 0.0;
+            self.radio_blip_accum = 0.0;
+        } else {
+            self.start_new_campaign();
+        }
+    }
+
+    fn advance_victory_slide(&mut self) {
+        if self.victory_slide + 1 < story::ENDING_SLIDES.len() {
+            self.victory_slide += 1;
+            self.victory_timer = 0.0;
+            self.radio_blip_accum = 0.0;
+        } else {
+            self.victory_credits = true;
+            self.victory_timer = 0.0;
+            self.radio_blip_accum = 0.0;
+        }
+    }
+
+    fn pause_game(&mut self) {
+        if !matches!(
+            self.state,
+            GameState::InGame | GameState::BossIntro | GameState::BossBattle
+        ) {
+            return;
+        }
+        self.paused_return_state = self.state;
+        self.paused_from_boss = matches!(self.state, GameState::BossIntro | GameState::BossBattle);
+        self.state = GameState::Paused;
+        self.state_timer = 0.0;
+        self.touch_controls.reset();
+        self.prev_satellite_lock = false;
+        self.set_paused_duck(true);
+        self.play_sfx(SoundEffect::UiBack);
+    }
+
+    fn resume_game(&mut self) {
+        let resume_state = match self.paused_return_state {
+            GameState::InGame | GameState::BossIntro | GameState::BossBattle => {
+                self.paused_return_state
+            }
+            _ => {
+                if self.paused_from_boss {
+                    GameState::BossBattle
+                } else {
+                    GameState::InGame
+                }
+            }
+        };
+        self.state = resume_state;
+        self.set_paused_duck(false);
+        self.play_sfx(SoundEffect::UiConfirm);
+    }
+
+    fn return_to_title_menu(&mut self) {
+        self.touch_controls.reset();
+        self.prev_satellite_lock = false;
+        self.radio_beat = None;
+        self.radio_timer = 0.0;
+        self.radio_blip_accum = 0.0;
+        self.boss = None;
+        self.enemies.clear();
+        self.items.clear();
+        self.bullets.clear();
+        self.settings_from_pause = false;
+        self.paused_from_boss = false;
+        self.paused_return_state = GameState::InGame;
+        self.state = GameState::TitleMenu;
+        self.state_timer = 0.0;
+        self.set_paused_duck(false);
+        self.set_track(MusicTrack::TitleTheme);
+    }
+
+    fn begin_stage_gameplay(&mut self) {
+        let stage = self.level_manager.current_stage;
+        self.state = GameState::InGame;
+        self.state_timer = 0.0;
+        self.set_stage_theme(stage);
+        self.play_sfx(SoundEffect::ThrusterBurst);
+    }
+
+    fn enter_boss_intro(&mut self, w_f: f32, h_f: f32) {
+        let stage = self.level_manager.current_stage;
+        self.state = GameState::BossIntro;
+        self.state_timer = 0.0;
+        self.boss = Some(Boss::new_for_stage(stage, w_f, h_f));
+        self.level_manager.transition_timer = 0.0;
+        self.level_manager.transition_text = "";
+        self.touch_controls.reset();
+        self.prev_satellite_lock = false;
+        self.play_sfx(SoundEffect::BossAlarm);
+        let boss_track = if stage >= 8 {
+            MusicTrack::FinalBossTheme
+        } else {
+            MusicTrack::BossTheme
+        };
+        self.set_track(boss_track);
+        self.radio_beat = Some(story::stage_dossier(stage).boss_intro_beat);
+        self.radio_timer = 0.0;
+        self.radio_blip_accum = 0.0;
+        self.play_sfx(SoundEffect::DialogueBlip);
+    }
+
+    fn begin_boss_battle(&mut self) {
+        self.state = GameState::BossBattle;
+        self.state_timer = 0.0;
+        self.radio_beat = None;
+        self.radio_timer = 0.0;
+        self.radio_blip_accum = 0.0;
+    }
+
+    fn enter_boss_dying(&mut self) {
+        let stage = self.level_manager.current_stage;
+        self.state = GameState::BossDying;
+        self.state_timer = 0.0;
+        self.boss_dying_explosion_accum = 0.0;
+
+        // Limpiar balas enemigas/jefe y esbirros restantes
+        self.bullets
+            .retain(|b| !matches!(b.owner, BulletOwner::Enemy | BulletOwner::Boss));
+        for e in self.enemies.iter_mut() {
+            if e.active {
+                e.active = false;
+                self.renderer.add_explosion(e.x, e.y, 10, 0xFFFF6600);
+            }
+        }
+        self.enemies.clear();
+
+        if let Some((bx, by)) = self.boss.as_ref().map(|b| (b.x, b.y)) {
+            self.renderer.add_explosion(bx, by, 34, 0xFFFF4500);
+            self.play_sfx_panned(SoundEffect::BossExplosion, bx);
+        }
+
+        self.radio_beat = Some(story::stage_dossier(stage).clear_beat);
+        self.radio_timer = 0.0;
+        self.radio_blip_accum = 0.0;
+    }
+
+    fn enter_game_over(&mut self) {
+        self.state = GameState::GameOver;
+        self.state_timer = 0.0;
+        self.touch_controls.reset();
+        self.prev_satellite_lock = false;
+        self.radio_beat = None;
+        self.radio_timer = 0.0;
+        self.radio_blip_accum = 0.0;
+        self.set_paused_duck(false);
+        self.set_track(MusicTrack::GameOver);
+    }
+
+    /// Reinicia completamente una nueva campaña desde el Nivel 1 respetando el loadout de cada operador
     pub fn start_new_campaign(&mut self) {
         let h_f = self.height as f32;
         self.total_score = 0;
 
-        let count = (self.multiplayer.local_player_id + 1).clamp(1, 4) as usize;
+        let local_id = self.multiplayer.local_player_id as usize;
+        let max_connected = self
+            .multiplayer
+            .connected_players
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &c)| if c { Some(i) } else { None })
+            .max()
+            .unwrap_or(0);
+        let count = (local_id.max(max_connected) + 1).clamp(1, 4);
+
         self.players.clear();
         for id in 0..count {
             let py = (h_f * 0.5 + (id as f32) * 52.0).clamp(90.0, h_f - 90.0);
             let px = 150.0 - (id as f32) * 22.0;
+            // Player::new ya aplica `apply_operator_loadout()` (Arnold=Vulcan+110HP,
+            // Sigourney=Laser, Jax=Spread+490 speed, Orion=Homing+4 EMP)
             let mut p = Player::new(id as u8, px, py);
             p.lives = 3;
-            p.bombs = 3;
-            p.health = p.max_health;
-            p.weapon = WeaponType::Vulcan;
             p.weapon_power = 1;
             p.score = 0;
-            p.active = id == (self.multiplayer.local_player_id as usize);
+            p.active = id == local_id
+                || self
+                    .multiplayer
+                    .connected_players
+                    .get(id)
+                    .copied()
+                    .unwrap_or(false);
             p.facing_right = true;
+            p.reset_pose();
             self.players.push(p);
         }
 
         self.start_game(1);
+    }
+
+    /// Continúa la campaña desde la fase actual tras un Game Over restaurando al operador local
+    pub fn retry_current_stage(&mut self) {
+        let stage = self.level_manager.current_stage.clamp(1, 8);
+        let local_id = self.multiplayer.local_player_id as usize;
+        let h_f = self.height as f32;
+
+        while self.players.len() <= local_id {
+            let next_id = self.players.len() as u8;
+            let py = (h_f * 0.5 + (next_id as f32) * 52.0).clamp(90.0, h_f - 90.0);
+            self.players.push(Player::new(next_id, 150.0, py));
+        }
+
+        let is_multiplayer_squad = self
+            .multiplayer
+            .connected_players
+            .iter()
+            .filter(|&&c| c)
+            .count()
+            > 1;
+
+        for (idx, p) in self.players.iter_mut().enumerate() {
+            let should_be_active = if is_multiplayer_squad {
+                idx == local_id
+                    || self
+                        .multiplayer
+                        .connected_players
+                        .get(idx)
+                        .copied()
+                        .unwrap_or(false)
+            } else {
+                idx == local_id
+            };
+            p.active = should_be_active;
+            if should_be_active {
+                p.apply_operator_loadout();
+                p.lives = 3;
+                p.health = p.max_health;
+                p.weapon_power = 1;
+                p.invulnerable_timer = 2.0;
+                p.facing_right = true;
+                p.reset_pose();
+            }
+        }
+
+        self.start_game(stage);
+    }
+
+    /// Navegación y pausa limpia para el botón Atrás de Android (`AKEYCODE_BACK`).
+    /// Retorna `true` si el evento fue consumido por el juego, o `false` en `TitleMenu` para salir.
+    pub fn on_back_pressed(&mut self) -> bool {
+        match self.state {
+            GameState::TitleMenu => false,
+            GameState::Prologue => {
+                self.play_sfx(SoundEffect::UiBack);
+                self.return_to_title_menu();
+                true
+            }
+            GameState::MultiplayerMenu => {
+                self.play_sfx(SoundEffect::UiBack);
+                self.state = GameState::TitleMenu;
+                self.state_timer = 0.0;
+                true
+            }
+            GameState::SettingsMenu => {
+                self.play_sfx(SoundEffect::UiBack);
+                self.state = if self.settings_from_pause {
+                    GameState::Paused
+                } else {
+                    GameState::TitleMenu
+                };
+                self.state_timer = 0.0;
+                true
+            }
+            GameState::InGame | GameState::BossIntro | GameState::BossBattle => {
+                self.pause_game();
+                true
+            }
+            GameState::Paused => {
+                self.resume_game();
+                true
+            }
+            GameState::StageIntro => {
+                if self.state_timer >= 0.4 {
+                    self.play_sfx(SoundEffect::UiConfirm);
+                    self.begin_stage_gameplay();
+                }
+                true
+            }
+            GameState::BossDying => true,
+            GameState::StageClear => {
+                if self.state_timer >= 0.5 {
+                    let next_stage = self.level_manager.current_stage + 1;
+                    self.play_sfx(SoundEffect::UiConfirm);
+                    self.start_game(next_stage);
+                }
+                true
+            }
+            GameState::GameOver | GameState::Victory => {
+                self.play_sfx(SoundEffect::UiBack);
+                self.return_to_title_menu();
+                true
+            }
+        }
     }
 
     /// Evento táctil: dedo presiona la pantalla (Jugador.java toquePresionado)
@@ -165,20 +567,31 @@ impl Game {
 
         match self.state {
             GameState::TitleMenu => {
-                // Layout compartido: el rectángulo dibujado es el mismo que responde al toque.
                 let layout = ui::TitleLayout::new(w_f, h_f);
                 if layout.start.contains(x, y) {
-                    self.play_sfx(SoundEffect::PowerUp);
-                    self.start_new_campaign();
+                    self.play_sfx(SoundEffect::UiConfirm);
+                    self.start_prologue();
                 } else if layout.multiplayer.contains(x, y) {
-                    self.play_sfx(SoundEffect::SatelliteLock);
+                    self.play_sfx(SoundEffect::UiConfirm);
                     self.state = GameState::MultiplayerMenu;
                     self.state_timer = 0.0;
                 } else if layout.settings.contains(x, y) {
-                    self.play_sfx(SoundEffect::SatelliteLock);
+                    self.play_sfx(SoundEffect::UiConfirm);
                     self.settings_from_pause = false;
                     self.state = GameState::SettingsMenu;
                     self.state_timer = 0.0;
+                }
+                return;
+            }
+            GameState::Prologue => {
+                let layout = ui::PrologueLayout::new(w_f, h_f);
+                if layout.skip_btn.expanded(8.0).contains(x, y) {
+                    self.play_sfx(SoundEffect::UiBack);
+                    self.start_new_campaign();
+                } else if layout.next_btn.expanded(8.0).contains(x, y) || self.prologue_timer >= 0.4
+                {
+                    self.play_sfx(SoundEffect::UiConfirm);
+                    self.advance_prologue_slide();
                 }
                 return;
             }
@@ -187,29 +600,29 @@ impl Game {
 
                 if layout.host.contains(x, y) {
                     self.set_multiplayer(true, 0);
-                    self.play_sfx(SoundEffect::SatelliteLock);
+                    self.play_sfx(SoundEffect::UiMove);
                     return;
                 }
                 if layout.client.contains(x, y) {
                     let pid = self.multiplayer.local_player_id.max(1);
                     self.set_multiplayer(false, pid);
-                    self.play_sfx(SoundEffect::SatelliteLock);
+                    self.play_sfx(SoundEffect::UiMove);
                     return;
                 }
 
                 for (idx, slot) in layout.slots.iter().enumerate() {
                     if slot.contains(x, y) {
                         self.set_multiplayer(idx == 0, idx as u8);
-                        self.play_sfx(SoundEffect::PowerUp);
+                        self.play_sfx(SoundEffect::UiMove);
                         return;
                     }
                 }
 
                 if layout.start.contains(x, y) {
-                    self.play_sfx(SoundEffect::PowerUp);
-                    self.start_new_campaign();
+                    self.play_sfx(SoundEffect::UiConfirm);
+                    self.start_prologue();
                 } else if layout.back.contains(x, y) {
-                    self.play_sfx(SoundEffect::Ricochet);
+                    self.play_sfx(SoundEffect::UiBack);
                     self.state = GameState::TitleMenu;
                     self.state_timer = 0.0;
                 }
@@ -222,14 +635,14 @@ impl Game {
                     if let Ok(mut engine) = self.audio_engine.lock() {
                         engine.music_enabled = !engine.music_enabled;
                     }
-                    self.play_sfx(SoundEffect::SatelliteLock);
+                    self.play_sfx(SoundEffect::UiMove);
                 } else if layout.sfx.contains(x, y) {
                     if let Ok(mut engine) = self.audio_engine.lock() {
                         engine.sfx_enabled = !engine.sfx_enabled;
                     }
-                    self.play_sfx(SoundEffect::SatelliteLock);
+                    self.play_sfx(SoundEffect::UiMove);
                 } else if layout.back.contains(x, y) {
-                    self.play_sfx(SoundEffect::Ricochet);
+                    self.play_sfx(SoundEffect::UiBack);
                     self.state = if self.settings_from_pause {
                         GameState::Paused
                     } else {
@@ -241,73 +654,78 @@ impl Game {
             }
             GameState::Paused => {
                 let layout = ui::PauseLayout::new(w_f, h_f);
-                let resume_state = if self.paused_from_boss {
-                    GameState::BossBattle
-                } else {
-                    GameState::InGame
-                };
 
                 // El botón de pausa del HUD queda visible como [X] durante la pausa.
                 if ui::pause_touch(w_f).contains(x, y) || layout.resume.contains(x, y) {
-                    self.play_sfx(SoundEffect::PowerUp);
-                    self.state = resume_state;
+                    self.resume_game();
                 } else if layout.settings.contains(x, y) {
-                    self.play_sfx(SoundEffect::SatelliteLock);
+                    self.play_sfx(SoundEffect::UiConfirm);
                     self.settings_from_pause = true;
                     self.state = GameState::SettingsMenu;
                     self.state_timer = 0.0;
                 } else if layout.menu.contains(x, y) {
-                    self.play_sfx(SoundEffect::Ricochet);
-                    self.touch_controls.primary_id = -1;
-                    self.touch_controls.secondary_id = -1;
-                    self.touch_controls.is_touching = false;
-                    self.touch_controls.is_firing = false;
-                    self.state = GameState::TitleMenu;
-                    self.state_timer = 0.0;
+                    self.play_sfx(SoundEffect::UiBack);
+                    self.return_to_title_menu();
                 }
                 return;
             }
-            GameState::GameOver | GameState::Victory => {
-                // Al terminar Game Over o Victoria, regresar al Menú Principal
-                if self.state_timer > 1.5 {
-                    self.play_sfx(SoundEffect::SatelliteLock);
-                    self.touch_controls.primary_id = -1;
-                    self.touch_controls.secondary_id = -1;
-                    self.touch_controls.is_touching = false;
-                    self.touch_controls.is_firing = false;
-                    self.state = GameState::TitleMenu;
-                    self.state_timer = 0.0;
+            GameState::GameOver => {
+                if self.state_timer >= 0.45 {
+                    let layout = ui::GameOverLayout::new(w_f, h_f);
+                    if layout.retry_stage.contains(x, y) {
+                        self.play_sfx(SoundEffect::UiConfirm);
+                        self.retry_current_stage();
+                    } else if layout.main_menu.contains(x, y) {
+                        self.play_sfx(SoundEffect::UiBack);
+                        self.return_to_title_menu();
+                    }
                 }
                 return;
+            }
+            GameState::Victory => {
+                let layout = ui::VictoryLayout::new(w_f, h_f);
+                if layout.menu_btn.contains(x, y)
+                    && (self.victory_credits || self.state_timer >= 0.8)
+                {
+                    self.play_sfx(SoundEffect::UiConfirm);
+                    self.return_to_title_menu();
+                } else if !self.victory_credits && self.victory_timer >= 0.5 {
+                    self.play_sfx(SoundEffect::UiConfirm);
+                    self.advance_victory_slide();
+                }
+                return;
+            }
+            GameState::BossDying => {
+                return;
+            }
+            GameState::BossIntro => {
+                if ui::pause_touch(w_f).contains(x, y) {
+                    self.pause_game();
+                    return;
+                }
+                if self.state_timer >= 1.0 {
+                    self.play_sfx(SoundEffect::UiConfirm);
+                    self.begin_boss_battle();
+                }
             }
             GameState::InGame | GameState::BossBattle => {
                 // Botón virtual de Pausa: mismo rectángulo que dibuja el HUD.
                 if ui::pause_touch(w_f).contains(x, y) {
-                    self.paused_from_boss = self.state == GameState::BossBattle;
-                    self.state = GameState::Paused;
-                    self.state_timer = 0.0;
-                    self.touch_controls.primary_id = -1;
-                    self.touch_controls.secondary_id = -1;
-                    self.touch_controls.is_touching = false;
-                    self.touch_controls.is_firing = false;
-                    self.play_sfx(SoundEffect::SatelliteLock);
+                    self.pause_game();
                     return;
                 }
             }
             GameState::StageIntro => {
-                // Se puede desplegar en cuanto el briefing es legible; si no, avanza solo.
                 if self.state_timer >= 0.6 {
-                    self.state = GameState::InGame;
-                    self.state_timer = 0.0;
-                    self.play_sfx(SoundEffect::SatelliteLock);
+                    self.play_sfx(SoundEffect::UiConfirm);
+                    self.begin_stage_gameplay();
                 }
                 return;
             }
             GameState::StageClear => {
-                // Toca para continuar sin esperar el temporizador automático.
                 if self.state_timer >= 0.7 {
                     let next_stage = self.level_manager.current_stage + 1;
-                    self.play_sfx(SoundEffect::PowerUp);
+                    self.play_sfx(SoundEffect::UiConfirm);
                     self.start_game(next_stage);
                 }
                 return;
@@ -326,7 +744,10 @@ impl Game {
 
     /// Evento táctil: dedo se desliza por la pantalla (Jugador.java toqueDeslizando)
     pub fn on_touch_move(&mut self, id: i32, x: f32, y: f32) {
-        if self.state != GameState::InGame && self.state != GameState::BossBattle {
+        if !matches!(
+            self.state,
+            GameState::InGame | GameState::BossIntro | GameState::BossBattle
+        ) {
             return;
         }
 
@@ -367,7 +788,10 @@ impl Game {
         let local_id = self.multiplayer.local_player_id as usize;
         self.touch_controls.on_touch_up(id, x, y);
 
-        if self.state != GameState::InGame && self.state != GameState::BossBattle {
+        if !matches!(
+            self.state,
+            GameState::InGame | GameState::BossIntro | GameState::BossBattle
+        ) {
             return;
         }
 
@@ -381,12 +805,15 @@ impl Game {
         // Bomba especial EMP activada exclusivamente por toques rápidos con el dedo libre
         if self.touch_controls.trigger_bomb {
             self.touch_controls.trigger_bomb = false;
-            if let Some(p) = self.players.get_mut(local_id) {
-                if p.bombs > 0 {
-                    p.bombs -= 1;
-                    let bx = p.x;
-                    let by = p.y;
-                    self.trigger_bomb(bx, by);
+            if matches!(self.state, GameState::InGame | GameState::BossBattle) {
+                if let Some(p) = self.players.get_mut(local_id) {
+                    if p.active && p.bombs > 0 {
+                        p.bombs -= 1;
+                        let bx = p.x;
+                        let by = p.y;
+                        self.bomb_fired_this_frame = true;
+                        self.trigger_bomb(bx, by);
+                    }
                 }
             }
         }
@@ -418,120 +845,326 @@ impl Game {
         }
 
         match self.state {
-            GameState::TitleMenu | GameState::MultiplayerMenu | GameState::SettingsMenu | GameState::Paused => {
-                // La navegación de menús se gestiona por eventos táctiles en on_touch_down
+            GameState::TitleMenu
+            | GameState::MultiplayerMenu
+            | GameState::SettingsMenu
+            | GameState::Paused
+            | GameState::GameOver => {}
+            GameState::Prologue => {
+                self.prologue_timer += dt;
+                let idx = self
+                    .prologue_slide
+                    .min(story::PROLOGUE_SLIDES.len() - 1);
+                let beat = story::PROLOGUE_SLIDES[idx].beat;
+                if self.prologue_timer < Self::typewriter_duration(&beat) {
+                    self.radio_blip_accum += dt;
+                    if self.radio_blip_accum >= 0.14 {
+                        self.radio_blip_accum -= 0.14;
+                        self.play_sfx(SoundEffect::DialogueBlip);
+                    }
+                }
+                if self.prologue_timer >= beat.duration {
+                    self.advance_prologue_slide();
+                }
             }
             GameState::StageIntro => {
-                if self.state_timer > 3.0 {
-                    self.state = GameState::InGame;
-                    self.state_timer = 0.0;
+                if self.state_timer >= 3.8 {
+                    self.begin_stage_gameplay();
                 }
             }
             GameState::InGame => {
-                // Actualizar nivel de forma lineal y verificar si debe entrar el Boss
                 let trigger_boss = self.level_manager.update(dt, w_f, h_f, &mut self.enemies);
-                if trigger_boss {
-                    self.state = GameState::BossBattle;
-                    self.boss = Some(Boss::new_for_stage(self.level_manager.current_stage, w_f, h_f));
-                    self.level_manager.transition_timer = 0.0; // Despejar de inmediato para no tapar la pantalla del jefe
-                    self.level_manager.transition_text = "";
-                    self.play_sfx(SoundEffect::BossAlarm);
+
+                // Eventos de un fotograma emitidos por level.rs
+                if self.level_manager.event_turn_warning || self.level_manager.event_airlock {
+                    self.play_sfx(SoundEffect::PhaseWarning);
+                }
+                if self.level_manager.event_turn_start {
+                    self.play_sfx(SoundEffect::ThrusterBurst);
+                }
+                if self.level_manager.event_mid_alert {
+                    let stage = self.level_manager.current_stage;
+                    self.radio_beat = Some(story::mid_stage_alert(stage));
+                    self.radio_timer = 0.0;
+                    self.radio_blip_accum = 0.0;
+                    self.play_sfx(SoundEffect::DialogueBlip);
                 }
 
-                self.update_gameplay(dt, w_f, h_f);
+                self.update_radio_beat(dt);
+
+                if trigger_boss {
+                    self.enter_boss_intro(w_f, h_f);
+                } else {
+                    self.update_gameplay(dt, w_f, h_f);
+                }
             }
-            GameState::BossBattle => {
+            GameState::BossIntro => {
                 self.level_manager.transition_timer = 0.0;
                 self.level_manager.transition_text = "";
+                self.update_radio_beat(dt);
+
                 let local_id = self.multiplayer.local_player_id as usize;
-                let p_x = self.players.get(local_id).map(|p| p.x).unwrap_or(w_f * 0.5);
+                let p_x = self.players.get(local_id).map(|p| p.x).unwrap_or(w_f * 0.25);
                 let p_y = self.players.get(local_id).map(|p| p.y).unwrap_or(h_f * 0.5);
 
+                // Mantener/mover al jefe a su posición de entrada sin disparar ni invocar esbirros
                 if let Some(b) = self.boss.as_mut() {
-                    b.update(dt, p_x, p_y, w_f, h_f, &mut self.bullets);
-                    if b.defeated {
-                        self.renderer.add_explosion(b.x, b.y, 40, 0xFFFF4500);
-                        self.play_sfx(SoundEffect::Explosion);
-                        self.total_score += 10000 * (self.level_manager.current_stage as u32);
+                    let mut suppressed_bullets = Vec::new();
+                    b.attack_timer = b.attack_timer.max(0.85);
+                    b.update(dt, p_x, p_y, w_f, h_f, &mut suppressed_bullets);
+                    b.pending_minions.clear();
+                    b.telegraph_timer = 0.0;
+                    b.telegraph_kind = 0;
+                    b.attack_timer = b.attack_timer.max(0.75);
+                }
 
-                        if self.level_manager.current_stage >= 8 {
-                            self.state = GameState::Victory;
-                        } else {
-                            self.state = GameState::StageClear;
-                        }
-                        self.state_timer = 0.0;
+                // Permitir al jugador posicionarse/esquivar sin recibir daño todavía
+                let (min_x, max_x, min_y, max_y) = self.level_manager.get_player_bounds(w_f, h_f);
+                for p in self.players.iter_mut() {
+                    if p.active {
+                        p.x = p.x.clamp(min_x, max_x);
+                        p.y = p.y.clamp(min_y, max_y);
+                        p.update(dt, false, None);
                     }
                 }
 
-                self.update_gameplay(dt, w_f, h_f);
+                // Despejar suavemente proyectiles previos
+                for b in self.bullets.iter_mut() {
+                    b.update_bounded(dt, w_f, h_f);
+                }
+                self.bullets.retain(|b| b.active);
+
+                if self.state_timer >= 3.2 {
+                    self.begin_boss_battle();
+                }
+            }
+            GameState::BossBattle => {
+                self.update_boss_battle(dt, w_f, h_f);
+            }
+            GameState::BossDying => {
+                self.update_radio_beat(dt);
+
+                for p in self.players.iter_mut() {
+                    if p.active {
+                        p.update(dt, false, None);
+                    }
+                }
+                for b in self.bullets.iter_mut() {
+                    b.update_bounded(dt, w_f, h_f);
+                }
+                self.bullets.retain(|b| b.active);
+
+                self.boss_dying_explosion_accum += dt;
+                while self.boss_dying_explosion_accum >= 0.18 {
+                    self.boss_dying_explosion_accum -= 0.18;
+                    let step = (self.state_timer / 0.18) as usize;
+                    let blast_pos = self.boss.as_ref().map(|b| {
+                        if !b.parts.is_empty() && step % 3 == 1 {
+                            let part = &b.parts[(step / 3) % b.parts.len()];
+                            part.world_pos(b.x, b.y)
+                        } else {
+                            let angle = (step as f32) * 2.39996;
+                            let rad = b.radius * (0.24 + ((step * 37) % 72) as f32 * 0.01);
+                            (b.x + angle.cos() * rad, b.y + angle.sin() * rad)
+                        }
+                    });
+                    if let Some((ex, ey)) = blast_pos {
+                        let color = match step % 4 {
+                            0 => 0xFFFF4500,
+                            1 => 0xFFFFD700,
+                            2 => 0xFF00E5FF,
+                            _ => 0xFFFFFFFF,
+                        };
+                        self.renderer.add_explosion(ex, ey, 22, color);
+                        let sfx = if step % 2 == 0 {
+                            SoundEffect::BossExplosion
+                        } else {
+                            SoundEffect::Explosion
+                        };
+                        self.play_sfx_panned(sfx, ex);
+                    }
+                }
+
+                if self.state_timer >= 2.6 {
+                    if let Some((bx, by)) = self.boss.as_ref().map(|b| (b.x, b.y)) {
+                        self.renderer.add_explosion(bx, by, 55, 0xFFFFD700);
+                        self.play_sfx_panned(SoundEffect::BossExplosion, bx);
+                    }
+
+                    let stage = self.level_manager.current_stage;
+                    let local_id = self.multiplayer.local_player_id as usize;
+                    let (hp, bombs) = self
+                        .players
+                        .get(local_id)
+                        .map(|p| (p.health.max(0.0), p.bombs as u32))
+                        .unwrap_or((100.0, 3));
+                    let bonus = 10000u32 * (stage as u32) + (hp as u32) * 50 + bombs * 1000;
+                    self.total_score = self.total_score.saturating_add(bonus);
+                    if let Some(lp) = self.players.get_mut(local_id) {
+                        lp.score = lp.score.saturating_add(bonus);
+                    }
+
+                    self.boss = None;
+                    self.bullets.clear();
+                    self.radio_beat = None;
+                    self.radio_timer = 0.0;
+                    self.radio_blip_accum = 0.0;
+                    self.touch_controls.reset();
+                    self.prev_satellite_lock = false;
+                    self.state_timer = 0.0;
+
+                    if stage >= 8 {
+                        self.state = GameState::Victory;
+                        self.victory_slide = 0;
+                        self.victory_timer = 0.0;
+                        self.victory_credits = false;
+                        self.set_track(MusicTrack::VictoryEnding);
+                    } else {
+                        self.state = GameState::StageClear;
+                        self.set_track(MusicTrack::StageClear);
+                    }
+                }
             }
             GameState::StageClear => {
-                if self.state_timer > 3.5 {
+                if self.state_timer > 4.2 {
                     let next_stage = self.level_manager.current_stage + 1;
                     self.start_game(next_stage);
                 }
             }
-            GameState::GameOver | GameState::Victory => {
-                // Espera toque del usuario en on_touch_down para volver al menú principal
+            GameState::Victory => {
+                self.victory_timer += dt;
+                if !self.victory_credits {
+                    let idx = self
+                        .victory_slide
+                        .min(story::ENDING_SLIDES.len() - 1);
+                    let beat = story::ENDING_SLIDES[idx].beat;
+                    if self.victory_timer < Self::typewriter_duration(&beat) {
+                        self.radio_blip_accum += dt;
+                        if self.radio_blip_accum >= 0.14 {
+                            self.radio_blip_accum -= 0.14;
+                            self.play_sfx(SoundEffect::DialogueBlip);
+                        }
+                    }
+                    if self.victory_timer >= beat.duration {
+                        self.advance_victory_slide();
+                    }
+                }
+            }
+        }
+    }
+
+    fn update_boss_battle(&mut self, dt: f32, w_f: f32, h_f: f32) {
+        self.level_manager.transition_timer = 0.0;
+        self.level_manager.transition_text = "";
+        let local_id = self.multiplayer.local_player_id as usize;
+        let p_x = self.players.get(local_id).map(|p| p.x).unwrap_or(w_f * 0.5);
+        let p_y = self.players.get(local_id).map(|p| p.y).unwrap_or(h_f * 0.5);
+
+        let mut spawned_minions: Vec<(EnemyType, f32, f32, u8)> = Vec::new();
+        let mut boss_defeated = false;
+
+        if let Some(b) = self.boss.as_mut() {
+            b.update(dt, p_x, p_y, w_f, h_f, &mut self.bullets);
+            if !b.pending_minions.is_empty() {
+                spawned_minions.extend(b.pending_minions.drain(..));
+            }
+            if b.defeated {
+                boss_defeated = true;
+            }
+        }
+
+        for (etype, mx, my, variant) in spawned_minions {
+            let enemy = if etype == EnemyType::CyberFlyingFish {
+                let phase_seed =
+                    ((mx.abs() * 0.017 + my.abs() * 0.029) % std::f32::consts::TAU).abs();
+                Enemy::new_flying_fish(mx, my, variant, phase_seed)
+            } else {
+                let mut e = Enemy::new(mx, my, etype);
+                e.variant = variant;
+                e
+            };
+            self.enemies.push(enemy);
+        }
+
+        self.update_gameplay(dt, w_f, h_f);
+
+        if self.state == GameState::BossBattle {
+            let defeated_now = boss_defeated || self.boss.as_ref().map(|b| b.defeated).unwrap_or(false);
+            if defeated_now {
+                self.enter_boss_dying();
             }
         }
     }
 
     fn start_game(&mut self, stage: u8) {
         let h_f = self.height as f32;
-        self.level_manager.set_stage(stage);
-        self.set_stage_theme(stage);
+        let clamped_stage = stage.clamp(1, 8);
+        self.level_manager.set_stage(clamped_stage);
 
-        // Reinicio limpio del sintetizador para el tema musical del nivel
+        // Reinicio limpio del sintetizador y fanfarria de inicio de sector
         if let Ok(mut engine) = self.audio_engine.lock() {
-            engine.reset_for_new_game(stage);
+            engine.reset_for_new_game(clamped_stage);
+            engine.set_paused_duck(false);
+            engine.set_track(MusicTrack::StageIntroFanfare);
         }
 
-        self.renderer.scroll_x = 0.0;
-        self.renderer.scroll_y = 0.0;
-        self.renderer.scroll_vx = self.level_manager.config.scroll_speed;
-        self.renderer.scroll_vy = 0.0;
-        self.renderer.stage_phase = self.level_manager.current_phase;
-        self.renderer.stage_progress = 0.0;
+        self.sync_renderer_camera();
         self.state = GameState::StageIntro;
         self.state_timer = 0.0;
         self.boss = None;
         self.enemies.clear();
         self.items.clear();
         self.bullets.clear();
+        self.radio_beat = None;
+        self.radio_timer = 0.0;
+        self.radio_blip_accum = 0.0;
+        self.boss_dying_explosion_accum = 0.0;
         self.pickup_notice.clear();
         self.pickup_notice_timer = 0.0;
         self.item_supply_timer = 5.5;
         self.kill_count = 0;
-
-        for (idx, p) in self.players.iter_mut().enumerate() {
-            p.x = 150.0 - (idx as f32) * 22.0;
-            p.y = (h_f * 0.28 + (idx as f32) * 68.0).clamp(90.0, h_f - 90.0);
-            p.health = p.max_health;
-            if p.lives <= 0 {
-                p.lives = 3;
-            }
-            if p.bombs == 0 {
-                p.bombs = 3;
-            }
-            p.active = true;
-            p.invulnerable_timer = 2.0;
-            p.facing_right = true;
-            p.reset_pose();
-        }
-
-        self.touch_controls.flick_facing = None;
-        self.touch_controls.trigger_bomb = false;
-        self.touch_controls.time_since_last_tap = 10.0;
+        self.bomb_fired_this_frame = false;
 
         let local_id = self.multiplayer.local_player_id as usize;
-        if self.touch_controls.primary_id != -1 {
-            if let Some(p) = self.players.get(local_id) {
-                self.touch_controls.delta_x_tactil = self.touch_controls.primary_x - p.x;
-                self.touch_controls.delta_y_tactil = self.touch_controls.primary_y - p.y;
-                self.touch_controls.touch_initialized = true;
+        let is_multiplayer_squad = self
+            .multiplayer
+            .connected_players
+            .iter()
+            .filter(|&&c| c)
+            .count()
+            > 1;
+
+        for (idx, p) in self.players.iter_mut().enumerate() {
+            let should_be_active = if is_multiplayer_squad {
+                idx == local_id
+                    || self
+                        .multiplayer
+                        .connected_players
+                        .get(idx)
+                        .copied()
+                        .unwrap_or(false)
+            } else {
+                idx == local_id
+            };
+            p.active = should_be_active;
+            p.x = 150.0 - (idx as f32) * 22.0;
+            p.y = (h_f * 0.28 + (idx as f32) * 68.0).clamp(90.0, h_f - 90.0);
+            if should_be_active {
+                p.health = p.max_health;
+                if p.lives <= 0 {
+                    p.lives = 3;
+                }
+                if p.bombs == 0 {
+                    p.bombs = if p.id == 3 { 4 } else { 3 };
+                }
+                p.invulnerable_timer = 2.0;
+                p.facing_right = true;
+                p.reset_pose();
             }
         }
+
+        self.touch_controls.reset();
+        self.prev_satellite_lock = false;
     }
 
     fn update_gameplay(&mut self, dt: f32, w_f: f32, h_f: f32) {
@@ -539,8 +1172,8 @@ impl Game {
         let is_firing = self.touch_controls.is_firing;
         let sat_lock = self.touch_controls.satellite_lock;
         let sat_angle = self.touch_controls.satellite_target_angle;
-        let trigger_bomb = self.touch_controls.trigger_bomb;
-        self.touch_controls.trigger_bomb = false;
+        let bomb_event = self.bomb_fired_this_frame;
+        self.bomb_fired_this_frame = false;
 
         // 1. Transmitir controles vía Bluetooth (Vector normalizado de posición)
         if let Some(p) = self.players.get(local_id) {
@@ -550,7 +1183,7 @@ impl Game {
                 norm_mx,
                 norm_my,
                 is_firing,
-                trigger_bomb,
+                bomb_event,
                 sat_lock,
             );
         }
@@ -576,9 +1209,9 @@ impl Game {
         }
 
         let audio = self.audio_engine.clone();
+        let screen_width = self.width;
 
         // 3. Actualizar jugador local y compañeros de escuadrón activos (hasta 4 jugadores)
-        let mut bomb_trigger_pos = None;
         let (lead_x, lead_y, lead_facing) = self
             .players
             .get(local_id)
@@ -588,10 +1221,13 @@ impl Game {
         let p_x = self.players.get(local_id).map(|p| p.x).unwrap_or(lead_x);
         let p_y = self.players.get(local_id).map(|p| p.y).unwrap_or(lead_y);
 
-        // Búsqueda táctica de objetivo prioritario para Satélites y Misiles Teledirigidos (Mecánica Final Mission):
-        // Prioridad 1: Torretas antiaéreas en el suelo (Floor), techo (Ceiling) o paredes (LeftWall/RightWall)
-        // Prioridad 2: Drones y enemigos comunes activos en pantalla
-        // Prioridad 3: Boss activo
+        // Emitir SatelliteLock exactamente en el flanco de subida `false -> true`
+        if sat_lock && !self.prev_satellite_lock {
+            Self::trigger_sfx_panned(&audio, SoundEffect::SatelliteLock, p_x, screen_width);
+        }
+        self.prev_satellite_lock = sat_lock;
+
+        // Búsqueda táctica de objetivo prioritario para Satélites y Misiles Teledirigidos
         let mut best_target: Option<(f32, f32)> = None;
         let mut min_weight_dist = f32::MAX;
 
@@ -602,15 +1238,7 @@ impl Game {
             let dx = e.x - p_x;
             let dy = e.y - p_y;
             let dist = (dx * dx + dy * dy).sqrt();
-
-            // Ponderación de amenaza antiaérea:
-            // Las torretas fijas ancladas a superficies reciben ponderación preferente (dist * 0.45)
-            // para que los satélites las adquieran y destruyan con prioridad absoluta
-            let weight = if e.is_anchored() {
-                dist * 0.45
-            } else {
-                dist
-            };
+            let weight = if e.is_anchored() { dist * 0.45 } else { dist };
 
             if weight < min_weight_dist {
                 min_weight_dist = weight;
@@ -627,7 +1255,11 @@ impl Game {
         }
 
         let auto_aim_angle = best_target.map(|(tx, ty)| (ty - p_y).atan2(tx - p_x));
-        let effective_sat_angle = if sat_lock { sat_angle.or(auto_aim_angle) } else { None };
+        let effective_sat_angle = if sat_lock {
+            sat_angle.or(auto_aim_angle)
+        } else {
+            None
+        };
 
         for (idx, p) in self.players.iter_mut().enumerate() {
             if !p.active {
@@ -640,20 +1272,22 @@ impl Game {
                     let bullets_before = self.bullets.len();
                     p.fire(&mut self.bullets);
                     if self.bullets.len() > bullets_before {
-                        Self::trigger_sfx(&audio, SoundEffect::Laser);
+                        let sfx = match p.weapon {
+                            WeaponType::Vulcan => SoundEffect::VulcanShot,
+                            WeaponType::Laser => SoundEffect::Laser,
+                            WeaponType::Spread => SoundEffect::SpreadFire,
+                            WeaponType::Homing => SoundEffect::MissileLaunch,
+                        };
+                        Self::trigger_sfx_panned(&audio, sfx, p.x, screen_width);
                     }
                 }
-
-                if trigger_bomb && p.bombs > 0 {
-                    p.bombs -= 1;
-                    bomb_trigger_pos = Some((p.x, p.y));
-                }
             } else {
-                // Compañeros de escuadrón (P2-P4): siguen formación táctica lineal si no reciben paquete externo inmediato
+                // Compañeros de escuadrón (P2-P4): formación táctica lineal
                 let offset_idx = idx as f32;
                 let form_x = (lead_x - 36.0 * ((idx % 2) as f32 + 1.0)).clamp(60.0, w_f - 60.0);
-                let form_y = (lead_y + if idx % 2 == 1 { -58.0 } else { 58.0 } * ((idx as f32 * 0.5).ceil()))
-                    .clamp(75.0, h_f - 75.0);
+                let form_y = (lead_y
+                    + if idx % 2 == 1 { -58.0 } else { 58.0 } * ((idx as f32 * 0.5).ceil()))
+                .clamp(75.0, h_f - 75.0);
                 p.x += (form_x - p.x) * (3.5 * dt).min(1.0);
                 p.y += (form_y - p.y) * (3.5 * dt).min(1.0);
                 p.facing_right = lead_facing;
@@ -665,12 +1299,12 @@ impl Game {
             }
         }
 
-        if let Some((bx, by)) = bomb_trigger_pos {
-            self.trigger_bomb(bx, by);
-        }
-
-        // 4. Actualizar proyectiles (los misiles del jugador buscan activamente el enemigo más cercano)
-        let p_facing_dir = self.players.get(local_id).map(|p| if p.facing_right { 1.0 } else { -1.0 }).unwrap_or(1.0);
+        // 4. Actualizar proyectiles acotados al tamaño real de pantalla
+        let p_facing_dir = self
+            .players
+            .get(local_id)
+            .map(|p| if p.facing_right { 1.0 } else { -1.0 })
+            .unwrap_or(1.0);
         for b in self.bullets.iter_mut() {
             match b.owner {
                 BulletOwner::Player(_) | BulletOwner::Satellite(_) => {
@@ -679,7 +1313,12 @@ impl Game {
                         let mut min_dist_sq = f32::MAX;
 
                         for e in self.enemies.iter() {
-                            if !e.active || e.x < -20.0 || e.x > w_f + 60.0 || e.y < -20.0 || e.y > h_f + 20.0 {
+                            if !e.active
+                                || e.x < -20.0
+                                || e.x > w_f + 60.0
+                                || e.y < -20.0
+                                || e.y > h_f + 20.0
+                            {
                                 continue;
                             }
                             let dx = e.x - b.x;
@@ -693,7 +1332,8 @@ impl Game {
                         }
 
                         if let Some(boss) = self.boss.as_ref() {
-                            if boss.active && !boss.defeated {
+                            if boss.active && !boss.defeated && self.state == GameState::BossBattle
+                            {
                                 let dx = boss.x - b.x;
                                 let dy = boss.y - b.y;
                                 let d2 = dx * dx + dy * dy;
@@ -703,14 +1343,33 @@ impl Game {
                             }
                         }
 
-                        let (tx, ty) = nearest_target.unwrap_or((b.x + p_facing_dir * 800.0, b.y));
+                        let (tx, ty) =
+                            nearest_target.unwrap_or((b.x + p_facing_dir * 800.0, b.y));
                         b.update(dt, tx, ty);
+                        if b.x < -120.0
+                            || b.x > w_f + 120.0
+                            || b.y < -120.0
+                            || b.y > h_f + 120.0
+                        {
+                            b.active = false;
+                        }
                     } else {
-                        b.update(dt, b.x + p_facing_dir * 500.0, b.y);
+                        b.update_bounded(dt, w_f, h_f);
                     }
                 }
                 BulletOwner::Enemy | BulletOwner::Boss => {
-                    b.update(dt, p_x, p_y);
+                    if matches!(b.b_type, BulletType::EnemyHoming | BulletType::GravityOrb) {
+                        b.update(dt, p_x, p_y);
+                        if b.x < -120.0
+                            || b.x > w_f + 120.0
+                            || b.y < -120.0
+                            || b.y > h_f + 120.0
+                        {
+                            b.active = false;
+                        }
+                    } else {
+                        b.update_bounded(dt, w_f, h_f);
+                    }
                 }
             }
         }
@@ -725,7 +1384,7 @@ impl Game {
             }
         }
 
-        // 5. Actualizar enemigos comunes con desplazamiento lineal continuo 2D (Final Mission style)
+        // 5. Actualizar enemigos comunes con desplazamiento lineal continuo 2D
         let scroll_vx = self.level_manager.scroll_vx;
         let scroll_vy = self.level_manager.scroll_vy;
         let current_phase = self.level_manager.current_phase;
@@ -735,11 +1394,9 @@ impl Game {
                 continue;
             }
             if e.is_anchored() {
-                // Torretas ancladas a superficies se desplazan rígidamente con el scroll de cámara
                 e.x -= scroll_vx * dt;
                 e.y -= scroll_vy * dt;
 
-                // Solo bloquear contra la superficie si esa componente de scroll no está en movimiento relativo
                 match e.anchor {
                     EnemyAnchor::Ceiling => {
                         if scroll_vy.abs() < 5.0 {
@@ -763,20 +1420,23 @@ impl Game {
                     }
                     EnemyAnchor::FreeFlying => {}
                 }
-            } else {
-                // Enemigos voladores libres acompañan el flujo del scroll
-                if current_phase == StagePhase::AscendUp || current_phase == StagePhase::DescendDown {
-                    e.y -= scroll_vy * dt * 0.40;
-                }
+            } else if current_phase == StagePhase::AscendUp
+                || current_phase == StagePhase::DescendDown
+            {
+                e.y -= scroll_vy * dt * 0.40;
             }
             e.update(dt, p_x, p_y, w_f, h_f, &mut self.bullets);
         }
+        // Márgenes ampliados para no eliminar enemigos recién spawneados en su primer frame
         self.enemies.retain(|e| {
-            e.active && e.x >= -110.0 && e.x <= w_f + 110.0 && e.y >= -110.0 && e.y <= h_f + 110.0
+            e.active
+                && e.x >= -190.0
+                && e.x <= w_f + 220.0
+                && e.y >= -210.0
+                && e.y <= h_f + 210.0
         });
 
-        // 6. Suministro periódico directo: evita que las armas queden encapsuladas
-        //    en un único carrier y garantiza power-ups visibles en cada tramo.
+        // 6. Suministro periódico directo
         if !self.level_manager.boss_spawned {
             self.item_supply_timer -= dt;
             if self.item_supply_timer <= 0.0 {
@@ -810,7 +1470,7 @@ impl Game {
             }
         }
 
-        // 7. Actualizar cápsulas de items: acompañan el scroll y se magnetizan
+        // 7. Actualizar cápsulas de items
         for item in self.items.iter_mut() {
             item.update(
                 dt,
@@ -824,7 +1484,7 @@ impl Game {
         }
         self.items.retain(|item| item.active);
 
-        // 8. Detectar colisiones (incluyendo colisiones físicas con estructuras del escenario)
+        // 8. Detectar colisiones
         self.check_collisions(w_f, h_f);
     }
 
@@ -835,8 +1495,10 @@ impl Game {
 
     fn trigger_bomb(&mut self, bx: f32, by: f32) {
         self.renderer.add_explosion(bx, by, 60, 0xFF00FFFF);
-        self.play_sfx(SoundEffect::BombExplosion);
-        self.play_sfx(SoundEffect::EmpShockwave);
+        self.play_sfx_panned(SoundEffect::BombExplosion, bx);
+        self.play_sfx_panned(SoundEffect::EmpShockwave, bx);
+
+        let local_id = self.multiplayer.local_player_id as usize;
 
         for b in self.bullets.iter_mut() {
             if b.owner == BulletOwner::Enemy || b.owner == BulletOwner::Boss {
@@ -845,13 +1507,22 @@ impl Game {
         }
 
         for e in self.enemies.iter_mut() {
+            if !e.active {
+                continue;
+            }
             e.health -= 300.0;
             e.hit_flash = 1.0;
             if e.health <= 0.0 {
                 e.active = false;
-                self.total_score += 150;
+                let pts = e.score_value;
+                self.total_score = self.total_score.saturating_add(pts);
+                if let Some(lp) = self.players.get_mut(local_id) {
+                    lp.score = lp.score.saturating_add(pts);
+                }
+                self.renderer.add_explosion(e.x, e.y, 12, 0xFFFF6600);
                 if e.enemy_type == EnemyType::ItemCarrier {
-                    self.items.push(Self::create_carrier_drop(e.x, e.y, e.item_drop));
+                    self.items
+                        .push(Self::create_carrier_drop(e.x, e.y, e.item_drop));
                 } else {
                     self.kill_count += 1;
                     if self.kill_count % 9 == 0 {
@@ -868,18 +1539,31 @@ impl Game {
                 if obs.health <= 0.0 {
                     obs.active = false;
                     self.renderer.add_explosion(obs.x, obs.y, 18, 0xFFFF8800);
-                    self.total_score += 250;
+                    self.total_score = self.total_score.saturating_add(250);
+                    if let Some(lp) = self.players.get_mut(local_id) {
+                        lp.score = lp.score.saturating_add(250);
+                    }
                 }
             }
         }
 
-        if let Some(b) = self.boss.as_mut() {
-            b.take_damage(500.0);
+        if self.state == GameState::BossBattle {
+            let mut defeated_by_bomb = false;
+            if let Some(b) = self.boss.as_mut() {
+                if b.active && !b.defeated {
+                    defeated_by_bomb = b.take_damage(500.0);
+                }
+            }
+            if defeated_by_bomb {
+                self.enter_boss_dying();
+            }
         }
     }
 
     fn check_collisions(&mut self, w_f: f32, h_f: f32) {
         let audio = self.audio_engine.clone();
+        let screen_width = self.width;
+        let is_boss_battle = self.state == GameState::BossBattle;
 
         // A. Colisión física Jugador vs Obstáculos / Escenario (Estilo Final Mission)
         let (min_x, max_x, min_y, max_y) = self.level_manager.get_player_bounds(w_f, h_f);
@@ -903,7 +1587,6 @@ impl Game {
                     let overlap_x = half_w - dx.abs();
                     let overlap_y = half_h - dy.abs();
 
-                    // Empujar al jugador fuera del obstáculo sólido
                     if overlap_x < overlap_y {
                         if dx >= 0.0 {
                             p.x += overlap_x;
@@ -919,32 +1602,53 @@ impl Game {
                     p.x = p.x.clamp(min_x, max_x);
                     p.y = p.y.clamp(min_y, max_y);
 
-                    // Sincronizar delta táctil para que el dedo no arrastre dentro del muro
                     if p_idx == local_id && self.touch_controls.primary_id != -1 {
                         self.touch_controls.delta_x_tactil = self.touch_controls.primary_x - p.x;
                         self.touch_controls.delta_y_tactil = self.touch_controls.primary_y - p.y;
                     }
-
-                    // Estilo Final Mission NES: Los obstáculos bloquean físicamente el avance del jugador sin daño ni parpadeo
                 }
             }
         }
 
         // B. Colisión: Proyectiles vs Enemigos, Boss, Obstáculos del Escenario y Jugadores
+        let mut death_burst_queue: Vec<Bullet> = Vec::new();
+
         for b in self.bullets.iter_mut() {
             if !b.active {
                 continue;
             }
 
             match b.owner {
-                BulletOwner::Player(_) | BulletOwner::Satellite(_) => {
-                    // 1. Contra enemigos comunes (Prioridad de impacto para destruir antiaéreos antes de colisión ambiental)
+                BulletOwner::Player(pid) | BulletOwner::Satellite(pid) => {
+                    // 1. Contra enemigos comunes visibles en pantalla
                     for e in self.enemies.iter_mut() {
-                        if !e.active {
+                        if !e.active
+                            || e.x < -25.0
+                            || e.x > w_f + 25.0
+                            || e.y < -25.0
+                            || e.y > h_f + 25.0
+                        {
                             continue;
                         }
-                        let dist = ((b.x - e.x).powi(2) + (b.y - e.y).powi(2)).sqrt();
-                        if dist < (b.radius + e.radius) {
+                        let dx = b.x - e.x;
+                        let dy = b.y - e.y;
+                        let hit_r = b.radius + e.radius;
+                        if dx * dx + dy * dy < hit_r * hit_r {
+                            // Escudo frontal (ShieldedPhalanx): rebota todo excepto LaserBeam perforante
+                            if b.b_type != BulletType::LaserBeam
+                                && e.is_hit_blocked_by_front_shield(b.x, b.y)
+                            {
+                                b.active = false;
+                                self.renderer.add_explosion(b.x, b.y, 5, 0xFF38BDF8);
+                                Self::trigger_sfx_panned(
+                                    &audio,
+                                    SoundEffect::Ricochet,
+                                    b.x,
+                                    screen_width,
+                                );
+                                break;
+                            }
+
                             if b.pierce_count > 0 {
                                 b.pierce_count -= 1;
                             } else {
@@ -956,12 +1660,25 @@ impl Game {
 
                             if e.health <= 0.0 {
                                 e.active = false;
-                                self.total_score += 200;
+                                let pts = e.score_value;
+                                self.total_score = self.total_score.saturating_add(pts);
+                                if let Some(pl) = self.players.get_mut(pid as usize) {
+                                    pl.score = pl.score.saturating_add(pts);
+                                }
                                 self.renderer.add_explosion(e.x, e.y, 14, 0xFFFF4500);
-                                Self::trigger_sfx(&audio, SoundEffect::Explosion);
+                                Self::trigger_sfx_panned(
+                                    &audio,
+                                    SoundEffect::Explosion,
+                                    e.x,
+                                    screen_width,
+                                );
+
+                                // Esporas de muerte (p.ej. AbadoxOrbitalCell)
+                                death_burst_queue.extend(e.death_burst_bullets());
 
                                 if e.enemy_type == EnemyType::ItemCarrier {
-                                    self.items.push(Self::create_carrier_drop(e.x, e.y, e.item_drop));
+                                    self.items
+                                        .push(Self::create_carrier_drop(e.x, e.y, e.item_drop));
                                 } else {
                                     self.kill_count += 1;
                                     if self.kill_count % 9 == 0 {
@@ -969,6 +1686,13 @@ impl Game {
                                         self.items.push(Item::new(e.x, e.y, item_type));
                                     }
                                 }
+                            } else {
+                                Self::trigger_sfx_panned(
+                                    &audio,
+                                    SoundEffect::EnemyHit,
+                                    e.x,
+                                    screen_width,
+                                );
                             }
                             if !b.active {
                                 break;
@@ -980,19 +1704,51 @@ impl Game {
                         continue;
                     }
 
-                    // 2. Contra el Boss
-                    if let Some(boss) = self.boss.as_mut() {
-                        if boss.active && !boss.defeated {
-                            let dist = ((b.x - boss.x).powi(2) + (b.y - boss.y).powi(2)).sqrt();
-                            if dist < (b.radius + boss.radius) {
-                                if b.pierce_count > 0 {
-                                    b.pierce_count -= 1;
-                                } else {
-                                    b.active = false;
+                    // 2. Contra el Boss (partes destructibles primero, luego núcleo)
+                    if is_boss_battle {
+                        if let Some(boss) = self.boss.as_mut() {
+                            if boss.active && !boss.defeated {
+                                let (hit, defeated, destroyed_part_pos) =
+                                    boss.damage_part_or_core(b.x, b.y, b.radius, b.damage);
+                                if hit {
+                                    if b.pierce_count > 0 {
+                                        b.pierce_count -= 1;
+                                    } else {
+                                        b.active = false;
+                                    }
+                                    let pts = if destroyed_part_pos.is_some() { 1500 } else { 50 };
+                                    self.total_score = self.total_score.saturating_add(pts);
+                                    if let Some(pl) = self.players.get_mut(pid as usize) {
+                                        pl.score = pl.score.saturating_add(pts);
+                                    }
+                                    if let Some((px, py)) = destroyed_part_pos {
+                                        self.renderer.add_explosion(px, py, 28, 0xFFFF8800);
+                                        Self::trigger_sfx_panned(
+                                            &audio,
+                                            SoundEffect::BossExplosion,
+                                            px,
+                                            screen_width,
+                                        );
+                                    } else {
+                                        self.renderer.add_explosion(b.x, b.y, 6, 0xFFFF0055);
+                                        Self::trigger_sfx_panned(
+                                            &audio,
+                                            SoundEffect::BossHit,
+                                            b.x,
+                                            screen_width,
+                                        );
+                                    }
+                                    if defeated {
+                                        self.renderer
+                                            .add_explosion(boss.x, boss.y, 32, 0xFFFF4500);
+                                        Self::trigger_sfx_panned(
+                                            &audio,
+                                            SoundEffect::BossExplosion,
+                                            boss.x,
+                                            screen_width,
+                                        );
+                                    }
                                 }
-                                boss.take_damage(b.damage);
-                                self.total_score += 50;
-                                self.renderer.add_explosion(b.x, b.y, 6, 0xFFFF0055);
                             }
                         }
                     }
@@ -1018,7 +1774,12 @@ impl Game {
                                 b.active = false;
                                 blocked_by_sat = true;
                                 self.renderer.add_explosion(sx, sy, 5, 0xFF00FFFF);
-                                Self::trigger_sfx(&audio, SoundEffect::Ricochet);
+                                Self::trigger_sfx_panned(
+                                    &audio,
+                                    SoundEffect::Ricochet,
+                                    sx,
+                                    screen_width,
+                                );
                                 break;
                             }
                         }
@@ -1032,11 +1793,25 @@ impl Game {
                         if dist < (b.radius + 18.0) {
                             b.active = false;
                             let died = p.take_damage(b.damage);
-                            Self::trigger_sfx(&audio, SoundEffect::PlayerHit);
-                            self.renderer.add_explosion(p.x, p.y, 18, 0xFFFF0000);
-
-                            if died && p.lives <= 0 {
-                                p.active = false;
+                            if died {
+                                Self::trigger_sfx_panned(
+                                    &audio,
+                                    SoundEffect::PlayerDeath,
+                                    p.x,
+                                    screen_width,
+                                );
+                                self.renderer.add_explosion(p.x, p.y, 26, 0xFFFF2200);
+                                if p.lives <= 0 {
+                                    p.active = false;
+                                }
+                            } else {
+                                Self::trigger_sfx_panned(
+                                    &audio,
+                                    SoundEffect::PlayerHit,
+                                    p.x,
+                                    screen_width,
+                                );
+                                self.renderer.add_explosion(p.x, p.y, 16, 0xFFFF0000);
                             }
                             break;
                         }
@@ -1044,7 +1819,7 @@ impl Game {
                 }
             }
 
-            // 3. Proyectiles chocan contra obstáculos físicos del escenario (con penetración para láser)
+            // 3. Proyectiles chocan contra obstáculos físicos del escenario
             if b.active {
                 for obs in self.level_manager.obstacles.iter_mut() {
                     if !obs.active {
@@ -1054,15 +1829,29 @@ impl Game {
                     let half_h = obs.height * 0.5 + b.radius;
                     if (b.x - obs.x).abs() < half_w && (b.y - obs.y).abs() < half_h {
                         if obs.destructible {
-                            if matches!(b.owner, BulletOwner::Player(_) | BulletOwner::Satellite(_)) {
+                            if let BulletOwner::Player(pid) | BulletOwner::Satellite(pid) = b.owner
+                            {
                                 obs.health -= b.damage;
                                 if obs.health <= 0.0 {
                                     obs.active = false;
-                                    self.total_score += 300;
+                                    self.total_score = self.total_score.saturating_add(300);
+                                    if let Some(pl) = self.players.get_mut(pid as usize) {
+                                        pl.score = pl.score.saturating_add(300);
+                                    }
                                     self.renderer.add_explosion(obs.x, obs.y, 18, 0xFFFF6600);
-                                    Self::trigger_sfx(&audio, SoundEffect::Explosion);
+                                    Self::trigger_sfx_panned(
+                                        &audio,
+                                        SoundEffect::Explosion,
+                                        obs.x,
+                                        screen_width,
+                                    );
                                 } else {
-                                    Self::trigger_sfx(&audio, SoundEffect::MetalClang);
+                                    Self::trigger_sfx_panned(
+                                        &audio,
+                                        SoundEffect::MetalClang,
+                                        b.x,
+                                        screen_width,
+                                    );
                                 }
                             }
                             if b.pierce_count > 0 {
@@ -1074,8 +1863,12 @@ impl Game {
                                 break;
                             }
                         } else {
-                            // Muro o estructura indestructible: ningún proyectil la atraviesa
-                            Self::trigger_sfx(&audio, SoundEffect::Ricochet);
+                            Self::trigger_sfx_panned(
+                                &audio,
+                                SoundEffect::Ricochet,
+                                b.x,
+                                screen_width,
+                            );
                             b.active = false;
                             self.renderer.add_explosion(b.x, b.y, 4, 0xFF00E5FF);
                             break;
@@ -1085,7 +1878,12 @@ impl Game {
             }
         }
 
+        if !death_burst_queue.is_empty() {
+            self.bullets.extend(death_burst_queue);
+        }
+
         // C. Colisión física Jugador vs Enemigos (contacto directo como en Final Mission)
+        let mut contact_burst_queue: Vec<Bullet> = Vec::new();
         for p in self.players.iter_mut() {
             if !p.active || p.invulnerable_timer > 0.0 {
                 continue;
@@ -1101,10 +1899,15 @@ impl Game {
                     e.hit_flash = 1.0;
                     if e.health <= 0.0 {
                         e.active = false;
-                        self.total_score += 150;
+                        let pts = e.score_value;
+                        self.total_score = self.total_score.saturating_add(pts);
+                        p.score = p.score.saturating_add(pts);
                         self.renderer.add_explosion(e.x, e.y, 14, 0xFFFF4500);
+                        Self::trigger_sfx_panned(&audio, SoundEffect::Explosion, e.x, screen_width);
+                        contact_burst_queue.extend(e.death_burst_bullets());
                         if e.enemy_type == EnemyType::ItemCarrier {
-                            self.items.push(Self::create_carrier_drop(e.x, e.y, e.item_drop));
+                            self.items
+                                .push(Self::create_carrier_drop(e.x, e.y, e.item_drop));
                         } else {
                             self.kill_count += 1;
                             if self.kill_count % 9 == 0 {
@@ -1113,21 +1916,110 @@ impl Game {
                             }
                         }
                     }
-                    Self::trigger_sfx(&audio, SoundEffect::PlayerHit);
-                    self.renderer.add_explosion(p.x, p.y, 14, 0xFFFF2200);
-                    if died && p.lives <= 0 {
-                        p.active = false;
+                    if died {
+                        Self::trigger_sfx_panned(
+                            &audio,
+                            SoundEffect::PlayerDeath,
+                            p.x,
+                            screen_width,
+                        );
+                        self.renderer.add_explosion(p.x, p.y, 24, 0xFFFF2200);
+                        if p.lives <= 0 {
+                            p.active = false;
+                        }
+                    } else {
+                        Self::trigger_sfx_panned(
+                            &audio,
+                            SoundEffect::PlayerHit,
+                            p.x,
+                            screen_width,
+                        );
+                        self.renderer.add_explosion(p.x, p.y, 14, 0xFFFF2200);
                     }
                     break;
                 }
             }
         }
+        if !contact_burst_queue.is_empty() {
+            self.bullets.extend(contact_burst_queue);
+        }
 
-        // Verificar si todos los miembros del escuadrón han caído -> GameOver
+        // C2. Colisión física Jugador vs Jefe (núcleo, embestida drill_charge y partes vivas)
+        if is_boss_battle {
+            if let Some(boss) = self.boss.as_ref() {
+                if boss.active && !boss.defeated && boss.cloak_alpha >= 0.45 {
+                    let is_lunging = boss.dash_offset_x < -12.0;
+                    let contact_dmg = if is_lunging { 26.0 } else { 20.0 };
+                    // Nota: `boss.x` en boss.rs ya incorpora `boss.dash_offset_x` en su posición mundial;
+                    // durante una embestida (`dash_offset_x < -12`) extendemos además la punta del taladro.
+                    let core_x = boss.x;
+                    let core_y = boss.y;
+                    let core_hit_r = boss.radius * 0.82 + 16.0;
+                    let drill_tip_x = boss.x - boss.radius * 0.55;
+                    let drill_tip_r = boss.radius * 0.48 + 16.0;
+
+                    for p in self.players.iter_mut() {
+                        if !p.active || p.invulnerable_timer > 0.0 {
+                            continue;
+                        }
+                        let mut collided = {
+                            let dx = p.x - core_x;
+                            let dy = p.y - core_y;
+                            dx * dx + dy * dy < core_hit_r * core_hit_r
+                        };
+                        if !collided && is_lunging {
+                            let dx = p.x - drill_tip_x;
+                            let dy = p.y - core_y;
+                            collided = dx * dx + dy * dy < drill_tip_r * drill_tip_r;
+                        }
+                        if !collided {
+                            for part in boss.parts.iter() {
+                                if part.destroyed {
+                                    continue;
+                                }
+                                let (px, py) = part.world_pos(core_x, core_y);
+                                let dx = p.x - px;
+                                let dy = p.y - py;
+                                let pr = part.radius + 14.0;
+                                if dx * dx + dy * dy < pr * pr {
+                                    collided = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if collided {
+                            let died = p.take_damage(contact_dmg);
+                            if died {
+                                Self::trigger_sfx_panned(
+                                    &audio,
+                                    SoundEffect::PlayerDeath,
+                                    p.x,
+                                    screen_width,
+                                );
+                                self.renderer.add_explosion(p.x, p.y, 26, 0xFFFF2200);
+                                if p.lives <= 0 {
+                                    p.active = false;
+                                }
+                            } else {
+                                Self::trigger_sfx_panned(
+                                    &audio,
+                                    SoundEffect::PlayerHit,
+                                    p.x,
+                                    screen_width,
+                                );
+                                self.renderer.add_explosion(p.x, p.y, 16, 0xFFFF3300);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Verificar si todos los miembros activos del escuadrón han caído -> GameOver
         let any_alive = self.players.iter().any(|p| p.active && p.lives > 0);
-        if !any_alive && (self.state == GameState::InGame || self.state == GameState::BossBattle) {
-            self.state = GameState::GameOver;
-            self.state_timer = 0.0;
+        if !any_alive && matches!(self.state, GameState::InGame | GameState::BossBattle) {
+            self.enter_game_over();
         }
 
         // D. Colisión: Jugador vs Ítems / Cápsulas de Suministro
@@ -1144,7 +2036,17 @@ impl Game {
                 if dist < (item.radius + 22.0) {
                     item.active = false;
                     self.renderer.add_explosion(item.x, item.y, 14, 0xFF00FFFF);
-                    Self::trigger_sfx(&audio, SoundEffect::PowerUp);
+
+                    let item_sfx = match item.item_type {
+                        ItemType::Shield => SoundEffect::ShieldHeal,
+                        ItemType::ExtraLife => SoundEffect::ExtraLife,
+                        ItemType::WeaponVulcan
+                        | ItemType::WeaponLaser
+                        | ItemType::WeaponSpread
+                        | ItemType::WeaponHoming
+                        | ItemType::Bomb => SoundEffect::PowerUp,
+                    };
+                    Self::trigger_sfx_panned(&audio, item_sfx, item.x, screen_width);
 
                     match item.item_type {
                         ItemType::WeaponVulcan => {
@@ -1191,16 +2093,27 @@ impl Game {
                     }
 
                     let (notice, notice_col) = match item.item_type {
-                        ItemType::WeaponVulcan => (format!("VULCAN NIVEL {}", p.weapon_power), ui::GOLD),
-                        ItemType::WeaponLaser => (format!("LASER NIVEL {}", p.weapon_power), ui::CYAN),
-                        ItemType::WeaponSpread => (format!("SPREAD NIVEL {}", p.weapon_power), 0xFFFF0055),
-                        ItemType::WeaponHoming => (format!("MISILES NIVEL {}", p.weapon_power), ui::GREEN),
-                        ItemType::Shield => (format!("REPARACION // HP {:.0}", p.health), ui::CYAN_SOFT),
+                        ItemType::WeaponVulcan => {
+                            (format!("VULCAN NIVEL {}", p.weapon_power), ui::GOLD)
+                        }
+                        ItemType::WeaponLaser => {
+                            (format!("LASER NIVEL {}", p.weapon_power), ui::CYAN)
+                        }
+                        ItemType::WeaponSpread => {
+                            (format!("SPREAD NIVEL {}", p.weapon_power), 0xFFFF0055)
+                        }
+                        ItemType::WeaponHoming => {
+                            (format!("MISILES NIVEL {}", p.weapon_power), ui::GREEN)
+                        }
+                        ItemType::Shield => {
+                            (format!("REPARACION // HP {:.0}", p.health), ui::CYAN_SOFT)
+                        }
                         ItemType::Bomb => (format!("BOMBA EMP +1 // x{}", p.bombs), ui::VIOLET),
                         ItemType::ExtraLife => (format!("VIDA EXTRA // x{}", p.lives), ui::GOLD),
                     };
                     item_notice = Some((notice, notice_col));
-                    self.total_score += 500;
+                    self.total_score = self.total_score.saturating_add(500);
+                    p.score = p.score.saturating_add(500);
                 }
             }
         }
@@ -1215,7 +2128,6 @@ impl Game {
                 continue;
             }
 
-            // Los enemigos voladores libres no deben atravesar ni quedar dentro de obstáculos sólidos
             if !e.is_anchored() {
                 for obs in self.level_manager.obstacles.iter() {
                     if !obs.active {
@@ -1248,7 +2160,6 @@ impl Game {
                     }
                 }
 
-                // Respetar los muros y límites de la fase para que los drones no salgan del pozo vertical o cielo
                 match self.level_manager.current_phase {
                     StagePhase::AscendUp | StagePhase::DescendDown => {
                         let min_shaft_x = 56.0 + e.radius;
@@ -1281,9 +2192,13 @@ impl Game {
     pub fn render(&mut self, buffer: &mut [u32]) {
         match self.state {
             GameState::TitleMenu => {
-                self.renderer.render_title_menu(
+                self.renderer.render_title_menu(buffer, self.state_timer);
+            }
+            GameState::Prologue => {
+                self.renderer.render_prologue_scene(
                     buffer,
-                    self.state_timer,
+                    self.prologue_slide,
+                    self.prologue_timer,
                 );
             }
             GameState::MultiplayerMenu => {
@@ -1292,17 +2207,17 @@ impl Game {
                     self.state_timer,
                     self.multiplayer.is_host,
                     self.multiplayer.local_player_id,
-                    self.multiplayer.connected_players.iter().filter(|&&c| c).count() as u8,
+                    self.multiplayer
+                        .connected_players
+                        .iter()
+                        .filter(|&&c| c)
+                        .count() as u8,
                 );
             }
             GameState::SettingsMenu => {
                 let (music_on, sfx_on) = self.get_audio_flags();
-                self.renderer.render_settings_menu(
-                    buffer,
-                    self.state_timer,
-                    music_on,
-                    sfx_on,
-                );
+                self.renderer
+                    .render_settings_menu(buffer, self.state_timer, music_on, sfx_on);
             }
             GameState::StageIntro => {
                 self.renderer.render_stage_intro_scene(
@@ -1315,10 +2230,11 @@ impl Game {
                 );
             }
             GameState::StageClear => {
+                let local_id = self.multiplayer.local_player_id as usize;
                 let (hp, bombs) = self
                     .players
-                    .first()
-                    .map(|p| (p.health, p.bombs))
+                    .get(local_id)
+                    .map(|p| (p.health, p.bombs as u32))
                     .unwrap_or((100.0, 3));
                 self.renderer.render_stage_clear_scene(
                     buffer,
@@ -1332,29 +2248,40 @@ impl Game {
                 );
             }
             GameState::GameOver => {
-                self.renderer
-                    .render_game_over_scene(buffer, self.state_timer, self.total_score);
+                self.renderer.render_game_over_scene(
+                    buffer,
+                    self.state_timer,
+                    self.total_score,
+                    self.level_manager.current_stage,
+                );
             }
             GameState::Victory => {
-                self.renderer
-                    .render_victory_scene(buffer, self.state_timer, self.total_score);
+                self.renderer.render_victory_scene(
+                    buffer,
+                    self.victory_slide,
+                    self.victory_timer,
+                    self.victory_credits,
+                    self.state_timer,
+                    self.total_score,
+                );
             }
-            GameState::InGame | GameState::BossBattle | GameState::Paused => {
+            GameState::InGame
+            | GameState::BossIntro
+            | GameState::BossBattle
+            | GameState::BossDying
+            | GameState::Paused => {
                 let bg = self.level_manager.config.bg_color;
                 let s_num = self.level_manager.current_stage;
                 let s_name = self.level_manager.config.name.clone();
+                let local_id = self.multiplayer.local_player_id as usize;
 
-                self.renderer.stage_progress = self.level_manager.stage_progress;
-                self.renderer.scroll_x = self.level_manager.scroll_x;
-                self.renderer.scroll_y = self.level_manager.scroll_y;
-                self.renderer.scroll_vx = self.level_manager.scroll_vx;
-                self.renderer.scroll_vy = self.level_manager.scroll_vy;
-                self.renderer.stage_phase = self.level_manager.current_phase;
+                self.sync_renderer_camera();
 
                 self.renderer.render_frame(
                     buffer,
                     bg,
                     &self.players,
+                    local_id,
                     &self.enemies,
                     &self.items,
                     &self.boss,
@@ -1370,6 +2297,16 @@ impl Game {
                     self.pickup_notice_timer,
                     self.pickup_notice_color,
                 );
+
+                if matches!(
+                    self.state,
+                    GameState::InGame | GameState::BossIntro | GameState::BossDying
+                ) {
+                    if let Some(beat) = self.radio_beat.as_ref() {
+                        self.renderer
+                            .render_radio_overlay(buffer, beat, self.radio_timer);
+                    }
+                }
 
                 if self.state == GameState::Paused {
                     self.renderer.render_pause_menu(
@@ -1393,5 +2330,150 @@ impl Game {
             let py = (100.0 + (next_id as f32) * 80.0).min(h_f - 100.0);
             self.players.push(Player::new(next_id, 160.0, py));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_test_game() -> (Game, Arc<Mutex<AudioEngine>>) {
+        let audio = Arc::new(Mutex::new(AudioEngine::new()));
+        let game = Game::new_with_audio(960, 540, Arc::clone(&audio));
+        (game, audio)
+    }
+
+    #[test]
+    fn start_new_campaign_preserves_operator_loadouts() {
+        let (mut game, _audio) = make_test_game();
+
+        // Arnold (ID 0): Vulcan + 110 HP + 3 EMP
+        game.set_multiplayer(true, 0);
+        game.start_new_campaign();
+        assert_eq!(game.players.len(), 1);
+        assert!(game.players[0].active);
+        assert_eq!(game.players[0].weapon, WeaponType::Vulcan);
+        assert!((game.players[0].max_health - 110.0).abs() < 0.01);
+        assert!((game.players[0].health - 110.0).abs() < 0.01);
+        assert_eq!(game.players[0].bombs, 3);
+
+        // Sigourney (ID 1): Laser, solo operador local activo en 1P
+        game.set_multiplayer(false, 1);
+        game.start_new_campaign();
+        assert!(!game.players[0].active);
+        assert!(game.players[1].active);
+        assert_eq!(game.players[1].weapon, WeaponType::Laser);
+        assert!((game.players[1].max_health - 100.0).abs() < 0.01);
+
+        // Jax (ID 2): Spread + velocidad 490
+        game.set_multiplayer(false, 2);
+        game.start_new_campaign();
+        assert!(!game.players[0].active);
+        assert!(!game.players[1].active);
+        assert!(game.players[2].active);
+        assert_eq!(game.players[2].weapon, WeaponType::Spread);
+        assert!((game.players[2].speed - 490.0).abs() < 0.01);
+
+        // Orion (ID 3): Homing + 4 EMP
+        game.set_multiplayer(false, 3);
+        game.start_new_campaign();
+        assert!(!game.players[0].active);
+        assert!(game.players[3].active);
+        assert_eq!(game.players[3].weapon, WeaponType::Homing);
+        assert_eq!(game.players[3].bombs, 4);
+    }
+
+    #[test]
+    fn on_back_pressed_pauses_resumes_and_returns_false_on_title() {
+        let (mut game, _audio) = make_test_game();
+
+        // En TitleMenu retorna false para permitir salir de la app
+        assert_eq!(game.state, GameState::TitleMenu);
+        assert!(!game.on_back_pressed());
+        assert_eq!(game.state, GameState::TitleMenu);
+
+        // Entrar en combate (InGame) -> pausa -> reanuda
+        game.start_new_campaign();
+        game.update(4.0);
+        assert_eq!(game.state, GameState::InGame);
+
+        assert!(game.on_back_pressed());
+        assert_eq!(game.state, GameState::Paused);
+        assert!(!game.paused_from_boss);
+
+        assert!(game.on_back_pressed());
+        assert_eq!(game.state, GameState::InGame);
+
+        // En BossBattle -> pausa -> reanuda manteniendo BossBattle
+        game.state = GameState::BossBattle;
+        assert!(game.on_back_pressed());
+        assert_eq!(game.state, GameState::Paused);
+        assert!(game.paused_from_boss);
+
+        assert!(game.on_back_pressed());
+        assert_eq!(game.state, GameState::BossBattle);
+    }
+
+    #[test]
+    fn prologue_stage_intro_ingame_and_gameover_retry_update_music() {
+        let (mut game, audio) = make_test_game();
+
+        assert_eq!(audio.lock().unwrap().current_track(), MusicTrack::TitleTheme);
+
+        // TitleMenu -> Prologue tocando INICIAR JUEGO
+        let title_layout = ui::TitleLayout::new(960.0, 540.0);
+        game.on_touch_down(0, title_layout.start.cx(), title_layout.start.cy());
+        assert_eq!(game.state, GameState::Prologue);
+        assert_eq!(game.prologue_slide, 0);
+        assert_eq!(
+            audio.lock().unwrap().current_track(),
+            MusicTrack::PrologueTheme
+        );
+
+        // Avanzar las 4 diapositivas del prólogo -> StageIntro (Stage 1)
+        let prol_layout = ui::PrologueLayout::new(960.0, 540.0);
+        for expected_slide in 1..story::PROLOGUE_SLIDES.len() {
+            game.on_touch_down(0, prol_layout.next_btn.cx(), prol_layout.next_btn.cy());
+            assert_eq!(game.state, GameState::Prologue);
+            assert_eq!(game.prologue_slide, expected_slide);
+        }
+        game.on_touch_down(0, prol_layout.next_btn.cx(), prol_layout.next_btn.cy());
+        assert_eq!(game.state, GameState::StageIntro);
+        assert_eq!(game.level_manager.current_stage, 1);
+        assert_eq!(
+            audio.lock().unwrap().current_track(),
+            MusicTrack::StageIntroFanfare
+        );
+
+        // StageIntro -> InGame tras 3.8s -> MusicTrack::Stage(1)
+        game.update(3.9);
+        assert_eq!(game.state, GameState::InGame);
+        assert_eq!(audio.lock().unwrap().current_track(), MusicTrack::Stage(1));
+
+        // Simular caída total en Fase 4 -> GameOver -> CONTINUAR FASE conserva Fase 4
+        game.set_multiplayer(false, 3); // Orion
+        game.start_game(4);
+        game.update(3.9);
+        assert_eq!(game.state, GameState::InGame);
+        assert_eq!(audio.lock().unwrap().current_track(), MusicTrack::Stage(4));
+
+        game.enter_game_over();
+        assert_eq!(game.state, GameState::GameOver);
+        assert_eq!(audio.lock().unwrap().current_track(), MusicTrack::GameOver);
+
+        // Esperar debounce breve y pulsar CONTINUAR FASE
+        game.update(0.6);
+        let go_layout = ui::GameOverLayout::new(960.0, 540.0);
+        game.on_touch_down(0, go_layout.retry_stage.cx(), go_layout.retry_stage.cy());
+        assert_eq!(game.state, GameState::StageIntro);
+        assert_eq!(game.level_manager.current_stage, 4);
+        assert_eq!(
+            audio.lock().unwrap().current_track(),
+            MusicTrack::StageIntroFanfare
+        );
+        assert!(game.players[3].active);
+        assert_eq!(game.players[3].lives, 3);
+        assert_eq!(game.players[3].weapon, WeaponType::Homing);
+        assert_eq!(game.players[3].bombs, 4);
     }
 }

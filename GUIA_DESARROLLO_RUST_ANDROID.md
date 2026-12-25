@@ -1,75 +1,73 @@
-
 # Guía de Desarrollo, Compilación y Especificaciones Técnicas: AI Rebellion (Rust + Android)
 
-> **IA Rebellion: Final Mission Cyber Assault** es un arcade shmup espacial con arquitectura **100% nativa en Rust** (`android.app.NativeActivity`), inspirado en las mecánicas de combate y satélites orbitales de **Final Mission** (Natsume Famicom Japón, 1990) y **Abadox** (1989).
-> Este documento contiene la documentación técnica exhaustiva del motor: máquina de estados táctil "Zero Buttons", fórmulas matemáticas vectoriales, pipeline de renderizado directo sobre `ANativeWindow`, implementación de la paleta NES de 14 colores, progresión de las 8 fases del Sistema Solar, síntesis de audio procedural PCM y procedimientos de compilación ARM64 con alineación de 16 KB.
+> **IA Rebellion: Final Mission Cyber Assault** es un arcade shmup espacial con arquitectura **100% nativa en Rust** (`android.app.NativeActivity`), inspirado en las mecánicas de combate, narrativa Famicom y satélites orbitales de **Final Mission / S.C.A.T.** (Natsume Japón, 1990) y el horror biomecánico de **Abadox** (1989).
+> Este documento reúne la especificación técnica completa del motor implementado: arquitectura de los **17 módulos Rust**, los **13 estados de `GameState`**, la máquina de estados táctil con exclusión mutua estricta, el rasterizador vectorial SDF y cámara lineal pura, la campaña de 8 fases y jefes multi-parte, el sistema compartido de interfaz/narrativa/retratos (`ui.rs`, `story.rs`, `portraits.rs`), el sintetizador híbrido 2A03+ sobre AAudio, el estado real del protocolo multijugador y los flujos de compilación ARM64 con alineación de 16 KB.
 
 ![Captura de Gameplay en Dispositivo Real (TECNO BF7)](docs_gameplay_screenshot.png)
 
 ---
 
-## 1. Arquitectura 100% Rust Nativo (Zero-Java estilo Whisk3D)
+## 1. Arquitectura 100% Rust Nativo (`android.app.NativeActivity`)
 
-La arquitectura de AI Rebellion prescinde por completo de la máquina virtual Java de Android (ART) durante la ejecución en caliente:
+El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física a 60 FPS, rasterizado vectorial SDF, entrada multitáctil y síntesis de audio estéreo) directamente en código máquina ARM64 compilado con Rust, sin clases Java de aplicación (`java.srcDirs = []`) ni pausas de Garbage Collector:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│                   SISTEMA OPERATIVO ANDROID (KERNEL LINUX)              │
+│                   SISTEMA OPERATIVO ANDROID (KERNEL LINUX)             │
 └──────────────────┬─────────────────┬─────────────────┬─────────────────┘
                    │ Eventos Kernel  │ Ventana Nativa  │ Hardware Audio
                    ▼                 ▼                 ▼
          ┌───────────────────┐┌───────────────┐┌───────────────┐
          │   AInputQueue     ││ ANativeWindow ││ libaaudio.so  │
-         │  (AMotionEvent)   ││(SurfaceFlingr)││(Low Latency)  │
+         │ (Motion + BACK)   ││(SurfaceFlingr)││ (dlopen FFI)  │
          └─────────┬─────────┘└───────▲───────┘└───────▲───────┘
                    │ Lectura Directa  │ Volcado Stride │ Streaming PCM
-                   ▼                  │                │ 44.1 kHz Stereo
+                   ▼                  │ ARGB -> RGBA   │ 44.1 kHz Stereo
  ┌────────────────────────────────────┴────────────────┴─────────────────┐
- │               MOTOR NATIVO EN RUST (libai_rebellion.so)               │
+ │          MOTOR NATIVO EN RUST — 17 MÓDULOS (libai_rebellion.so)       │
  │                                                                       │
- │  Punto de Entrada C ABI:                                              │
- │  • ANativeActivity_onCreate                                           │
+ │  Entrada C ABI y Ciclo de Vida:                                       │
+ │  • lib.rs + native_activity.rs (ANativeActivity_onCreate, foco, BACK) │
  │                                                                       │
- │  Sub-Sistemas en Hilos Dedicados:                                     │
- │  • touch.rs: Máquina de estados táctiles y cálculo de vectores        │
- │  • game.rs: Bucle de simulación física a 60 FPS fijos                 │
- │  • renderer.rs: NativeRenderThread (Rasterizador vectorial SDF a 60fps)│
- │  • audio.rs: NativeAudioThread (Streaming nativo AAudio a ~11.6ms)    │
- │  • multiplayer.rs: Protocolo binario sobre sockets Bluetooth RFCOMM   │
+ │  Simulación, Nivel, Entidades y Control (NativeRenderThread, 60 FPS): │
+ │  • game.rs (13 GameState) • touch.rs (Exclusión Mutua) • level.rs     │
+ │  • player.rs • enemy.rs (17 tipos) • boss.rs (8 jefes) • bullet.rs    │
+ │  • multiplayer.rs (Serialización binaria PlayerInput / PlayerSync)    │
+ │                                                                       │
+ │  Renderizado Vectorial SDF, Interfaz y Narrativa:                     │
+ │  • renderer.rs • commando.rs • enemy_render.rs                        │
+ │  • ui.rs (Rect compartidos) • story.rs (Lore 2099) • portraits.rs     │
+ │                                                                       │
+ │  Audio Independiente (NativeAudioThread, ~11.6 ms):                   │
+ │  • audio.rs (Sintetizador Híbrido 2A03+ Natsume: 16 pistas, 25 SFX)   │
  └───────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1.1 Punto de Entrada C ABI y Ciclo de Vida (`native_activity.rs` / `lib.rs`)
-La actividad arranca en el símbolo nativo C exportado por Rust:
-```rust
-#[no_mangle]
-pub unsafe extern "C" fn ANativeActivity_onCreate(
-    activity: *mut ANativeActivity,
-    saved_state: *mut c_void,
-    saved_state_size: usize,
-) {
-    // 1. Instanciación del estado global del motor NativeEngine
-    let engine = Box::new(NativeEngine::new());
-    (*activity).instance = Box::into_raw(engine) as *mut c_void;
+### 1.1 Mapa Completo de los 17 Módulos Rust (`app/src/main/rust/src/`)
 
-    // 2. Registro de callbacks C ABI del ciclo de vida de la ventana y eventos
-    (*(*activity).callbacks).onStart = Some(on_start);
-    (*(*activity).callbacks).onResume = Some(on_resume);
-    (*(*activity).callbacks).onPause = Some(on_pause);
-    (*(*activity).callbacks).onStop = Some(on_stop);
-    (*(*activity).callbacks).onDestroy = Some(on_destroy);
-    (*(*activity).callbacks).onNativeWindowCreated = Some(on_window_created);
-    (*(*activity).callbacks).onNativeWindowDestroyed = Some(on_window_destroyed);
-    (*(*activity).callbacks).onInputQueueCreated = Some(on_input_queue_created);
-    (*(*activity).callbacks).onInputQueueDestroyed = Some(on_input_queue_destroyed);
-    (*(*activity).callbacks).onWindowFocusChanged = Some(on_focus_changed);
-}
-```
+| # | Módulo | Responsabilidad en el motor |
+| :-: | :--- | :--- |
+| **1** | `lib.rs` | Declara los 16 submódulos públicos y re-exporta `ANativeActivity_onCreate`. |
+| **2** | `native_activity.rs` | Punto de entrada C ABI, `NativeEngine`, hilos `NativeRenderThread` y `NativeAudioThread`, `ANativeWindow` con corrección de stride, `AInputQueue` (táctil + `AKEYCODE_BACK`), protección de dimensiones físicas (`window_dims`/`virt_dims`), pausa por pérdida de foco y `apply_immersive_fullscreen()`. |
+| **3** | `game.rs` | Bucle maestro de los 13 estados `GameState`, colisiones físicas/proyectiles, auto-aim satelital prioritario (`0.45x`), radio beats con *typewriter*, flujo de campaña/reintento, pausa y puente con audio/multijugador. |
+| **4** | `renderer.rs` | Rasterizador vectorial SDF por software, resolución virtual dinámica (`virt_w × 540`), 8 biomas + cámaras interiores, fuente bitmap 5×7 con español completo (`ÁÉÍÓÚÜÑ¡¿`), menús, HUD y sistema de partículas/estrellas. |
+| **5** | `portraits.rs` | Motor de arte vectorial recortado (`Clip` estricto sin heap): 8 retratos tácticos con animación de habla, 4 ilustraciones de prólogo, 3 del epílogo, mapa interactivo del Sistema Solar y caja de diálogo *typewriter*. |
+| **6** | `story.rs` | Narrativa `'static` en español (cero heap): lore del año 2099, 4 perfiles `OPERATORS`, 4 `PROLOGUE_SLIDES`, 8 `STAGE_DOSSIERS`, alertas `mid_stage_alert`, 3 `ENDING_SLIDES` y `CREDITS_LINES`. |
+| **7** | `ui.rs` | Fuente única de verdad geométrica (`Rect`): paleta táctica, 4 layouts de menús, 5 layouts cinemáticos y geometría del HUD (barra del jefe, avisos, banners y botón único de Pausa). |
+| **8** | `level.rs` | Cámara lineal pura estilo Final Mission (`turn_timer = 0.35s`), 4 `StagePhase`, 8 `ObstacleStyle`, transiciones suaves (`horiz_scroll_x`, `shaft_scroll_y`, `shaft_blend`, `chamber_blend`, `turn_hint`), pulsos `event_*`, cámara interior `inside_chamber`, `get_player_bounds` y oleadas por bioma. |
+| **9** | `player.rs` | Exosuit del jugador, 4 armas × 3 niveles (`WeaponType`), loadouts del Escuadrón EXO (`Arnold`, `Sigourney`, `Jax`, `Orion`), 2 satélites bivalvos (interpolación `16.0 * dt`), giro 3D `facing_scale`, `flight_pitch`, `is_backpedaling` y `recoil_anim`. |
+| **10** | `commando.rs` | Renderizado vectorial SDF del Exosuit con giro 3D continuo, toberas vectoriales con plumas de plasma, pose de contra-empuje, retroceso reactivo, 4 paletas de escuadrón y modo compacto `draw_modern_commando_opts`. |
+| **11** | `enemy.rs` | 17 `EnemyType`, 5 `EnemyAnchor`, 7 `ItemType` con magnetismo de cápsulas, escudo frontal bloqueador `is_hit_blocked_by_front_shield` (±70°), 3 variantes de `CyberFlyingFish` y explosión final de 4 esporas en `AbadoxOrbitalCell`. |
+| **12** | `enemy_render.rs` | Renderizador SDF especializado para los 17 arquetipos con rotación continua por `heading`, luces volumétricas cuadráticas y telégrafos visuales. |
+| **13** | `boss.rs` | 8 `BossId` multi-fase (3 fases por jefe) y multi-parte (`BossPart` destructibles), `damage_part_or_core` (25% vibración + 12% bonus ruptura), telégrafos `telegraph_kind 1..4`, `pending_minions`, `cloak_alpha` y `dash_offset_x`. |
+| **14** | `bullet.rs` | 4 `BulletOwner`, 10 `BulletType`, perforación láser `pierce_count`, ondulación sinusoidal `new_wavy`, guiado de `HomingMissile`/`EnemyHoming`/`GravityOrb` y culling acotado `update_bounded`. |
+| **15** | `audio.rs` | Sintetizador Híbrido 2A03+ estilo Natsume (5 canales + eco estéreo, 16 pistas `MusicTrack`, 25 `SoundEffect` paneados, *pause ducking* LPF, bloqueador DC, soft limiter `x / sqrt(1 + x^2)`) y carga dinámica `dlopen("libaaudio.so")` con recuperación de stream. |
+| **16** | `touch.rs` | Máquina de estados multitáctil pura sin botones de combate: dedo 1 arrastre 1:1 + auto-disparo; dedo 2 exclusión mutua estricta (satélites 360°, flick 180°, doble toque EMP); relevo automático y `reset()`. |
+| **17** | `multiplayer.rs` | Gestor Host/Client de hasta 4 jugadores y codificación binaria compacta de `PacketType::PlayerInput` (`3`) y `PacketType::PlayerSync` (`4`). |
 
 ### 1.2 Pipeline Directo de Volcado a `ANativeWindow` con Corrección de Stride
-A diferencia de un `GLSurfaceView` o `Canvas` de Java, Rust interactúa directamente con el búfer de píxeles asignado por `SurfaceFlinger`. Para adaptarse a los requerimientos de hardware de GPU en chips ARM64, el ancho de fila en memoria (**stride**) puede ser mayor que el ancho de la ventana visible ($stride \ge width$).
+Rust interactúa directamente con el búfer de píxeles asignado por `SurfaceFlinger` en formato `WINDOW_FORMAT_RGBA_8888`. Para adaptarse a los requerimientos de alineación de GPU ARM64 ($stride \ge width$), cada fotograma se bloquea, permuta canales ARGB (`0xAARRGGBB`) a RGBA little-endian (`0xAABBGGRR`) y se publica sin copias intermedias:
 
-El motor gestiona el bloqueo, permutación de canales de color y posteo sin copias intermedias:
 ```rust
 let mut out_buffer: ANativeWindow_Buffer = std::mem::zeroed();
 let lock_res = ANativeWindow_lock(win, &mut out_buffer, std::ptr::null_mut());
@@ -80,375 +78,387 @@ if lock_res == 0 && !out_buffer.bits.is_null() && out_buffer.stride >= out_buffe
     let copy_h = (out_buffer.height as usize).min(game.height);
     let dst_ptr = out_buffer.bits as *mut u32;
 
-    // Conversión de color en tiempo de volcado:
-    // Nuestro frame-buffer interno almacena píxeles en formato ARGB (0xAARRGGBB).
-    // El framebuffer nativo de Android en formato WINDOW_FORMAT_RGBA_8888 
-    // requiere permutar los canales Rojo y Azul en arquitecturas little-endian.
     for y in 0..copy_h {
         let src_offset = y * game.width;
         let dst_row = dst_ptr.add(y * stride);
         for x in 0..copy_w {
             let argb = pixel_buffer[src_offset + x];
-            let rgba = (argb & 0xFF00FF00) // Conserva Alfa (bits 24..31) y Verde (bits 8..15)
-                | ((argb & 0x00FF0000) >> 16) // R desplaza a posición B
-                | ((argb & 0x000000FF) << 16); // B desplaza a posición R
+            let rgba = (argb & 0xFF00FF00)
+                | ((argb & 0x00FF0000) >> 16)
+                | ((argb & 0x000000FF) << 16);
             *dst_row.add(x) = rgba;
         }
     }
-
     ANativeWindow_unlockAndPost(win);
 }
 ```
 
-### 1.3 Bombeo No Bloqueante de Eventos en `AInputQueue`
-Los toques se procesan directamente en el hilo de renderizado evitando saturar el hilo principal:
-```rust
-while AInputQueue_hasEvents(queue) > 0 {
-    let mut event: *mut AInputEvent = std::ptr::null_mut();
-    if AInputQueue_getEvent(queue, &mut event) >= 0 && !event.is_null() {
-        if AInputQueue_preDispatchEvent(queue, event) != 0 {
-            continue;
-        }
-        let event_type = AInputEvent_getType(event);
-        let handled = if event_type == AINPUT_EVENT_TYPE_MOTION {
-            handle_motion_event(event, &mut game, scale_x, scale_y);
-            1
-        } else {
-            0 // Permite teclas físicas del sistema como volumen
-        };
-        AInputQueue_finishEvent(queue, event, handled);
-    }
-}
-```
+### 1.3 Bombeo No Bloqueante de `AInputQueue` (Táctil + Botón Atrás)
+En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloqueante respetando `AInputQueue_preDispatchEvent` (si devuelve `!= 0`, el sistema ya despachó el evento y no se llama a `finishEvent`):
+- **`AINPUT_EVENT_TYPE_MOTION`:** Escala cada puntero con `(virt_w / phys_w, virt_h / phys_h)` y despacha `DOWN`/`POINTER_DOWN`, `MOVE`, `UP`/`POINTER_UP` y `CANCEL` (`touch_controls.reset()`).
+- **`AINPUT_EVENT_TYPE_KEY` (`AKEYCODE_BACK`):** Invoca `game.on_back_pressed()` en flanco de bajada (`repeat_count == 0`): pausa/reanuda en partida (`InGame`/`BossIntro`/`BossBattle` $\leftrightarrow$ `Paused`), vuelve desde submenús/prólogo/game over/victoria, avanza `StageIntro`/`StageClear` y retorna `false` únicamente en `TitleMenu` para permitir que Android cierre la actividad. Teclas de volumen y hardware del sistema retornan `0` para que Android las procese normalmente.
 
-### 1.4 Cobertura de Pantalla Completa y Soporte de Display Cutout (Zero Franjas Negras)
-Para eliminar por completo las franjas negras en dispositivos con notch / cámara frontal (como el TECNO BF7 de $1612 \times 720$), se implementó la arquitectura idéntica a *Shattered Pixel Dungeon*:
-1. **Configuración de Tema XML (`values-v28/themes.xml`):**
+### 1.4 Pantalla Completa Inmersiva, Cutout, Protección de Dimensiones Físicas y Foco
+
+1. **Tema XML real (`app/src/main/res/values-v28/themes.xml`):**
    ```xml
-   <style name="Theme.AI_Rebellion" parent="@android:style/Theme.NoTitleBar.Fullscreen">
-       <item name="android:windowFullscreen">true</item>
-       <item name="android:windowNoTitle">true</item>
-       <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-       <item name="android:windowTranslucentStatus">true</item>
-       <item name="android:windowTranslucentNavigation">true</item>
-       <item name="android:windowDrawsSystemBarBackgrounds">true</item>
-   </style>
+   <resources xmlns:tools="http://schemas.android.com/tools">
+       <style name="Theme.AI_Rebellion" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+           <item name="android:windowFullscreen">true</item>
+           <item name="android:windowNoTitle">true</item>
+           <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+           <item name="android:windowTranslucentStatus">false</item>
+           <item name="android:windowTranslucentNavigation">false</item>
+           <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+           <item name="android:navigationBarColor">@android:color/transparent</item>
+           <item name="android:statusBarColor">@android:color/transparent</item>
+       </style>
+   </resources>
    ```
-2. **Inyección Nativa de Banderas de Ventana C ABI:**
-   En `ANativeActivity_onCreate` y `on_window_focus_changed`:
-   ```rust
-   let add_flags = AWINDOW_FLAG_FULLSCREEN
-       | AWINDOW_FLAG_KEEP_SCREEN_ON
-       | AWINDOW_FLAG_LAYOUT_IN_SCREEN
-       | AWINDOW_FLAG_LAYOUT_NO_LIMITS
-       | AWINDOW_FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
-   ANativeActivity_setWindowFlags(activity, add_flags, 0);
-   ```
-3. **Adaptación Dinámica del Buffer Virtual a la Relación de Aspecto:**
-   En lugar de forzar una relación de aspecto rígida de 16:9 ($960 \times 540$), el motor calcula en tiempo real:
-   $$aspect = \frac{W_{phys}}{H_{phys}}, \quad virt\_w = \max\left(960, \text{round}(540 \times aspect)\right)$$
-   Para $1612 \times 720$, $virt\_w = 1209$ píxeles, logrando un mapeo 1:1 en SurfaceFlinger con 0 franjas negras.
+   El uso explícito de `windowTranslucentStatus=false` y `windowTranslucentNavigation=false` junto con barras `@android:color/transparent` y `shortEdges` evita sombreados traslúcidos del sistema y garantiza cobertura completa sobre el *notch* desde Android 9 (API 28) hasta Android 17 (API 37).
 
-### 1.5 Progresión Cinemática de Fases y Transiciones (Estilo Final Mission)
-Se estructuraron estados dedicados en `GameState` para evitar saltos bruscos:
-* **`GameState::StageIntro` (2.5s):** Despliegue de briefing táctico holográfico con radar analítico giratorio, objetivos principales y desplazamiento cinemático de inserción del comando.
-* **Alertas de Transición de Trayectoria (`transition_timer = 2.8s`):** Franjas estroboscópicas de peligro superior e inferior, banner central holográfico parpadeante y advertencias textuales antes de los ascensos/descensos verticales.
-* **`GameState::StageClear` (3.5s):** Conteo de puntuación, bonificaciones de armadura y bombas EMP restantes, aceleración hacia hiperespacio con estela de plasma extendida.
-* **`GameState::GameOver` / `GameState::Victory`:** Secuencias cinemáticas arcade de conclusión con interacción táctil reactiva para reinicio.
+2. **`apply_immersive_fullscreen()` (NDK + JNI puntual solo en ciclo de vida):**
+   Invocado únicamente en `ANativeActivity_onCreate`, `on_resume` y `on_window_focus_changed(has_focus != 0)` (nunca en el hilo de renderizado ni por fotograma):
+   - Aplica las banderas NDK vía `ANativeActivity_setWindowFlags`: `AWINDOW_FLAG_FULLSCREEN | AWINDOW_FLAG_KEEP_SCREEN_ON | AWINDOW_FLAG_LAYOUT_IN_SCREEN | AWINDOW_FLAG_LAYOUT_NO_LIMITS | AWINDOW_FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS`.
+   - Usa `jni = "0.22"` (`default-features = false`, punteros crudos `JNINativeInterface_`) en el hilo de UI para llamar a `DecorView.setSystemUiVisibility(5894)` (`IMMERSIVE_STICKY`, compatibilidad API 23+).
+   - En **Android 11+ (`sdk_version >= 30`, hasta API 37)** ejecuta además `Window.setDecorFitsSystemWindows(false)`, `WindowInsetsController.hide(7)` (`systemBars()`) y `setSystemBarsBehavior(2)` (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`), limpiando cualquier excepción JNI y todas las referencias locales.
+
+3. **Protección de dimensiones físicas en `on_native_window_resized`:**
+   `NativeEngine` mantiene separadas las dimensiones físicas reales (`window_dims`) y la geometría virtual aplicada mediante `ANativeWindow_setBuffersGeometry` (`virt_dims`). Al configurar el buffer virtual `(virt_w, virt_h)`, Android dispara un eco de `on_native_window_resized` reportando `(virt_w, virt_h)` en `ANativeWindow_getWidth/getHeight`, mientras que `AMotionEvent` continúa llegando en píxeles físicos reales. `set_window()` y `resize_window()` detectan `applied_virt == Some((w, h))` e ignoran ese eco, preservando el escalado táctil 1:1 exacto.
+
+4. **Pausa térmica por pérdida de foco (`has_focus` + `sync_audio_pause()`):**
+   Cuando el usuario abre el panel de notificaciones, el selector de apps o un diálogo del sistema (`on_window_focus_changed(0)`), `sync_audio_pause()` silencia/pausa el stream AAudio (`is_paused || !has_focus`) y `render_loop` entra en reposo térmico de `33 ms` evitando rasterizar y postear fotogramas inútiles a SurfaceFlinger (en `onPause`/`onStop` el reposo es de `50 ms`, y sin ventana activa de `100 ms`).
+
+### 1.5 Los 13 Estados Reales de `GameState` (`game.rs`)
+
+| # | Estado `GameState` | Comportamiento, duración y pista musical asociada |
+| :-: | :--- | :--- |
+| **1** | `TitleMenu` | Menú principal táctico (*DIAMON BLACK PRESENTS — IA REBELLION*) con acceso a Campaña (vía Prólogo), Multijugador y Ajustes. Pista: `TitleTheme`. |
+| **2** | `Prologue` | Intro cinematográfica estilo Famicom de **4 actos** en español con ilustración panorámica, retrato animado y texto *typewriter* (`OMITIR` / `SIGUIENTE` o avance automático). Pista: `PrologueTheme`. |
+| **3** | `MultiplayerMenu` | Selección de rol (`HOST` / `CLIENT`) y de operador del Escuadrón EXO (`1P–4P`) con vista previa del Exosuit y stats. |
+| **4** | `SettingsMenu` | Interruptores instantáneos de **Música** y **SFX** (retorna a `TitleMenu` o `Paused` según `settings_from_pause`). |
+| **5** | `StageIntro` | Briefing táctico (`3.8 s` o toque tras `0.4 s`): mapa del Sistema Solar, dossier del sector, bahía de lanzamiento del comando y transmisión de radio. Pista: `StageIntroFanfare`. |
+| **6** | `InGame` | Desplazamiento multidireccional, combate, alertas de radio a mitad de fase (`mid_stage_alert`) y transición a cámara interior. Pista: `Stage(1..=8)`. |
+| **7** | `BossIntro` | Presentación del jefe (`3.2 s`): entra a su posición de anclaje sin disparar ni invocar esbirros, se muestra su barra de vida y transmisión de alerta; el jugador puede posicionarse. Pista: `BossTheme` o `FinalBossTheme` (Fase 8). |
+| **8** | `BossBattle` | Combate multi-fase y multi-parte contra el jefe del sector con telégrafos, esbirros y colisiones físicas. |
+| **9** | `BossDying` | Secuencia de colapso (`2.6 s`): cadena de explosiones cada `0.18 s` sobre partes y núcleo, explosión final y bonificación `10000 * stage + HP * 50 + EMP * 1000`. |
+| **10** | `Paused` | Menú superpuesto con *pause ducking* musical (LPF suave), `REANUDAR`, `AUDIO`, `MENÚ PRINCIPAL` y botón `[X]`; recuerda `paused_return_state` (`InGame`, `BossIntro` o `BossBattle`). |
+| **11** | `StageClear` | Celebración de sector liberado (`4.2 s` o toque tras `0.5 s`) con radio de cierre y avance al siguiente planeta. Pista: `StageClear`. |
+| **12** | `GameOver` | Tarjeta táctica con dos botones grandes: **`CONTINUAR FASE`** (reintento inmediato del sector actual, estilo Final Mission) y **`MENÚ PRINCIPAL`**. Pista: `GameOver`. |
+| **13** | `Victory` | Epílogo heroico de **3 diapositivas ilustradas** (`ENDING_SLIDES`) seguido por la pantalla final de créditos (`CREDITS_LINES`) y rango alcanzado. Pista: `VictoryEnding`. |
 
 ---
 
-## 2. Máquina de Estados Táctil y Fórmulas Matemáticas (Zero Virtual Buttons)
+## 2. Máquina de Estados Táctil y Fórmulas (`touch.rs`)
 
-El módulo `touch.rs` elimina cualquier botón visual en pantalla en favor de un modelo gestual multi-táctil reactivo.
+El módulo `touch.rs` elimina por completo los botones de combate en pantalla y separa de forma estricta las responsabilidades de cada dedo para que maniobrar, apuntar satélites en 360°, voltear 180° y detonar EMP nunca interfieran entre sí. En el HUD únicamente existe un botón compacto de **Pausa** en la esquina superior derecha (`ui::pause_button`, `(W - 72, 12, 56×34)` con hitbox ampliada `expanded(10.0)` en `ui::pause_touch`).
 
-### 2.1 Diagrama de la Máquina de Estados Táctil
+### 2.1 Diagrama de la Máquina de Estados Táctil (Exclusión Mutua Estricta)
+
 ```
                      ┌───────────────────────┐
                      │         IDLE          │
                      │  (Sin dedos activos)  │
                      └───────────┬───────────┘
                                  │
-                   Dedo 1 DOWN   │ (Registra Δx, Δy)
+                   Dedo 1 DOWN   │ primary_id = id
+                   (offset Δx,Δy)│ is_firing = true
                                  ▼
-                     ┌───────────────────────┐
-                     │     PRIMARY_DRAG      │◄─────────────────────────┐
-                     │ • Arrastre Relativo   │                          │
-                     │ • Auto-disparo ON     │                          │
-                     └─────┬───────────┬─────┘                          │
-                           │           │                                │
-      Doble Toque < 0.35s  │           │ Dedo 2 DOWN                    │
-      (Bomba EMP)          │           │                                │
-                           ▼           ▼                                │
-                 ┌───────────────┐   ┌───────────────────────┐          │
-                 │ TRIGGER_BOMB  │   │  SECONDARY_EVALUATING │          │
-                 └───────────────┘   │  (Evalúa t < 0.28s)   │          │
-                                     └─────┬───────────┬─────┘          │
-                                           │           │                │
-            Dedo 2 UP antes de 0.28s       │           │ Arrastre > 12px│
-            y desplazamiento < 12px        │           │ o t >= 0.22s   │
-                                           ▼           ▼                │
-                                   ┌───────────────┐ ┌────────────────┐ │
-                                   │ TOGGLE_FACING │ │ SATELLITE_LOCK │ │
-                                   │  (Volteo 180°)│ │(Puntería 360°) │ │
-                                   └───────────────┘ └────────┬───────┘ │
-                                                              │         │
-                                                   Dedo 2 UP  └─────────┘
+                     ┌─────────────────────────────────────────┐
+                     │        PRIMARY_DRAG (primary_id)        │◄───────────────────────────┐
+                     │ • EXCLUSIVO arrastre relativo 1:1       │                            │
+                     │ • Auto-disparo continuo ON              │                            │
+                     │ • NUNCA voltea 180° ni dispara EMP      │                            │
+                     └───────────────────┬─────────────────────┘                            │
+                                         │                                                  │
+                              Dedo 2 DOWN│ (secondary_id = id, captura secondary_tap_gap)   │
+                                         ▼                                                  │
+                     ┌─────────────────────────────────────────┐                            │
+                     │      SECONDARY_ACTIVE (secondary_id)    │                            │
+                     │  • Dedo 1 UP ➔ Relevo: Dedo 2 pasa a    │                            │
+                     │    primary_id suavemente sin saltos     │                            │
+                     └───────┬─────────────────────────┬───────┘                            │
+                             │                         │                                    │
+         En MOVE: dist² > 256│ (> 16 px)               │ Dedo 2 UP sin arrastrar            │
+         NUNCA evalúa flick  │                         │ (!secondary_has_dragged,           │
+                             ▼                         │  dist² < 484, t <= 0.35s)          │
+               ┌───────────────────────────┐           ▼                                    │
+               │   SATELLITE_LOCK (360°)   │   ┌───────────────────────┐                    │
+               │ • Corredera elástica 60px │   │ ¿gap <= 0.45s desde   │                    │
+               │ • atan2(Δy, Δx) + sweep   │   │  último toque corto?  │                    │
+               └─────────────┬─────────────┘   └───┬───────────────┬───┘                    │
+                             │                     │ SÍ            │ NO                     │
+                    Dedo 2 UP│                     ▼               ▼                        │
+                             ▼             ┌───────────────┐ ┌───────────────┐              │
+               ┌───────────────────────────┐│ TRIGGER_BOMB  ││ Registra 1er  │──────────────┤
+               │ ¿t < 0.35s, sweep <= 0.45 ││  (Bomba EMP)  ││ toque (t = 0) │              │
+               │  |dx| >= 25, recto y sin  │└───────┬───────┘└───────────────┘              │
+               │  desvío vertical?         │        └───────────────────────────────────────┤
+               └───────┬───────────┬───────┘                                                │
+                       │ SÍ        │ NO (órbita 360° o arrastre >= 0.35s)                   │
+                       ▼           ▼                                                        │
+               ┌───────────────┐ ┌───────────────────────────┐                              │
+               │  FLICK 180°   │ │ Libera satellite_lock sin │──────────────────────────────┘
+               │ (izq o der)   │ │ disparar flick ni EMP     │
+               └───────────────┘ └───────────────────────────┘
 ```
 
-### 2.2 Fórmulas Matemáticas de Control Táctil
+### 2.2 Fórmulas Matemáticas Exactas del Control Táctil
 
-#### Fórmula 1: Arrastre Relativo 1:1 con Offset Invariante (Sin tapar el Sprite)
-Al posar el dedo primario en la coordenada $(T_x, T_y)$ sobre un soldado ubicado en $(P_x, P_y)$:
-$$\Delta x_{tactil} = T_x - P_x$$
-$$\Delta y_{tactil} = T_y - P_y$$
+#### Fórmula 1: Dedo 1 (`primary_id`) — Arrastre Relativo 1:1 con Offset Invariante y Límites Dinámicos
+Al posar el dedo primario en $(x, y)$ con el comando en $(P_x, P_y)$:
+$$\Delta x_{tactil} = x - P_x, \qquad \Delta y_{tactil} = y - P_y$$
+Durante `on_touch_move`:
+$$P_{target, x} = x - \Delta x_{tactil}, \qquad P_{target, y} = y - \Delta y_{tactil}$$
+En `game.rs`, la posición se acota según la orientación activa de la cámara mediante `LevelManager::get_player_bounds(W, H)`:
 
-Durante los eventos de desplazamiento (`AMOTION_EVENT_ACTION_MOVE`):
-$$P_{target, x} = T_x - \Delta x_{tactil}$$
-$$P_{target, y} = T_y - \Delta y_{tactil}$$
+| Fase de cámara (`StagePhase`) | Límites X $[x_{min}, x_{max}]$ | Límites Y $[y_{min}, y_{max}]$ |
+| :--- | :---: | :---: |
+| `HorizontalRight` (exterior) | $[38, \, W - 38]$ | $[62, \, H - 60]$ |
+| `HorizontalRight` (`inside_chamber = true`) | $[38, \, W - 38]$ | $[68, \, H - 64]$ |
+| `AscendUp` / `DescendDown` (pozo estrecho) | $[70, \, W - 70]$ | $[52, \, H - 52]$ |
+| `BossEncounter` | $[40, \, W - 40]$ | $[70, \, H - 60]$ |
 
-Para asegurar que el soldado permanezca dentro del espacio visible virtual:
-$$P_x = \text{clamp}(P_{target, x}, \, R_{margin}, \, W_{screen} - R_{margin})$$
-$$P_y = \text{clamp}(P_{target, y}, \, R_{margin}, \, H_{screen} - R_{margin})$$
-*Donde $R_{margin} = 36.0\text{ px}$.*
+El Dedo 1 mantiene `is_firing = true` mientras esté apoyado y **jamás** evalúa gestos de volteo ni activa bombas EMP.
 
-#### Fórmula 2: Volteo de Orientación 180° (Adelante $\leftrightarrow$ Atrás)
-* **Método A: Quick Tap con 2º Dedo (Multi-Touch):**  
-  Si el segundo puntero se levanta (`ACTION_POINTER_UP`) cumpliendo:
-  $$\Delta t_2 < 0.28\text{ s} \quad \land \quad (x_2 - x_{2, start})^2 + (y_2 - y_{2, start})^2 \le 144.0\text{ px}^2$$
-  Se conmuta la orientación del soldado:
-  $$\text{facing\_right} \leftarrow \neg \text{facing\_right}$$
-
-* **Método B: Gesto Flick con Dedo Primario:**  
-  Muestreando la posición $x_{anchor}$ cada $\Delta t_{anchor} \ge 0.08\text{ s}$:
-  $$v_{x, flick} = \frac{x - x_{anchor}}{\max(\Delta t, 0.016)}$$
-  Si $|x - x_{anchor}| > 35.0\text{ px}$ y $|v_{x, flick}| > 650.0\text{ px/s}$, se orienta el personaje en la dirección del deslizamiento y se activa un tiempo de recarga de $0.28\text{ s}$.
-
-#### Fórmula 3: Bloqueo Satelital y Puntería en 360° (Satellite Lock & Aim)
-Cuando el segundo dedo supera el umbral de arrastre ($d^2 > 144.0\text{ px}^2$) o supera una presión de $0.22\text{ s}$:
-1. **Correa Elástica Virtual Flotante (Leash Clamping):**  
-   Para evitar que el dedo secundario se desplace indefinidamente perdiendo agilidad:
-   $$d = \sqrt{\Delta x^2 + \Delta y^2}$$
-   Si $d > R_{max}$ ($R_{max} = 60.0\text{ px}$):
-   $$x_{2, start} = x_2 - \left(\frac{\Delta x}{d}\right) \cdot R_{max}$$
-   $$y_{2, start} = y_2 - \left(\frac{\Delta y}{d}\right) \cdot R_{max}$$
-2. **Cálculo del Ángulo de Puntería:**
+#### Fórmula 2: Dedo 2 (`secondary_id`) — Bloqueo y Puntería Satelital 360° + Auto-Aim Prioritario
+Cuando el 2º dedo se desplaza más allá de la zona muerta de tap (`SECONDARY_DRAG_THRESHOLD_SQ = 256.0`, es decir, $d > 16\text{ px}$ desde el origen):
+1. Se activa `satellite_lock = true` y `secondary_has_dragged = true`.
+2. **Correa elástica flotante (`max_radius = 60.0 px`):**
+   $$d = \sqrt{\Delta x^2 + \Delta y^2} > 60.0 \implies (x_{start}, y_{start}) \leftarrow (x_2, y_2) - \frac{(\Delta x, \Delta y)}{d} \cdot 60.0$$
+3. **Ángulo de puntería y barrido angular acumulado:**
    $$\theta_{target} = \text{atan2}(\Delta y, \, \Delta x)$$
-3. **Interpolación Angular Suave por el Camino Más Corto (Shortest Angular Path):**
-   $$\Delta\theta = (\theta_{target} - \theta_{aim}) \bmod 2\pi$$
-   $$\text{si } \Delta\theta > \pi \implies \Delta\theta \leftarrow \Delta\theta - 2\pi$$
-   $$\text{si } \Delta\theta < -\pi \implies \Delta\theta \leftarrow \Delta\theta + 2\pi$$
-   $$\theta_{aim} \leftarrow \theta_{aim} + \Delta\theta \cdot \min(14.0 \cdot dt, \, 1.0)$$
+   Cada cambio angular $\Delta\theta_{step}$ normalizado a $[-\pi, \pi]$ se suma en `secondary_angle_sweep += |Δθ_step|`.
+4. **Interpolación angular del satélite (`player.rs`):**
+   $$\Delta\theta = \text{wrap}_{[-\pi, \pi]}(\theta_{target} - \theta_{aim}), \qquad \theta_{aim} \leftarrow \theta_{aim} + \Delta\theta \cdot \min(16.0 \cdot dt, \, 1.0)$$
+5. **Auto-aim satelital prioritario (`game.rs`):** Si `satellite_lock` está activo sin ángulo manual (`sat_angle.or(auto_aim_angle)`), el motor selecciona automáticamente el enemigo visible de menor distancia ponderada, otorgando **prioridad $0.45\times$ a torretas y plantas ancladas** (`weight = if e.is_anchored() { dist * 0.45 } else { dist }`), o al jefe si no hay enemigos menores.
 
-#### Fórmula 4: Disparo Táctico y Posicionamiento de los Satélites
-Cada satélite $k \in \{0, 1\}$ describe una órbita circular:
-$$x_{sat, k} = P_x + \cos\left(\theta_{orb} + k\pi\right) \cdot D_{sat}$$
-$$y_{sat, k} = P_y + \sin\left(\theta_{orb} + k\pi\right) \cdot D_{sat}$$
-*Donde $D_{sat} = 46.0\text{ px}$.*  
-* Velocidad de proyectil satelital cuando está bloqueado:
-  $$\vec{v}_{bullet} = \big(\cos(\theta_{aim}) \cdot 900.0, \; \sin(\theta_{aim}) \cdot 900.0\big)$$
-* Velocidad en modo orbital libre:
-  $$\vec{v}_{bullet} = \big(\text{dir} \cdot 850.0, \; \sin(\theta_{orb}) \cdot 400.0\big)$$
+#### Fórmula 3: Dedo 2 (`secondary_id`) — Flick Horizontal 180° y Doble Toque EMP (al soltar)
+Al levantar el 2º dedo (`on_touch_up`), las acciones compiten con **exclusión mutua estricta**:
 
----
+- **Doble Toque Rápido EMP (`trigger_bomb = true`):**
+  Un toque se considera *toque corto limpio* (`is_clean_short_tap`) si cumple simultáneamente:
+  $$\neg\text{secondary\_has\_dragged} \;\land\; \Delta x_{total}^2 + \Delta y_{total}^2 < 484.0\text{ px}^2 \;(22\text{ px}) \;\land\; t_2 \le 0.35\text{ s}$$
+  Si además la brecha desde el fin del toque corto anterior cumple `secondary_tap_gap <= 0.45 s` (`DOUBLE_TAP_WINDOW_SECS`) y `time_since_last_tap <= 0.80 s`, se detona la Bomba EMP.
 
-## 3. Pipeline de Renderizado y Paleta NES de 14 Colores
+- **Flick Horizontal 180° (`flick_facing = Some(total_dx > 0.0)`):**
+  Solo se dispara si **no** fue toque corto y cumple todas las guardas de rectitud (lo que garantiza que orbitar satélites o arrastrar en vertical/diagonal jamás voltee al comando):
+  $$t_2 < 0.35\text{ s} \;\land\; \text{angle\_sweep} \le 0.45\text{ rad} \;(\approx 25^\circ) \;\land\; |\Delta x_{total}| \ge 25.0\text{ px}$$
+  $$|\Delta x_{total}| \ge 1.25 \cdot |\Delta y_{total}| \;\land\; \max|\Delta y| \le 0.55 \cdot |\Delta x_{total}| \;\land\; L_{path} \le 1.30 \cdot d_{total} + 8.0$$
 
-El motor gráfico de `renderer.rs` implementa un rasterizador por software optimizado a nivel de píxel que opera sobre una resolución virtual de $960 \times 540$ píxeles, proyectada sobre el display del dispositivo.
+- **Relevo Automático (`secondary_id` $\rightarrow$ `primary_id`):**
+  Si se levanta el Dedo 1 mientras el Dedo 2 permanece en pantalla, `primary_id` adopta inmediatamente al `secondary_id`, libera `satellite_lock` y pone `touch_initialized = false` para que `game.rs` recalcule el offset con la posición actual del jugador sin saltos bruscos. El dedo recién levantado queda disponible de nuevo como dedo libre (`secondary_id`).
 
-### 3.1 Tabla Auténtica de la Paleta NES de 14 Colores (Stage 1: Ruined NYC)
-Inspirada en el microcódigo gráfico y registros de la PPU del Famicom / NES usados en *Final Mission*:
-
-| # | Valor Hex ARGB | Color / Tono | Registro NES | Uso Gráfico en el Nivel |
-| :-: | :---: | :--- | :-: | :--- |
-| **1** | `0xFF000000` | Negro Medianoche | `$0F` | Cielo nocturno de fondo y vacíos urbanos |
-| **2** | `0xFF44009B` | Púrpura Sombrío | `$03` | Nubes de tormenta bajas y sombras de edificios |
-| **3** | `0xFF7F00EF` | Violeta Eléctrico | `$14 / $23` | Lamas de ventanas y relámpagos lejanos |
-| **4** | `0xFF183C5C` | Azul Pizarra | `$02 / $12` | Siluetas de rascacielos en paralaje lejano |
-| **5** | `0xFF737373` | Gris Acero / Cemento | `$00 / $10` | Cuerpo de tuberías industriales y orugas de jefes |
-| **6** | `0xFFBBBBBB` | Plata Cromado | `$10 / $20` | Bridas mecánicas y cañón pesado del soldado |
-| **7** | `0xFFFBFBFB` | Blanco Puro | `$30` | Destello especular de tuberías y estrellas |
-| **8** | `0xFFC74C0C` | Naranja Óxido / Herrumbre| `$16 / $27`| Vigas de celosía Warren y blindaje de avispas |
-| **9** | `0xFFA30000` | Rojo Carmesí Metálico | `$06` | Refuerzos estructurales y alertas de daño |
-| **10**| `0xFF181C26` | Carbón Antracita | `$0E` | Huecos de vigas y chasis interior de mechas |
-| **11**| `0xFF877000` | Ocre / Concreto Destruido| `$08` | Plataforma inferior y suelo de escombros |
-| **12**| `0xFFFBD7A7` | Arena Claro / Crema | `$28` | Aristas iluminadas de cascotes de asfalto |
-| **13**| `0xFF2038EB` | Azul Cobalto | `$12` | Armadura y exoesqueleto de Arnold (P1) |
-| **14**| `0xFFFF4500` | Fuego Naranja Plasma | `$16 / $26` | Llamas del jetpack y proyectiles incendiarios |
-
-### 3.2 Iluminación Puntual Dinámica con Atenuación Cuadrática
-Cada fuente de luz (llamas del jetpack, fogonazos de fusil, plasma y núcleos cuánticos) emite luz de color sobre los píxeles adyacentes:
-$$d = \sqrt{(x - L_x)^2 + (y - L_y)^2}$$
-$$F_{falloff} = \left(1.0 - \frac{d}{R_{light}}\right)^2 \cdot I_{base} \quad \text{para } d \le R_{light}$$
-
-### 3.3 Mezcla Aditiva de Píxeles (Bloom Simulation)
-El resplandor aditivo satura el framebuffer sin oscurecer la escena subyacente:
-$$R_{out} = \min\big(255, \; R_{dst} + R_{src} \cdot F_{falloff}\big)$$
-$$G_{out} = \min\big(255, \; G_{dst} + G_{src} \cdot F_{falloff}\big)$$
-$$B_{out} = \min\big(255, \; B_{dst} + B_{src} \cdot F_{falloff}\big)$$
-
-### 3.4 Motor Gráfico Vectorial Moderno: SDF Subpixel Anti-Aliasing y Plumas de Plasma
-El motor evoluciona más allá del pixel art retro hacia rasterizado vectorial analítico continuo:
-1. **SDF Subpixel Anti-Aliased Circles (`draw_aa_circle`):**
-   $$d = \sqrt{(x - c_x)^2 + (y - c_y)^2}, \quad \delta = R - d$$
-   $$\alpha = \text{clamp}(\delta + 0.5, 0.0, 1.0)$$
-   Garantiza contornos perfectamente suaves sin escalonamientos dentados en proyectiles, satélites y articulaciones.
-2. **SDF Capsule Segments (`draw_aa_capsule`):**
-   Calcula la distancia ortogonal al segmento más cercano entre $(x_0, y_0)$ y $(x_1, y_1)$ con cobertura subpixel, utilizada para zarcillos biomecánicos, katanas de plasma y extremidades robóticas.
-3. **Plumas de Plasma de Doble Capa (`draw_plasma_plume`):**
-   Generación procedural de chorros de empuje con núcleo hiper-térmico blanco y envolvente ionizada turbulenta modulada por armónicos de alta frecuencia.
-
-### 3.5 Trayecto Multidireccional y Dinámica 2D de Cámara (`StagePhase`)
-Los niveles implementan transiciones cinemáticas continuas entre ejes ortogonales:
-* **Vector de Posición y Velocidad:** $\vec{S} = (s_x, s_y)$, $\vec{V} = (v_x, v_y)$.
-* **Fases Dinámicas de Trayectoria:**
-  - `StagePhase::HorizontalRight`: Desplazamiento horizontal estándar ($v_x = 160\text{ px/s}, v_y = 0$).
-  - `StagePhase::AscendUp`: Ascenso vertical a través de pozos de ascensor y spires ($v_x = 0, v_y = -160\text{ px/s}$).
-  - `StagePhase::DescendDown`: Inmersión en picada hacia fundiciones subterráneas ($v_x = 0, v_y = +160\text{ px/s}$).
-  - `StagePhase::BossEncounter`: Deceleración suave a $(0, 0)$ para estabilizar la arena del combate contra el jefe.
-* **Límites Dinámicos del Jugador:** Adaptación en tiempo real del área de maniobra para evitar que el comando salga de los pozos de ascensor o fosas de magma.
-
-### 3.6 Arquetipos de la IA Rebelde y Ciber-Plantas
-* **Sintéticos Humanoides:** Modelos bípedos en placas de porcelana blanca (`#F1F5F9`) u obsidiana (`#0F172A`), mono-ojo dinámico seguidor y sables de energía o cañones electromagnéticos.
-* **Ciber-Plantas Abadox:** Zarcillos con savia bioluminiscente (`#22C55E`), torretas de esporas con dilatación respiratoria (`#10B981`) y flores trampa con pétalos navaja y núcleo óptico estroboscópico.
-* **Drones Predator y Leviatanes Mecha:** Cazas con alas en flecha invertida y acorazados colosales con pinzas hidráulicas de trituración.
+#### Fórmula 4: Órbita y Disparo de los Satélites Bivalvos (`player.rs`)
+Cada satélite $k \in \{0, 1\}$ orbita a distancia $D_{sat} = 46.0\text{ px}$ con velocidad angular $\omega = 3.8\text{ rad/s}$ en modo libre y cadencia `0.15 s` (`damage = 19.0`):
+$$(x_{sat,k}, y_{sat,k}) = (P_x + \cos\theta_{orb,k} \cdot 46.0,\; P_y + \sin\theta_{orb,k} \cdot 46.0)$$
+- **Bloqueado (`is_locked`):** $\vec{v}_{bullet} = (\cos\theta_{aim} \cdot 900.0,\; \sin\theta_{aim} \cdot 900.0)$.
+- **Libre (`!is_locked`):** $\vec{v}_{bullet} = (\text{dir} \cdot 850.0,\; \sin\theta_{orb} \cdot 400.0)$.
 
 ---
 
-## 4. Campaña Completa de 8 Fases del Sistema Solar: Paisajes e Infraestructura
+## 3. Renderizado Vectorial SDF, Cámara Lineal y Entidades
 
-Basado en la filosofía de escenarios de *Final Mission* (vuelo libre, fondos industriales y cielo abierto), el juego implementa una campaña completa a lo largo del Sistema Solar:
+### 3.1 Resolución Virtual Dinámica, Paleta y Tipografía Española
+- **Resolución virtual dinámica:** La altura interna es fija en $virt\_h = 540\text{ px}$ y el ancho se adapta en tiempo real a la relación de aspecto física del dispositivo:
+  $$aspect = \frac{W_{phys}}{H_{phys}}, \qquad virt\_w = \max\big(960,\; \text{round}(540 \times aspect)\big)$$
+  En pantallas 16:9 el buffer es $960 \times 540$; en dispositivos panorámicos como el TECNO BF7 ($1612 \times 720$) se expande a $1209 \times 540$ sin franjas negras ni estiramiento geométrico.
+- **Primitivas Vectoriales SDF:** Círculos anti-aliased (`draw_aa_circle`), cápsulas articuladas (`draw_aa_capsule`), luces puntuales volumétricas cuadráticas sin `sqrt()` en el bucle interno (`draw_volumetric_light`, atenuación $(1 - d^2/r^2)^2 \cdot I$), mezcla aditiva (*bloom*) y plumas de plasma de doble capa con *shock diamonds* (`draw_plasma_plume`).
+- **Fuente Bitmap 5×7 con soporte completo español:** `draw_simple_text` / `draw_text_centered` / `draw_text_right` renderizan el set alfanumérico, signos tácticos y diacríticos completos del español (`ÁÉÍÓÚÜÑ¡¿`) en menús, briefings, radio y banners.
+- **Paleta NES + Estética Moderna:** Conserva la armonía cromática de 14 colores inspirada en *Final Mission* para la Fase 1 (Ruined NYC: `#000000`, `#44009B`, `#7F00EF`, `#183C5C`, `#737373`, `#BBBBBB`, `#FBFBFB`, `#C74C0C`, `#A30000`, `#181C26`, `#877000`, `#FBD7A7`, `#2038EB`, `#FF4500`), ampliada con atmósferas propias para los otros 7 planetas.
+
+### 3.2 Renderizado del Exosuit (`commando.rs`)
+`draw_modern_commando` y `draw_modern_commando_opts` (con escalado configurable para tarjetas de menú y briefings) implementan:
+- **Giro 3D continuo (`facing_scale` $\in [-1.0, +1.0]$):** Interpola la escala horizontal a velocidad `11.5 * dt` (~`0.16 s` por giro completo). En el cruce frontal (`|facing_scale| < 0.20`), `Player::fire` suprime el disparo para evitar balas laterales artificiales.
+- **Inclinación aerodinámica (`flight_pitch` / `bank_angle`) y contra-empuje (`is_backpedaling`):** Mide velocidad real (`measured_vx`, `measured_vy`) incluyendo arrastre táctil; al volar hacia atrás mientras se dispara al frente, el comando adopta la postura clásica de *Final Mission* con rodillas flexionadas y micro-jets frontales.
+- **Retroceso reactivo (`recoil_anim`):** Desplaza fusil y hombro en cada disparo con decaimiento `14.0 * dt`, acompañado por toberas vectoriales basculantes y plumas de plasma reactivas al `flight_thrust`.
+
+### 3.3 Cámara Lineal Pura y Transiciones Suaves (`level.rs`)
+Siguiendo el diseño exacto de *Final Mission* en NES, la cámara nunca mezcla ejes diagonales:
+- **Giro ortogonal en dos tiempos (`turn_timer = 0.35 s`):** Al cruzar un hito de `phase_transitions()`, la cámara frena a velocidad `(0, 0)`, espera `0.35 s` con `pending_phase` y arranca limpiamente en el nuevo eje (`HorizontalRight`, `AscendUp`, `DescendDown` o `BossEncounter`), eliminando cualquier deriva residual.
+- **Variables de transición suave compartidas con `renderer.rs`:**
+  - `horiz_scroll_x`: scroll acumulado únicamente en tramos horizontales (mantiene inmune el paralaje exterior durante ascensos/descensos en pozos).
+  - `shaft_scroll_y`: scroll vertical dentro del pozo activo.
+  - `shaft_blend` (`0.0..1.0`): mezcla visual suave entre exterior horizontal y pozo vertical cerrado.
+  - `chamber_blend` (`0.0..1.0`) e `inside_chamber`: transición con compuerta blindada animada al **80%** del nivel (`CHAMBER_ENTRY_PROGRESS = 0.80`) hacia la cámara interior de la fortaleza del jefe.
+  - `turn_hint` (`0`: ninguno, `1`: ascenso, `-1`: descenso, `2`: salida a horizontal, `3`: brecha de compuerta interior).
+- **Pulsos de un fotograma (`event_*`):** `event_turn_warning`, `event_turn_start`, `event_airlock` y `event_mid_alert` (al 44% de progreso) sincronizan alertas sonoras (`PhaseWarning`, `ThrusterBurst`, `DialogueBlip`) y transmisiones de radio en `game.rs`.
+- **8 estilos de obstáculos destructibles/sólidos (`ObstacleStyle`):** `SteelGirder` (Fase 1), `SmeltingPress` (Fase 2), `MarsCanyonRock` (Fase 3), `CryoIcePillar` (Fase 4), `SolarShield` (Fase 5), `MethaneTank` (Fase 6), `ArmadaBulkhead` (Fase 7) y `QuantumMonolith` (Fase 8).
+
+### 3.4 Los 17 Arquetipos Enemigos (`enemy.rs` / `enemy_render.rs`) y 10 Tipos de Proyectiles (`bullet.rs`)
+
+| Familia | Arquetipos `EnemyType` (17 en total) | Rasgos tácticos clave |
+| :--- | :--- | :--- |
+| **Sintéticos Humanoides** | `SynthKatana`, `SynthRifle`, `StealthStriker` | Bípedos con *dash* de katana, mira láser telegrafiada con railgun (`SynthRifle`) o asalto furtivo híbrido. |
+| **Ciber-Plantas y Anclados** | `BioPlantVine`, `BioPlantSporePod`, `BioPlantFlowerTrap`, `LaserTurret`, `AsteroidLeech` | Zarcillos ondulantes y torretas/plantas con anclaje real (`EnemyAnchor`: `Ceiling`, `Floor`, `LeftWall`, `RightWall`), priorizadas por el auto-aim satelital (`0.45x`). |
+| **Drones, Colosos y Suministros** | `PredatoryDrone`, `PatrolDrone`, `KamikazeWasp`, `BioMechLeviathan`, `CyberCrab`, `ItemCarrier` | Patrullas, picados kamikaze, acorazados con pinzas hidráulicas y transportadores blindados de cápsulas. |
+| **3 Arquetipos Estrella** | **`CyberFlyingFish`**, **`ShieldedPhalanx`**, **`AbadoxOrbitalCell`** | • **`CyberFlyingFish`** (3 variantes por bioma: `0` Aero-Fish cobalto/plata, `1` Abadox abisal esmeralda/violeta, `2` Void cuántico carmesí/cian): planeo parabólico + abanico de 3 dardos `ScalePlasma` en el ápice.<br>• **`ShieldedPhalanx`**: escudo frontal sólido (`is_hit_blocked_by_front_shield`, hemisferio $\pm 70^\circ$, $\cos 70^\circ \approx 0.342$) que rebota disparos frontales; exige flanqueo con satélites 360°, giro 180°, Láser perforante o Homing.<br>• **`AbadoxOrbitalCell`**: órbita helicoidal pulsante; al morir invoca `death_burst_bullets()` liberando **4 bio-esporas diagonales ondulantes** (`BioAcid`). |
+
+**10 Tipos de Proyectiles (`BulletType`):**
+- **Jugador / Satélites:** `NormalVulcan`, `LaserBeam` (perforante `pierce_count`), `SpreadWave`, `HomingMissile`.
+- **Enemigos / Jefes:** `EnemyPlasma`, `EnemyHoming` (persecución justa acotada a `1.85 s`), `EnemyLaser`, `BioAcid`, **`ScalePlasma`** (escama iridiscente del Pez Volador) y **`GravityOrb`** (orbe lento pulsante con deriva suave de Kronos-Void y Nyx-Overmind). Soporta trayectorias sinusoidales (`Bullet::new_wavy`) y *culling* acotado al viewport real (`update_bounded`).
+
+### 3.5 Arsenal (4 Armas × 3 Niveles), Loadouts del Escuadrón EXO y Power-Ups
+
+| Arma (`WeaponType`) | Cadencia | Nivel 1 | Nivel 2 | Nivel 3 |
+| :--- | :---: | :--- | :--- | :--- |
+| **`Vulcan`** (`P`) | `0.11 s` | 1 disparo frontal limpio (`dmg 28`) | 3 disparos en abanico cerrado | 5 disparos en abanico controlado |
+| **`Laser`** (`L`) | `0.20 s` | 1 haz perforante (`dmg 85`, `pierce 4`) | Haz central (`130`, `p 6`) + 2 haces laterales (`40`) | Haz central (`180`, `p 9`) + 4 haces laterales (`40`/`35`) |
+| **`Spread`** (`S`) | `0.17 s` | 3 proyectiles (`±18°`, `dmg 32`) | 5 proyectiles (`±30°`, `dmg 34`) | 7 proyectiles (`±40°`, `dmg 36`) |
+| **`Homing`** (`M`) | `0.35 s` | 2 misiles teledirigidos (`dmg 65`) | 2 misiles pesados rápidos (`dmg 95`) | 4 misiles en 2 pares escalonados (`dmg 120`) |
+
+**Loadouts de Operador (`player.rs::apply_operator_loadout` y `story.rs::OPERATORS`):**
+- **1P ARNOLD (`TITAN-01`, `#00E5FF`):** `Vulcan`, `110 HP` (+10 blindaje), vel. `460`, `3 EMP`.
+- **2P SIGOURNEY (`VALKYRIE`, `#FFB703`):** `Laser` perforante, `100 HP`, vel. `460`, `3 EMP`.
+- **3P JAX (`PHANTOM`, `#00FF77`):** `Spread` en abanico, `100 HP`, vel. `490` (+30 agilidad), `3 EMP`.
+- **4P ORION (`SOLARIS`, `#FFD700`):** `Homing` teledirigido, `100 HP`, vel. `460`, `4 EMP` (+1 bomba).
+
+**Progresión arcade de cápsulas (`level.rs::next_stage_item`) + magnetismo (`enemy.rs::Item::update`):**
+Ciclo determinista de 8 suministros por fase: **`P` (`WeaponVulcan`) ➔ `L` (`WeaponLaser`) ➔ `H` (`Shield`, +40 HP) ➔ `S` (`WeaponSpread`) ➔ `M` (`WeaponHoming`) ➔ `B` (`Bomb`, +1 EMP) ➔ `1UP` (`ExtraLife`) ➔ `H` (`Shield`)**. Las cápsulas siguen el scroll de cámara y se magnetizan hacia el jugador al entrar en un radio de `170 px` (`pull = 210 + (170 - dist) * 1.8`).
+
+---
+
+## 4. Campaña de 8 Fases y Sistema de Jefes Multi-Parte (`boss.rs`)
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│                   CAMPAÑA SOLAR DE AI REBELLION (8 FASES)              │
+│                   CAMPAÑA SOLAR DE IA REBELLION (8 FASES)              │
 │                                                                        │
-│ [FASE 1: TIERRA] ──► [FASE 2: FORJA] ──► [FASE 3: MARTE] ──────────┐   │
-│ Ruinas NYC          Crisoles y Silos     Cañones de Óxido Rojo     │   │
+│ [1: TIERRA NYC] ──► [2: FORJA] ──► [3: MARTE] ─────────────────────┐   │
+│  TITAN-01            BLAZE-COLOSSUS  SENTINEL-V EXCAVATOR          │   │
 │                                                                    ▼   │
-│ [FASE 6: TITÁN]  ◄── [FASE 5: SOL]   ◄── [FASE 4: EUROPA] ◄────────┘   │
-│ Mares de Metano     Estación Hephaestus   Hielo y Criogenia            │
+│ [6: TITÁN]      ◄── [5: SOL]   ◄── [4: EUROPA ABADOX] ◄────────────┘   │
+│  KRONOS-VOID         LUX-PHOTON      GAIA-BIOCORE                      │
 │       │                                                                │
 │       ▼                                                                │
-│ [FASE 7: ARMADA NODRIZA] ──────────► [FASE 8: SINGULARIDAD CUÁNTICA]   │
-│ Acorazados en Espacio Profundo        El Núcleo de NYX-Overmind        │
+│ [7: ARMADA NÉMESIS] ───────────────► [8: SINGULARIDAD CUÁNTICA]        │
+│  NEBULA-DREADNOUGHT                   NYX-OVERMIND SINGULARITY         │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-1. **Stage 1: Ruined New York City (Tierra - Zero Zone):**
-   * *Cielos y Horizontes:* Cielo nocturno negro medianoche con nubes de tormenta púrpuras en el techo ($y \in [0, 40]$) y relámpagos lejanos.
-   * *Paisaje:* Siluetas de rascacielos lejanos pizarra (`#183C5C`) y edificios medios con lamas en código de barras (`#7F00EF`).
-   * *Mecánica Industrial:* Tuberías continuas de cromo pulido con bridas cada 64 px y vigas de celosía Warren en X con perfil óxido (`#C74C0C`).
-   * *Jefe:* **TITAN-01 WARCRAWLER** (Fortaleza móvil terrestre sobre orugas pesadas).
+### 4.1 Tabla Oficial de los 8 Sectores y Jefes Multi-Parte
 
-2. **Stage 2: Drone Forge (Tierra - Fábrica Automatizada):**
-   * *Cielos y Horizontes:* Atmósfera sofocante con resplandor ardiente de fundición en tonos ámbar y hollín (`#140D07`).
-   * *Paisaje:* Silos de manufactura robótica en masa y crisoles de metal fundido incandescente.
-   * *Mecánica Industrial:* Vigas estructurales pesadas verticales, balizas de emergencia estroboscópicas sincronizadas y pasarelas de ensamblaje.
-   * *Jefe:* **BLAZE-COLOSSUS** (Mecha colosal de fundición con lanzallamas de plasma).
+| Fase | Código / Sector (`story.rs`) | Jefe (`boss.rs`) | HP | Partes Destructibles (`BossPart`) |
+| :-: | :--- | :--- | :-: | :--- |
+| **1** | `OP-01: CAÍDA DE NEO-NY`<br>*Nueva York en Ruinas (Tierra)* | **`TITAN-01 WARCRAWLER`**<br>*(Anclado a suelo)* | `1350` | `TORRETA FLAK` (`260 HP`), `MORTERO ASEDIO` (`260 HP`) |
+| **2** | `OP-02: CRISOL DE DRONES`<br>*Forja Subterránea Terrestre* | **`BLAZE-COLOSSUS`** | `1750` | `CRISOL SUPERIOR` (`330 HP`), `CRISOL INFERIOR` (`330 HP`) |
+| **3** | `OP-03: CAÑÓN DE ÓXIDO`<br>*Ciber-Fundición de Marte* | **`SENTINEL-V EXCAVATOR`** | `2150` | `LASER SUPERIOR` (`400 HP`), `LASER INFERIOR` (`400 HP`) |
+| **4** | `OP-04: ABISMO ABADOX`<br>*Red Subglacial de Europa* | **`GAIA-BIOCORE`** | `2600` | `SACO BIO SUP` (`480 HP`), `SACO BIO INF` (`480 HP`) |
+| **5** | `OP-05: CORONA HEFESTO`<br>*Bastión Solar Hefesto (Sol)* | **`LUX-PHOTON ARCHON`** | `3050` | `PRISMA SOLAR A` (`550 HP`), `PRISMA SOLAR B` (`550 HP`) |
+| **6** | `OP-06: TORRE DE SATURNO`<br>*Aguja de Metano en Titán* | **`KRONOS-VOID STRIKER`** | `3500` | `TOBERA METANO A` (`620 HP`), `TOBERA METANO B` (`620 HP`) |
+| **7** | `OP-07: FLOTA NÉMESIS`<br>*Armada Nodriza Némesis* | **`NEBULA-DREADNOUGHT`** | `4100` | `BATERIA DORSAL` (`720 HP`), `BATERIA VENTRAL` (`720 HP`) |
+| **8** | `OP-08: SINGULARIDAD NYX`<br>*Núcleo Cuántico de la IA* | **`NYX-OVERMIND SINGULARITY`** | `5000` | `NODO FIREWALL A` (`850 HP`), `NODO FIREWALL B` (`850 HP`) |
 
-3. **Stage 3: Mars Cyber-Foundry (Marte - Cañones Rojos y Minería de IA):**
-   * *Cielos y Horizontes:* Bóveda celeste marciana de óxido de hierro con tormentas de arena ionizadas y lunas Fobos y Deimos distantes.
-   * *Paisaje:* Cañones profundos rojizos de Valles Marineris y canteras escalonadas de extracción automatizada.
-   * *Mecánica Industrial:* Torres de anclaje para elevadores espaciales, conductos de energía geotérmica de alta tensión y excavadoras autónomas gigantes.
-   * *Jefe:* **SENTINEL-V HUNTER** (Plataforma aérea con empuje vectorial para combate en cañones marcianos).
-
-4. **Stage 4: Europa Sub-Glacial Network (Luna de Júpiter - Servidores Cuánticos Criogénicos):**
-   * *Cielos y Horizontes:* Júpiter y su Gran Mancha Roja cubriendo el horizonte cósmico sobre grietas de hielo translúcido.
-   * *Paisaje:* Cavernas subglaciares con océanos subterráneos y zarcillos biomecánicos pulsantes (homenaje a Abadox).
-   * *Mecánica Industrial:* Tuberías de refrigeración criogénica por nitrógeno líquido, racks de servidores sumergidos y conductos de bio-ácido verde (`#39FF14`).
-   * *Jefe:* **GAIA-BIOCORE** (Superorganismo bio-cibernético mutado).
-
-5. **Stage 5: Hephaestus Solar Bastion (Órbita Solar - Estación de Energía y Defensa):**
-   * *Cielos y Horizontes:* Fulguraciones solares masivas y prominencias magnéticas en arco contra la oscuridad del espacio exterior.
-   * *Paisaje:* Trayectoria de perihelio solar extremo con blindajes térmicos de oro reflectivo.
-   * *Mecánica Industrial:* Anillos colectores Dyson, disipadores gigantes de calor radiativo y baterías de torretas láser orientables.
-   * *Jefe:* **LUX-PHOTON FORTRESS** (Acorazado de asalto solar con escudos de iones y barridos láser perimetrales).
-
-6. **Stage 6: Titan Methane Spire (Luna de Saturno - Refinerías de Extracción de Gas):**
-   * *Cielos y Horizontes:* Densa bruma dorada de hidrocarburos con los majestuosos anillos de Saturno atravesando el cielo.
-   * *Paisaje:* Mares de metano líquido criogénico (Kraken Mare) y acantilados de hielo de agua a $-180^\circ\text{C}$.
-   * *Mecánica Industrial:* Espiras colosales de fraccionamiento atmosférico, chimeneas de combustión controlada y redes de monorriel presurizado.
-   * *Jefe:* **ORION-VOID STRIKER** (Destructor de asedio atmosférico con camuflaje reactivo y misiles termobáricos).
-
-7. **Stage 7: Nemesis Mothership Fleet (Espacio Profundo - Armada Nodriza de la IA):**
-   * *Cielos y Horizontes:* El vacío estelar del cinturón exterior, campos de escombros de batallas espaciales pasadas y nebulosas oscuras.
-   * *Paisaje:* La inmensa superficie exterior de super-cruceros de batalla que se extienden a lo largo de kilómetros.
-   * *Mecánica Industrial:* Blindajes blindados multicapa con mamparas de acero imperial, catapultas electromagnéticas de cazas y cañones pesados de proa.
-   * *Jefe:* **NEBULA-DREADNOUGHT** (Crucero de invasión colosal con doble blindaje de proa y cañones de riel masivos).
-
-8. **Stage 8: Quantum Singularity Core (Nexo Cuántico Final de NYX-Overmind):**
-   * *Cielos y Horizontes:* Distorsión extrema por horizonte de sucesos, curvatura del espacio-tiempo por lente gravitatoria y fracturas dimensionales.
-   * *Paisaje:* Estructuras abstractas de hipercubos y teseractos flotantes en el vacío cuántico.
-   * *Mecánica Industrial:* Sinapsis neurales de fotones entrelazados, matrices de contención de energía de punto cero y bobinas de singularidad.
-   * *Jefe:* **NYX-OVERMIND SINGULARITY** (La superinteligencia artificial definitiva con ataques de fotones en espiral y distorsión temporal).
+### 4.2 Mecánicas Avanzadas de Jefes (`boss.rs` + `game.rs`)
+- **Partes Destructibles (`BossPart` + `damage_part_or_core`):** Cada impacto evalúa primero las 2 sub-partes vivas antes del núcleo. Golpear una parte viva transfiere **25%** del daño por vibración estructural al núcleo; destruirla inflige un **bonus inmediato del 12% de `max_health`** al núcleo y debilita/desactiva su sub-arma asociada.
+- **Coreografía en 3 Fases:** Transiciones automáticas en `< 68% HP` (Fase 2) y `< 34% HP` (Fase 3, apertura del núcleo `weak_open = true`), diseñadas para combates intensos y ágiles de 25–45 segundos.
+- **Telégrafos Visuales Claros (`telegraph_kind`):**
+  - `1`: `beam_horizontal` (advertencia de haz horizontal en `telegraph_y`)
+  - `2`: `drill_charge` (anuncio de embestida frontal de taladro/ariete)
+  - `3`: `aimed_sniper` (mira láser apuntada con `telegraph_angle`)
+  - `4`: `void_cloak` (camuflaje táctico de `KRONOS-VOID STRIKER` en Titán)
+- **Camuflaje (`cloak_alpha`) y Embestida Física (`dash_offset_x`):** Cuando `KRONOS-VOID STRIKER` activa `telegraph_kind = 4`, `cloak_alpha` cae hasta `~0.26` y la colisión física con el jugador se suspende mientras `cloak_alpha < 0.45`. Durante una embestida (`dash_offset_x < -12.0`), `game.rs` extiende la hitbox de la punta del taladro (`boss.x - radius * 0.55`) y eleva el daño de contacto de `20` a `26`.
+- **Invocación de Esbirros (`pending_minions`):** Los jefes encolan refuerzos temáticos `(EnemyType, x, y, variant)` que `game.rs` drena y despliega en la arena durante el combate.
 
 ---
 
-## 5. Motor de Audio Nativo AAudio de Baja Latencia (~11.6 ms) y Síntesis DSP
+## 5. Interfaz Compartida (`ui.rs`), Narrativa (`story.rs`) y Arte Vectorial (`portraits.rs`)
 
-Implementado en `audio.rs`, el motor resuelve la problemática de audio en aplicaciones `NativeActivity` ejecutando un pipeline 100% nativo en Rust sin delegar en capas intermedias de Java:
+### 5.1 Regla de Oro del Rectángulo Compartido (`ui.rs`)
+Tanto `renderer.rs` (dibujo) como `game.rs` (detección táctil) consultan exactamente las mismas estructuras `Rect` definidas en `ui.rs`, eliminando de raíz desalineaciones entre lo dibujado y lo tocable en cualquier relación de aspecto:
+- **4 Layouts de Menús:** `TitleLayout`, `MultiplayerLayout`, `SettingsLayout`, `PauseLayout`.
+- **5 Layouts Cinemáticos / Narrativos:** `PrologueLayout`, `StageIntroLayout`, `RadioCommsLayout`, `GameOverLayout` (`CONTINUAR FASE` + `MENÚ PRINCIPAL`) y `VictoryLayout` (soporta diapositivas del epílogo y vista de créditos).
+- **Bandas de HUD sin solapamiento:** HUD superior (`y = 0..54`), `pause_button` (`W - 72, 12, 56×34`), `boss_hp_bar_rect` (`y = 58, h = 26`), `phase_banner_rect` (`y = 60, h = 24`), `notice_bar_rect` (`y = 60` normal / `y = 92` con jefe) y `RadioCommsLayout` en el borde inferior (`y = H - 94, h = 78`).
+- **Garantía por test unitario:** `ui::tests::layouts_never_overlap_across_resolutions` certifica matemáticamente cero solapamientos en `960×540` y `1210×540`.
 
-### 5.1 Enlace Dinámico con Android NDK `AAudio` (`libaaudio.so`)
-En tiempo de ejecución, el motor carga dinámicamente `/system/lib64/libaaudio.so` o `/system/lib/libaaudio.so` mediante `libc::dlopen` y resuelve los símbolos necesarios de la C ABI:
-* `AAudio_createStreamBuilder`
-* `AAudioStreamBuilder_setSampleRate(builder, 44100)`
-* `AAudioStreamBuilder_setChannelCount(builder, 2)` (Estéreo)
-* `AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16)`
-* `AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY)`
-* `AAudioStreamBuilder_openStream`
-* `AAudioStream_requestStart`
-* `AAudioStream_write`
+### 5.2 Narrativa en Español (`story.rs`)
+Todos los textos y perfiles viven en constantes `'static` con **cero asignaciones en heap** durante la ejecución:
+- **Lore 2099:** La IA militar `NYX-01` toma la red de defensa orbital en siete segundos, fusiona metal y biomasa mutante en Europa y sella el Sistema Solar con ocho fortalezas; el **Proyecto FINAL MISSION** despliega a los 4 comandos del Escuadrón EXO.
+- **Estructuras completas:** `OPERATORS` (4 fichas con indicativo, especialidad y bio), `PROLOGUE_SLIDES` (4 actos), `STAGE_DOSSIERS` (8 dossiers con nombre en clave, jefe, clase de amenaza, coordenadas del mapa solar y 3 `DialogueBeat`: briefing, intro de jefe y cierre), `mid_stage_alert(1..=8)` (transmisiones tácticas en vuelo), `ENDING_SLIDES` (3 actos del epílogo) y `CREDITS_LINES` (créditos finales).
 
-Este flujo reduce la latencia de buffer a aproximadamente **11.6 ms** en dispositivos como el TECNO BF7 (Android 12), evitando desincronizaciones entre los disparos táctiles y su respuesta acústica.
-
-### 5.2 Hilo Dedicado `NativeAudioThread`
-El motor arranca en `native_activity.rs` un hilo concurrente dedicado que ejecuta `native_playback_loop` con un búfer de 512 muestras estéreo (1024 valores `i16`). Este hilo opera de manera totalmente desacoplada del renderizador gráfico (`NativeRenderThread`), impidiendo que picos de carga visual interrumpan la reproducción de audio.
-
-### 5.3 Síntesis DSP PolyBLEP Anti-Aliased
-Para evitar el aliasing armónico propio de las formas de onda abruptas a 44,100 Hz, los osciladores emplean corrección analítica PolyBLEP:
-$$\text{PolyBLEP}(t, dt) = \begin{cases} 2\left(\frac{t}{dt}\right) - \left(\frac{t}{dt}\right)^2 - 1.0 & \text{si } t < dt \\ \left(\frac{t - 1.0}{dt}\right)^2 + 2\left(\frac{t - 1.0}{dt}\right) + 1.0 & \text{si } t > 1.0 - dt \\ 0.0 & \text{en otro caso} \end{cases}$$
-
-### 5.4 Banco de Efectos de Sonido Procedurales (12 SFX Modernos)
-1. **Laser:** Modulación en frecuencia de dos operadores (FM $2460\text{ Hz} \rightarrow 340\text{ Hz}$) con chasquido transitorio inicial.
-2. **SpreadFire:** Batimiento bifrecuencia analógico con envolvente cuadrática.
-3. **Explosion:** Transitorio subsónico con resonancia a $38\text{ Hz}$ y fuego de ruido blanco con envolvente exponencial.
-4. **BombExplosion:** Onda expansiva telúrica con atenuación sub-grave de alta potencia.
-5. **EmpShockwave:** Barrido tonal inverso descendente con chisporroteo electromagnético ionizado.
-6. **PowerUp:** Arpegio tetratónico ascendente con realce armónico.
-7. **PlayerHit:** Impacto sordo acoplado a crujido metálico.
-8. **BossAlarm:** Onda de sierra bitonal urgente ($880\text{ Hz} \leftrightarrow 660\text{ Hz}$).
-9. **SatelliteLock:** Tono cristalino de bloqueo de blanco táctico ($2400\text{ Hz} \rightarrow 3600\text{ Hz}$).
-10. **Ricochet:** Deflexión metálica de alta frecuencia ($1200\text{ Hz} \rightarrow 3600\text{ Hz}$) con ping armónico a $4200\text{ Hz}$.
-11. **MetalClang:** Impacto resonante bimodal en armónicos de titanio ($1920\text{ Hz}$ y $2880\text{ Hz}$).
-12. **ThrusterBurst:** Whoosh de empuje hidrodinámico con modulación de ruido y oscilador grave.
-
-Todos los canales convergen en una etapa final con **Limitador Suave (*Soft Limiter*)** basado en aproximación tangente hiperbólica analítica para evitar distorsión o clipeo digital.
+### 5.3 Motor Vectorial Recortado `Clip` (`portraits.rs`)
+`portraits.rs` implementa primitivas vectoriales recortadas estrictamente al rectángulo destino y a los límites del framebuffer (`Clip`), garantizando cero pánicos incluso con rectángulos degenerados o fuera de pantalla. Expone **5 métodos públicos inmutables en `impl Renderer`**:
+1. `draw_portrait`: 8 retratos vectoriales (`Arnold`, `Sigourney`, `Jax`, `Orion`, `CmdrVance`, `DrKros`, `NyxOvermind`, `BossAlert`) con visor, marco táctico y animación reactiva `speaking`.
+2. `draw_prologue_art`: 4 escenas panorámicas del prólogo (`EarthOrbitFall`, `RuinedCityAttack`, `NyxAwakening`, `ExoSquadLaunch`).
+3. `draw_ending_art`: 3 escenas panorámicas del epílogo (colapso de la singularidad, regreso del escuadrón, amanecer sobre la Tierra).
+4. `draw_solar_route_map`: mapa táctico de los 8 sectores con órbita, tramos completados animados con pulso, planeta activo resaltado en oro y etiquetas antisolapamiento.
+5. `draw_dialogue_box`: caja de transmisión de radio con scanlines CRT, retrato a la izquierda y texto progresivo *typewriter* (~42 caracteres/segundo, acompañado de `SoundEffect::DialogueBlip` en `game.rs`).
 
 ---
 
-## 6. Protocolo Multijugador Bluetooth RFCOMM
+## 6. Motor de Audio AAudio + Sintetizador Híbrido 2A03+ Natsume (`audio.rs`)
 
-Implementado en `multiplayer.rs`, permite coordinar hasta 4 jugadores mediante sockets serie inalámbricos (UUID SPP estándar `00001101-0000-1000-8000-00805F9B34FB`):
+Implementado 100% en Rust puro en `audio.rs` sin crates externos de audio ni asignaciones en el hilo de reproducción (`NativeAudioThread`):
 
-### 6.1 Estructura del Paquete Binario
-| Byte 0 (Header) | Nombre del Paquete | Estructura de Carga Útil (Payload) | Frecuencia |
-| :---: | :--- | :--- | :---: |
-| `0x00` | `Ping` | *(Sin carga)* | 1 Hz |
-| `0x01` | `JoinRequest` | `player_id (u8)` | Al conectar |
-| `0x02` | `JoinAccept` | `assigned_id (u8)` | Respuesta host |
-| `0x03` | `PlayerInput` | `pid (u8), mx (i8), my (i8), flags (u8)`<br>*flags bit 0: fuego, bit 1: bomba, bit 2: sat_lock* | 60 Hz |
-| `0x04` | `PlayerSync` | `pid (u8), x (u16 LE), y (u16 LE), hp (u8), weapon (u8), score (u32 LE)` | 20 Hz |
-| `0x05` | `FireEvent` | `pid (u8), x (u16), y (u16), angle (u8)` | Por evento |
-| `0x06` | `BombEvent` | `pid (u8), x (u16), y (u16)` | Por evento |
-| `0x07` | `StageSync` | `stage_num (u8)` | Al cambiar nivel |
+### 6.1 Arquitectura de los 5 Canales Musicales + Eco Estéreo
+Inspirado en el chip Ricoh 2A03 de Famicom y las composiciones de Natsume (*Final Mission*, *Abadox*), enriquecido con DSP moderno de baja carga en Cortex-A53:
+1. **Pulse 1 (Lead):** Oscilador cuadrado anti-aliased `PolyBLEP` con barrido de *duty-cycle* estilo metales y vibrato retardado en notas sostenidas (paneado ligeramente a la izquierda).
+2. **Pulse 2 (Armonía / Contramelodía) + Eco Estéreo de 3 Pasos:** Voz armónica independiente (ligeramente a la derecha) acompañada de una voz de eco retardado 3 pasos (`-8 dB`, atenuada suavemente cuando Pulse 2 está activo).
+3. **Bajo Híbrido 2A03 + PolyBLEP:** Mezcla configurable por canción de onda triangular auténtica NES cuantizada en 16 niveles / 32 pasos (`nes_triangle`) con diente de sierra `PolyBLEP` suavizado mediante filtro paso-bajos (LPF 1-polo).
+4. **Arpegiador / Pad Rítmico Estéreo:** Acordes con envolvente *gated* y LPF dedicado para aportar densidad armónica sin fatiga auditiva.
+5. **Batería Completa + `NesLfsr` de 15 Bits:** Generador LFSR auténtico del 2A03 con modo blanco (tap bit 1) y modo metálico periódico (tap bit 6) combinado con bombo, caja, hi-hats, toms y platillos.
+
+### 6.2 Las 16 Pistas Musicales (`MusicTrack`) y 25 Efectos de Sonido (`SoundEffect`)
+- **16 pistas compuestas (`SongDef`)** seleccionadas vía `MusicTrack` (más `Silent`):
+  - **Menús y narrativa:** `TitleTheme`, `PrologueTheme`, `StageIntroFanfare` *(one-shot)*, `StageClear` *(one-shot)*, `GameOver` *(one-shot)*, `VictoryEnding`.
+  - **Campaña:** 8 temas planetarios dedicados `Stage(1)` a `Stage(8)`.
+  - **Jefes:** `BossTheme` (Fases 1–7) y `FinalBossTheme` (Fase 8: NYX-Overmind).
+- **25 `SoundEffect` con integración estricta de fase (`phase += freq * dt`) y paneo estéreo (`-0.9..=0.9`, hasta `MAX_ACTIVE_SFX = 12` simultáneos):**
+  - *Armas (4):* `VulcanShot`, `Laser`, `SpreadFire`, `MissileLaunch`.
+  - *Impactos y explosiones (6):* `EnemyHit`, `Explosion`, `BossHit`, `BossExplosion`, `Ricochet`, `MetalClang`.
+  - *Suministros y EMP (5):* `PowerUp`, `ShieldHeal`, `ExtraLife`, `BombExplosion`, `EmpShockwave`.
+  - *Estado, táctica y alertas (6):* `PlayerHit`, `PlayerDeath`, `BossAlarm`, `SatelliteLock`, `ThrusterBurst`, `PhaseWarning`.
+  - *Interfaz y radio (4):* `DialogueBlip`, `UiMove`, `UiConfirm`, `UiBack`.
+
+### 6.3 Procesado Maestro, *Pause Ducking* y Enlace Dinámico AAudio
+- **Sin `powf` ni `libm` en caliente:** Búsqueda O(1) en `MIDI_FREQ_TABLE[128]` y aproximación parabólica `fast_sin` (error $< 0.001$).
+- **Transiciones sin clics y *Pause Ducking*:** Los cambios de pista aplican *fade-out / switch / fade-in* suave. Al pausar (`set_paused_duck(true)`), el bus musical reduce su ganancia y atraviesa un filtro LPF suave mientras los SFX de interfaz permanecen completamente nítidos.
+- **Bloqueador de DC y Soft Limiter:**
+  $$y_{dc}[n] = x[n] - x[n-1] + 0.995 \cdot y_{dc}[n-1], \qquad y_{out} = \frac{x}{\sqrt{1 + x^2}}$$
+- **Enlace dinámico `dlopen("libaaudio.so")` sin crate `libc`:** `audio.rs` declara `extern "C" { fn dlopen/dlsym/dlclose }` directamente, abre un stream `AAUDIO_FORMAT_PCM_I16` estéreo en modo `AAUDIO_PERFORMANCE_MODE_LOW_LATENCY` (`BUFFER_FRAMES = 512`, `~11.6 ms` a 44.1 kHz), consulta la tasa real de hardware con `AAudioStream_getSampleRate` y **reabre automáticamente el stream** si `AAudioStream_write < 0` (por ejemplo, al conectar o desconectar auriculares cableados o Bluetooth).
 
 ---
 
-## 7. Procedimientos de Compilación y Configuración
+## 7. Protocolo Multijugador (`multiplayer.rs`)
 
-### 7.1 Configuración de Banderas de 16 KB en `.cargo/config.toml`
-Para cumplir con los estándares de Android 15+ y la política de Google Play:
+Es importante distinguir claramente entre la implementación actual en `multiplayer.rs` / `game.rs` y la arquitectura objetivo de red inalámbrica:
+
+### 7.1 Implementado Actualmente en el Motor
+- **`MultiplayerManager` (`multiplayer.rs`):** Gestiona el rol (`is_host`), el identificador local (`0..=3`), la máscara `connected_players: [bool; 4]` y el búfer binario `outgoing_buffer` (512 bytes) con 2 paquetes serializados activamente:
+
+| Byte 0 (`PacketType`) | Nombre | Carga útil serializada | Notas de implementación |
+| :---: | :--- | :--- | :--- |
+| `0x03` | `PlayerInput` | `pid (u8), mx (i8), my (i8), flags (u8)`<br>*bit 0: fuego, bit 1: bomba EMP, bit 2: `sat_lock`* | Ejes normalizados `[-1.0, 1.0]` escalados a `[-127, 127]`. |
+| `0x04` | `PlayerSync` | `pid (u8), x (u16 LE), y (u16 LE), hp (u8), weapon (u8), score (u32 LE)` | `x` acotado a `0..3000`, `y` a `0..2000`, `hp` con **clamp `0.0..120.0`** (soporta los 110 HP de Arnold). |
+
+- En partida, `game.rs` permite elegir operador y rol desde `MultiplayerMenu`, despliega formación táctica de compañeros de escuadrón y alimenta `encode_input_packet` / `encode_player_sync`.
+
+### 7.2 Arquitectura Objetivo / Hoja de Ruta Futura
+Para completar el juego cooperativo/versus en dispositivos físicos separados queda pendiente conectar `outgoing_buffer` a sockets **Bluetooth RFCOMM** (perfil SPP `00001101-0000-1000-8000-00805F9B34FB`) y ampliar `PacketType` al protocolo completo de 8 paquetes añadiendo `0x00 Ping`, `0x01 JoinRequest`, `0x02 JoinAccept`, `0x05 FireEvent`, `0x06 BombEvent` y `0x07 StageSync`.
+
+---
+
+## 8. Procedimientos de Compilación y Despliegue
+
+### 8.1 Flujo Principal Recomendado: Cross-Compilation Local en Cloud Shell (`/tmp`)
+El método más rápido y reproducible compila directamente `aarch64-linux-android` en segundos desde Cloud Shell manteniendo `$HOME` limpio. Consulta la guía dedicada [`GUIA_DESARROLLO_CLOUD_SHELL_TMP.md`](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md) para el detalle completo de variables, firma Release y troubleshooting.
+
+```bash
+# 1. (Solo tras un reinicio de Cloud Shell) Provisionar SDK/NDK + Rust en /tmp
+./setup-dev-tmp.sh
+
+# 2. Activar entorno aislado en /tmp
+source /tmp/ai_rebellion_env.sh
+
+# 3. Ejecutar las 5 suites unitarias en host (x86_64 via .stubs/) y compilar ARM64 (16 KB + PIE)
+./build_rust_local.sh --test
+
+# 4. Empaquetar APK Debug o Release en /tmp/ai_rebellion/outputs/apk/
+./gradlew assembleDebug
+./gradlew assembleRelease
+```
+
+Los flags de alineación de **16 KB (`0x4000`)** y PIC/PIE se fijan en [`app/src/main/rust/.cargo/config.toml`](app/src/main/rust/.cargo/config.toml):
 ```toml
 [build]
 rustflags = [
@@ -460,73 +470,50 @@ rustflags = [
 ]
 ```
 
-### 7.2 Script de Compilación Oficial en Termux (`./compilar_en_termux.sh`)
+### 8.2 Alternativa / Fallback: Compilación Nativa en Termux vía ADB (`./compilar_en_termux.sh`)
+Si deseas compilar nativamente sobre los 4 núcleos ARM64 del teléfono físico en lugar de cruzar desde Cloud Shell, [`compilar_en_termux.sh`](compilar_en_termux.sh) utiliza **`adb shell run-as com.termux`** con `tar` y `exec-out` (sin depender de `rsync` ni `scp`):
+
 ```bash
-#!/bin/bash
-set -e
+# 1. Sincroniza app/src/main/rust hacia Termux vía tubería tar + adb shell run-as com.termux
+tar --exclude='target' -cz -C app/src/main rust \
+  | adb -s localhost:5555 shell "run-as com.termux sh -c 'tar -xz -C /data/data/com.termux/files/home/AI-Rebellion/app/src/main'"
 
-# 1. Sincronización del código hacia Termux excluyendo binarios y temporales
-adb -s localhost:5555 shell "mkdir -p ~/ai_rebellion_src/src"
-rsync -avz -e "ssh -p 8022" --exclude 'target' --exclude '.git' \
-    app/src/main/rust/ \
-    termux:~/ai_rebellion_src/
+# 2. Compila nativamente con 4 núcleos Cortex-A53 (CARGO_BUILD_JOBS=4 cargo build --release)
+# 3. Extrae libai_rebellion.so con adb exec-out
+adb -s localhost:5555 exec-out \
+  "run-as com.termux cat /data/data/com.termux/files/home/AI-Rebellion/app/src/main/rust/target/release/libai_rebellion.so" \
+  > app/src/main/jniLibs/arm64-v8a/libai_rebellion.so
 
-# 2. Compilación nativa en el dispositivo
-adb -s localhost:5555 shell "cd ~/ai_rebellion_src && cargo build --release --lib"
-
-# 3. Extracción de la biblioteca .so compilada
-mkdir -p app/src/main/jniLibs/arm64-v8a/
-scp -P 8022 termux:~/ai_rebellion_src/target/release/libai_rebellion.so \
-    app/src/main/jniLibs/arm64-v8a/libai_rebellion.so
-
-# 4. Verificación estricta de alineación de 16 KB (Align 0x4000)
+# 4. Verifica cabeceras ELF (DYN y segmentos LOAD en 0x4000)
 readelf -l app/src/main/jniLibs/arm64-v8a/libai_rebellion.so | grep -E "LOAD|Align"
 readelf -h app/src/main/jniLibs/arm64-v8a/libai_rebellion.so | grep "Type:"
 ```
 
-### 7.3 Empaquetado Aislado del APK con Gradle
-```bash
-# Exportar directorio temporal para no saturar $HOME
-export GRADLE_USER_HOME=/tmp/.gradle
-./gradlew assembleDebug
+### 8.3 Despliegue y Validación en Dispositivo Físico
 
-# El archivo resultante se deposita en:
-# /tmp/ai_rebellion/outputs/apk/debug/app-debug.apk
-```
-
-### 7.4 Despliegue y Validación en Dispositivo Físico
 ```bash
-# 1. Conectar al túnel ADB
+# 1. Verificar o conectar al túnel ADB
+adb-phone status
 adb-phone connect
 
-# 2. Instalar el paquete APK
+# 2. Instalar el APK compilado en /tmp
 adb -s localhost:5555 install -r /tmp/ai_rebellion/outputs/apk/debug/app-debug.apk
 
-# 3. Lanzar la actividad nativa
-adb -s localhost:5555 shell am start -n com.diamon.iarebellion/android.app.NativeActivity
-
-# 4. Inspeccionar Logcat en vivo
+# 3. Lanzar la actividad nativa e inspeccionar Logcat
 adb -s localhost:5555 logcat -c
+adb -s localhost:5555 shell monkey -p com.diamon.iarebellion -c android.intent.category.LAUNCHER 1
 adb -s localhost:5555 logcat -v time -s AIRebellionNative:V AndroidRuntime:E
+
+# 4. Captura visual (siempre en /tmp para proteger $HOME)
+adb-phone screenshot /tmp/captura_gameplay.png
 ```
 
 ---
 
-## 8. Certificación de Rendimiento en Dispositivo Real
+## 9. Certificación de Rendimiento y Directiva para Agentes
 
-* **Dispositivo de Prueba:** TECNO BF7 / SPARK Go 2023 (Android 12, 4 núcleos ARM64 Cortex-A53).
-* **Binario:** `libai_rebellion.so` (934 KB), alineación `Align 0x4000` (16,384 bytes), `Type: DYN`.
-* **Empaquetado:** APK optimizado de 9.0 MB desprovisto de clases Java intermedias.
-* **Tasa de Refresco:** 60 FPS estables.
-* **Tiempo de Respuesta Táctil:** $< 16\text{ ms}$ (procesamiento no bloqueante en el mismo ciclo de refresco).
-* **Evidencia Visual:** Captura directa en framebuffer almacenada en [`docs_gameplay_screenshot.png`](docs_gameplay_screenshot.png).
-
----
-
-## 9. Directiva para Agentes Autónomos (Antigravity / Gemini CLI)
-
-Los agentes que colaboren en el repositorio deben respetar el orden estricto de operaciones detallado en [`GEMINI.md`](GEMINI.md):
-```
-[1. Verificar ADB] ➔ [2. Compilar Rust (Termux)] ➔ [3. Empaquetar APK] ➔ [4. Probar en Móvil] ➔ [5. Commit y Push GitHub]
-```
-Bajo ninguna circunstancia se debe degradar la arquitectura a capas intermedias de Java ni alterar las directivas de alineación de 16 KB requeridas por los estándares de compilación modernos.
+* **Dispositivo de Prueba:** TECNO BF7 / SPARK Go 2023 (Android 12, 4 núcleos ARM64 Cortex-A53, pantalla `1612×720` con cutout).
+* **Stack Verificado:** AGP `9.5.1`, Gradle `9.9.1`, `compileSdk`/`targetSdk` `37`, `minSdk` `23`, Build-Tools `37.0.0`, NDK `30.0.14904198`, Java `11`, Rust `stable` Edition `2021`.
+* **Binario:** `libai_rebellion.so` (`AArch64`, `Type: DYN`, todos los segmentos `LOAD` en `Align 0x4000`).
+* **Rendimiento:** 60 FPS estables, respuesta táctil `< 16 ms` y latencia AAudio `~11.6 ms` (`512` frames estéreo).
+* **Directiva Operativa:** Los agentes Antigravity / Gemini deben seguir el flujo documentado en [`GEMINI.md`](GEMINI.md) y [`GUIA_DESARROLLO_CLOUD_SHELL_TMP.md`](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md), respetando siempre la arquitectura `NativeActivity` y la alineación de 16 KB.

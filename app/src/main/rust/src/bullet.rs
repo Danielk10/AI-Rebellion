@@ -108,70 +108,91 @@ impl Bullet {
     }
 
     pub fn update(&mut self, dt: f32, target_x: f32, target_y: f32) {
+        self.update_internal(dt, Some((target_x, target_y)), 1400.0, 720.0);
+    }
+
+    /// Mueve el proyectil (sin re-guiado de objetivo) y aplica culling según el viewport real:
+    /// - `BulletOwner::Player(_)` y `BulletOwner::Satellite(_)`: margen de 60 px para evitar
+    ///   destruir enemigos fuera de pantalla antes de que entren al campo visual.
+    /// - `BulletOwner::Enemy` y `BulletOwner::Boss`: margen de 120 px para trayectorias amplias.
+    pub fn update_bounded(&mut self, dt: f32, screen_w: f32, screen_h: f32) {
+        self.update_internal(dt, None, screen_w, screen_h);
+    }
+
+    fn update_internal(
+        &mut self,
+        dt: f32,
+        target: Option<(f32, f32)>,
+        screen_w: f32,
+        screen_h: f32,
+    ) {
         if !self.active {
             return;
         }
 
         self.age += dt;
 
-        // Comportamiento de misiles teledirigidos y orbes gravitacionales
-        match self.b_type {
-            BulletType::HomingMissile => {
-                // Misil aliado ágil estilo Final Mission
-                let dx = target_x - self.x;
-                let dy = target_y - self.y;
-                let dist = (dx * dx + dy * dy).sqrt();
-                if dist > 5.0 {
-                    let speed = (self.vx * self.vx + self.vy * self.vy).sqrt().max(520.0);
-                    let turn_rate = (9.5 * dt).min(1.0);
-                    let target_vx = (dx / dist) * speed;
-                    let target_vy = (dy / dist) * speed;
-                    self.vx += (target_vx - self.vx) * turn_rate;
-                    self.vy += (target_vy - self.vy) * turn_rate;
-                }
-            }
-            BulletType::EnemyHoming => {
-                // Misil enemigo/jefe con curva táctica justa: persigue brevemente y luego
-                // continúa en línea recta para premiar la esquiva precisa en pantalla táctil.
-                if self.age < 1.85 {
+        // Comportamiento de misiles teledirigidos y orbes gravitacionales (cuando hay objetivo)
+        if let Some((target_x, target_y)) = target {
+            match self.b_type {
+                BulletType::HomingMissile => {
+                    // Misil aliado ágil estilo Final Mission
                     let dx = target_x - self.x;
                     let dy = target_y - self.y;
                     let dist = (dx * dx + dy * dy).sqrt();
-                    if dist > 12.0 {
-                        let speed = (self.vx * self.vx + self.vy * self.vy)
-                            .sqrt()
-                            .clamp(240.0, 340.0);
-                        let turn_rate = (2.6 * dt).min(0.45);
-                        let target_vx = (dx / dist) * speed;
-                        let target_vy = (dy / dist) * speed;
-                        self.vx += (target_vx - self.vx) * turn_rate;
-                        self.vy += (target_vy - self.vy) * turn_rate;
-                        let new_speed = (self.vx * self.vx + self.vy * self.vy).sqrt().max(1.0);
-                        self.vx = (self.vx / new_speed) * speed;
-                        self.vy = (self.vy / new_speed) * speed;
-                    }
-                }
-            }
-            BulletType::GravityOrb => {
-                // Orbe de singularidad lento: deriva suavemente hacia el objetivo durante
-                // los primeros instantes manteniendo baja velocidad y lectura clara.
-                if self.age < 2.1 {
-                    let dx = target_x - self.x;
-                    let dy = target_y - self.y;
-                    let dist = (dx * dx + dy * dy).sqrt();
-                    if dist > 18.0 {
-                        let speed = (self.vx * self.vx + self.vy * self.vy)
-                            .sqrt()
-                            .clamp(130.0, 210.0);
-                        let turn_rate = (0.55 * dt).min(0.2);
+                    if dist > 5.0 {
+                        let speed = (self.vx * self.vx + self.vy * self.vy).sqrt().max(520.0);
+                        let turn_rate = (9.5 * dt).min(1.0);
                         let target_vx = (dx / dist) * speed;
                         let target_vy = (dy / dist) * speed;
                         self.vx += (target_vx - self.vx) * turn_rate;
                         self.vy += (target_vy - self.vy) * turn_rate;
                     }
                 }
+                BulletType::EnemyHoming => {
+                    // Misil enemigo/jefe con curva táctica justa: persigue brevemente y luego
+                    // continúa en línea recta para premiar la esquiva precisa en pantalla táctil.
+                    if self.age < 1.85 {
+                        let dx = target_x - self.x;
+                        let dy = target_y - self.y;
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        if dist > 12.0 {
+                            let speed = (self.vx * self.vx + self.vy * self.vy)
+                                .sqrt()
+                                .clamp(240.0, 340.0);
+                            let turn_rate = (2.6 * dt).min(0.45);
+                            let target_vx = (dx / dist) * speed;
+                            let target_vy = (dy / dist) * speed;
+                            self.vx += (target_vx - self.vx) * turn_rate;
+                            self.vy += (target_vy - self.vy) * turn_rate;
+                            let new_speed =
+                                (self.vx * self.vx + self.vy * self.vy).sqrt().max(1.0);
+                            self.vx = (self.vx / new_speed) * speed;
+                            self.vy = (self.vy / new_speed) * speed;
+                        }
+                    }
+                }
+                BulletType::GravityOrb => {
+                    // Orbe de singularidad lento: deriva suavemente hacia el objetivo durante
+                    // los primeros instantes manteniendo baja velocidad y lectura clara.
+                    if self.age < 2.1 {
+                        let dx = target_x - self.x;
+                        let dy = target_y - self.y;
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        if dist > 18.0 {
+                            let speed = (self.vx * self.vx + self.vy * self.vy)
+                                .sqrt()
+                                .clamp(130.0, 210.0);
+                            let turn_rate = (0.55 * dt).min(0.2);
+                            let target_vx = (dx / dist) * speed;
+                            let target_vy = (dy / dist) * speed;
+                            self.vx += (target_vx - self.vx) * turn_rate;
+                            self.vy += (target_vy - self.vy) * turn_rate;
+                        }
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         }
 
         // Desplazamiento base
@@ -195,12 +216,22 @@ impl Bullet {
 
         self.life -= dt;
 
-        if self.life <= 0.0
-            || self.x < -120.0
-            || self.x > 2200.0
-            || self.y < -120.0
-            || self.y > 1300.0
-        {
+        let out_of_bounds = match self.owner {
+            BulletOwner::Player(_) | BulletOwner::Satellite(_) => {
+                self.x < -60.0
+                    || self.x > screen_w + 60.0
+                    || self.y < -60.0
+                    || self.y > screen_h + 60.0
+            }
+            BulletOwner::Enemy | BulletOwner::Boss => {
+                self.x < -120.0
+                    || self.x > screen_w + 120.0
+                    || self.y < -120.0
+                    || self.y > screen_h + 120.0
+            }
+        };
+
+        if self.life <= 0.0 || out_of_bounds {
             self.active = false;
         }
     }

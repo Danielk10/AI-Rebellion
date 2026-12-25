@@ -70,7 +70,7 @@ impl MultiplayerManager {
         let y_u16 = (y.clamp(0.0, 2000.0) as u16).to_le_bytes();
         self.outgoing_buffer.extend_from_slice(&x_u16);
         self.outgoing_buffer.extend_from_slice(&y_u16);
-        self.outgoing_buffer.push(hp.clamp(0.0, 100.0) as u8);
+        self.outgoing_buffer.push(hp.clamp(0.0, 120.0) as u8);
         self.outgoing_buffer.push(weapon);
         self.outgoing_buffer.extend_from_slice(&score.to_le_bytes());
     }

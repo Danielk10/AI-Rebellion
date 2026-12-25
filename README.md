@@ -5,225 +5,182 @@
 [![Architecture](https://img.shields.io/badge/Architecture-android.app.NativeActivity-blue.svg)](https://developer.android.com/ndk)
 [![Page Alignment](https://img.shields.io/badge/Memory-16%20KB%20Page%20Aligned-purple.svg)](https://developer.android.com/guide/practices/page-sizes)
 [![Framerate](https://img.shields.io/badge/Performance-60%20FPS%20Stable-brightgreen.svg)](https://github.com/Danielk10/AI-Rebellion)
-[![Audio Engine](https://img.shields.io/badge/Audio-Native%20AAudio%20%2811.6ms%29-red.svg)](https://developer.android.com/ndk/guides/audio/aaudio/aaudio)
-[![Multiplayer](https://img.shields.io/badge/Multiplayer-Bluetooth%20RFCOMM%20(4P)-cyan.svg)](https://github.com/Danielk10/AI-Rebellion)
+[![Audio Engine](https://img.shields.io/badge/Audio-2A03%2B%20AAudio%20%2811.6ms%29-red.svg)](https://developer.android.com/ndk/guides/audio/aaudio/aaudio)
+[![Campaign](https://img.shields.io/badge/Campaign-8%20Stages%20%7C%208%20Multi--Part%20Bosses-cyan.svg)](https://github.com/Danielk10/AI-Rebellion)
 
-**AI Rebellion: Final Mission Cyber Assault** es un shoot 'em up (shmup) de acción táctica espacial de ritmo trepidante, desarrollado con un motor gráfico, de física y de audio **100% en lenguaje Rust nativo para Android** (`android.app.NativeActivity`).
+**AI Rebellion: Final Mission Cyber Assault** es un shoot 'em up (shmup) de acción táctica espacial de ritmo trepidante, desarrollado con un motor gráfico, de física, narrativa y audio **100% en lenguaje Rust nativo para Android** (`android.app.NativeActivity`).
 
-Inspirado en las intensas mecánicas y el ritmo de combate de las obras maestras de Natsume —especialmente **Final Mission** (*Action in New York / S.C.A.T.*, 1990) y **Abadox: The Deadly Inner Deep** (1989)—, el juego prescinde por completo del pixel art tosco para ofrecer una **experiencia gráfica vectorial moderna de alta fidelidad**, con vuelo libre multidireccional, satélites orbitales rotatorios con mira en 360°, audio nativo AAudio sin latencia y una épica campaña a través del Sistema Solar en la que una superinteligencia artificial y sus legiones de autómatas se rebelan contra la humanidad.
+Inspirado en las intensas mecánicas, la narrativa arcade y el ritmo de combate de las obras maestras de Natsume —especialmente **Final Mission** (*Action in New York / S.C.A.T.*, 1990) y **Abadox: The Deadly Inner Deep** (1989)—, el juego ofrece un **motor gráfico vectorial SDF de alta fidelidad**, vuelo multidireccional lineal puro, satélites orbitales con puntería en 360°, un **sintetizador híbrido 2A03+ Natsume** sobre AAudio nativo y una campaña completa en español de 8 sectores por el Sistema Solar contra la superinteligencia rebelde **NYX-OVERMIND**.
 
 ---
 
 ## 📸 Capturas Reales en Dispositivo Físico (TECNO BF7 - Android 12)
 
-| Bumper Cinemático: Diamon Black | Briefing Táctico: Inserción de Fase | Gameplay 100% Pantalla Completa |
+| Briefing Táctico: Inserción de Fase | Gameplay 100% Pantalla Completa | Combate Aéreo y Satélites Orbitales |
 | :---: | :---: | :---: |
-| ![Splash Diamon Black](captura_splash.png) | ![Briefing Táctico](docs_stage_intro_screenshot.png) | ![Gameplay Real](docs_gameplay_screenshot.png) |
+| ![Briefing Táctico](docs_stage_intro_screenshot.png) | ![Gameplay Real](docs_gameplay_screenshot.png) | ![Acción de Combate](docs_gameplay_action.png) |
 
-> 📱 **Cobertura 100% de Pantalla Completa (Zero Franjas Negras):** Validación matemática de $1612 \times 720$ píxeles sin barras negras en el notch de la cámara frontal (`layoutInDisplayCutoutMode="shortEdges"`), emulando la inmersión total lograda por *Shattered Pixel Dungeon*.
-
----
-
-## 🎬 Intro Cinemática: "Diamon Black - Powered by Rust"
-
-El juego arranca con un *bumper* cinemático de presentación de alta tecnología estilo arcade moderno / NVIDIA intro:
-* **Chasis de Fibra de Carbono y Trazas de Silicio:** Fondo grabado con pistas de circuitos cibernéticos microscópicos en negro azabache (`#07090E`).
-* **Haz Anamórfico Bicolor:** Destello horizontal pulsante con gradiente cian de alta energía a la izquierda y resplandor naranja ardiente a la derecha.
-* **Insignia "Powered by Rust":** Engranaje icónico de Rust en plasma naranja giratorio de 8 dientes, tallado sobre una placa de titanio cepillado con resplandor aditivo y núcleo brillante.
-* **Transición Instantánea:** Un simple toque en la pantalla inicia la campaña espacial con latencia cero y sin pausas de carga intermedias.
+> 📱 **Cobertura 100% de Pantalla Completa (Zero Franjas Negras):** Resolución virtual dinámica (`max(960, round(540 × aspect)) × 540`, p. ej. `1209×540` en pantallas `1612×720`) con `layoutInDisplayCutoutMode="shortEdges"`, barras transparentes e inmersión total API 23–37.
 
 ---
 
-## 🛸 Progresión Cinemática de Fases y Transiciones (Estilo Final Mission)
+## 🎬 Menú Principal, Prólogo Cinemático y Pausa Táctica
 
-Para erradicar cambios bruscos de escenario, el juego incorpora un sistema de escenas estructuradas y alertas holográficas:
-1. **Briefing Táctico de Misión (`StageIntro`):** Pantalla de operaciones con coordenadas planetarias, radar circular escaneando en tiempo real, directivas de asalto e inserción cinemática del soldado con propulsión jetpack.
-2. **Alertas de Cambio de Trayectoria en Tiempo Real:** Banners holográficos parpadeantes con franjas de advertencia de peligro en bordes (`>>> WARNING: CYBER-TOWER ELEVATOR ASCENT >>>`, `>>> CAUTION: SUBTERRANEAN FOUNDRY DESCENT >>>`) y aviso sonoro antes de virajes verticales.
-3. **Celebración de Fase Completada (`StageClear`):** Conteo y desglose de bonificación por fase superada, integridad de armadura y bombas cuánticas preservadas, culminando con el comando acelerando al hiperespacio con doble estela de plasma incandescente.
-4. **Game Over y Victoria Final:** Secuencias cinemáticas arcade con reinicio instantáneo al tocar la pantalla.
+El juego integra un ciclo narrativo y táctico completo de **13 estados** (`GameState`) con interfaz compartida (`ui.rs`) y arte vectorial recortado (`portraits.rs`), 100% en español:
+
+* **Menú Principal (`TitleMenu`):** Presentación táctica *DIAMON BLACK PRESENTS — IA REBELLION* con botones táctiles exactos (`INICIAR CAMPAÑA`, `MULTIJUGADOR`, `AJUSTES`) y tipografía bitmap 5×7 con soporte completo español (`ÁÉÍÓÚÜÑ¡¿`).
+* **Prólogo Cinemático estilo Famicom (`Prologue` — 4 Actos):** Narra la traición de la red orbital **NYX-01** en el año 2099 con ilustraciones vectoriales panorámicas (*Apagón Orbital*, *Asedio en Neo-Nueva York*, *Transmisión de NYX-Overmind*, *Proyecto Final Mission*), retratos animados y texto máquina de escribir, con botones `OMITIR` y `SIGUIENTE`.
+* **Briefing Táctico con Mapa del Sistema Solar (`StageIntro`):** Muestra la ruta interactiva por los 8 planetas, el dossier del sector, la bahía de lanzamiento del escuadrón y una transmisión de radio táctica antes del despliegue.
+* **Transmisiones en Vuelo y Secuencias de Jefe (`BossIntro`, `BossDying`, `StageClear`):** Alertas de radio a mitad de fase (`mid_stage_alert`), presentación del jefe sin daño sorpresa, colapso en cadena con bonificaciones y resúmenes de sector.
+* **Pausa Táctica y Ajustes de Audio (`Paused`, `SettingsMenu`):** Accesible desde el botón compacto de Pausa en el HUD o con el botón/gesto Atrás de Android (`AKEYCODE_BACK`). Atenúa y filtra suavemente la música (*pause ducking*) mientras permite activar/desactivar Música y SFX al instante, reanudar o volver al menú.
+* **Game Over Arcade y Epílogo Final (`GameOver`, `Victory`):** Permite continuar directamente en el sector actual (`CONTINUAR FASE`) y culmina tras la Fase 8 con un epílogo ilustrado de 3 actos y pantalla de créditos.
 
 ---
 
 ## 🎨 Motor Gráfico Vectorial Moderno (High-Fidelity Software Rasterizer)
 
-A diferencia de los juegos retro tradicionales con píxeles pixelados y escalonados, **AI Rebellion** implementa un rasterizador vectorial de alta precisión en software optimizado para procesadores ARM64 Cortex-A53:
-1. **Suavizado de Bordes Subpixel (Signed Distance Fields - SDF):**
-   * Cobertura geométrica continua en círculos (`draw_aa_circle`) y cápsulas curvas articuladas (`draw_aa_capsule`), eliminando por completo los bordes dentados (*aliasing*).
-2. **Iluminación Volumétrica Cuadrática Ultra-Rápida:**
-   * Luces puntuales con atenuación cuadrática $(1 - (d^2/r^2))^2$ que eliminan llamadas costosas a `sqrt()` en el bucle interno de píxeles, logrando resplandores (*bloom*) de plasma vibrantes a 60 FPS estables.
-3. **Plumas de Plasma de Doble Capa:**
-   * Propulsores jetpack y postquemadores de drones con núcleo térmico de blanco incandescente y envolvente exterior ionizada con turbulencia armónica.
-4. **Retículas Holográficas HUD Proyectadas:**
-   * Marcadores de telemetría orbitales con anillos giratorios y puntería de satélites flotando sobre el espacio de combate.
+Optimizado en software para ARM64 Cortex-A53 con renderizado directo a `ANativeWindow`:
+1. **Suavizado Subpixel (Signed Distance Fields - SDF):** Cobertura geométrica continua en círculos (`draw_aa_circle`) y cápsulas articuladas (`draw_aa_capsule`), sin bordes dentados.
+2. **Iluminación Volumétrica Cuadrática Ultra-Rápida:** Atenuación $(1 - d^2/r^2)^2$ sin `sqrt()` en el bucle interno de píxeles para *bloom* aditivo fluido a 60 FPS.
+3. **Exosuit con Cinemática 3D (`commando.rs`):** Giro corporal continuo (`facing_scale`), inclinación de vuelo (`flight_pitch`), postura de contra-empuje (*backpedaling* estilo *Final Mission*), retroceso reactivo del fusil y plumas de plasma con *shock diamonds*.
+4. **Cámara Lineal Pura y Transiciones Suaves (`level.rs`):** Virajes ortogonales en dos tiempos (`0.35 s`) entre corredores horizontales, ascensos en pozos de torre, descensos a fundiciones/fosas abisales y compuertas de cámara interior (`inside_chamber`) sin mezclas diagonales bruscas.
 
 ---
 
-## 🤖 Arquetipos de la IA Rebelde: Sintéticos, Ciber-Plantas y Drones
+## 🤖 17 Arquetipos de la IA Rebelde y Jefes Multi-Parte
 
-Las inteligencias artificiales han evolucionado sus cuerpos mecánicos y bio-cibernéticos según la región planetaria que dominan:
+Las fuerzas de NYX-OVERMIND abarcan **17 arquetipos enemigos** (`EnemyType`) adaptados a cada bioma planetario:
 
-1. **Sintéticos Humanoides de Combate:**
-   * **Porcelana Blanca / Obsidiana:** Autómatas bípedos con cinemática dinámica de piernas, coraza torácica biselada y sensor mono-ojo horizontal carmesí o cian que rastrea al jugador.
-   * **Variante Katana:** Sable de plasma de alta frecuencia con aura luminosa y *dash* táctico.
-   * **Variante Rifle:** Fusil electromagnético de precisión con puntero láser extendido.
-2. **Ciber-Plantas Biomecánicas (Inspiradas en Abadox y Terraformación Corrupta):**
-   * **Zarcillos Bioluminiscentes (`draw_cyber_vine`):** Apéndices sinuosos articulados de 8 segmentos con venas de savia pulsante y espinas retráctiles.
-   * **Torretas de Esporas Pulsantes (`draw_spore_pod_turret`):** Nódulos fijados a techos o plataformas con animación de dilatación/respiración y bulbo germinal venenoso.
-   * **Flores Mecánicas Trampa (`draw_flower_trap`):** Corola de 6 pétalos de titanio navaja que se abren para disparar rayos láser desde su estambre óptico central.
-3. **Drones Cazadores Predatorios y Leviatanes de Asedio:**
-   * **Drones Predatorios (`draw_predatory_drone`):** Cazas de interdicción con alas de fibra de carbono en flecha invertida, doble postquemador y sensor frontal.
-   * **Leviatanes Mecha (`draw_biomech_leviathan`):** Colosos acorazados con pinzas trituradoras superiores e inferiores de accionamiento hidráulico y núcleo cuántico expuesto.
+* **3 Arquetipos Estrella:**
+  * **Pez Volador Biomecánico (`CyberFlyingFish`):** Planeo parabólico con abanico de 3 escamas de plasma (`ScalePlasma`) en el ápice, en **3 variantes temáticas** (Aero-Fish cobalto/plata, Pez Abisal Abadox esmeralda/violeta y Pez Cuántico del Vacío carmesí/cian).
+  * **Falange Escudo (`ShieldedPhalanx`):** Escudo frontal sólido ($\pm 70^\circ$) que rebota disparos frontales; recompensa flanquear con Satélites 360°, girar 180°, Láser perforante o Misiles Homing.
+  * **Célula Orbital Abadox (`AbadoxOrbitalCell`):** Órbita helicoidal pulsante que libera 4 bio-esporas diagonales ondulantes (`BioAcid`) al ser destruida.
+* **Sintéticos Humanoides:** `SynthKatana` (sable de plasma y *dash*), `SynthRifle` (francotirador con mira láser telegrafiada) y `StealthStriker`.
+* **Ciber-Plantas y Torretas Ancladas (`EnemyAnchor`):** `BioPlantVine`, `BioPlantSporePod`, `BioPlantFlowerTrap`, `LaserTurret` y `AsteroidLeech`, fijadas a techo, suelo o paredes de pozos.
+* **Drones, Leviatanes y Suministros:** `PredatoryDrone`, `PatrolDrone`, `KamikazeWasp`, `BioMechLeviathan`, `CyberCrab` y `ItemCarrier` (cápsulas con progresión arcade `P → L → H → S → M → B → 1UP → H` y magnetismo).
 
 ---
 
-## 🧭 Trayecto y Navegación Multidireccional Dinámica
+## 🔊 Motor de Audio Nativo AAudio + Sintetizador Híbrido 2A03+ Natsume
 
-Siguiendo la épica estructura de progresión de *Final Mission* y *Abadox*, los niveles no son simples pasillos horizontales, sino odiseas cinemáticas que transicionan suavemente su vector de trayectoria en vuelo continuo:
-* **Fase 1 (Vuelo Horizontal Hacia Adelante):** Vuelo rasante sobre las calles destruidas de Nueva York, esquivando tuberías de cromo, plataformas industriales y vigas de celosía Warren anaranjadas.
-* **Fase 2 (Ascenso Vertical - Scrolling UP):** Escalamiento vertical veloz a través de los pozos de ascensor de rascacielos gigantescos, esquivando vigas transversales, cables de contrapeso y torretas montadas en los muros.
-* **Fase 3 (Descenso Vertical - Scrolling DOWN):** Inmersión en picada hacia las fundiciones subterráneas de la IA, sobrevolando fosas de magma incandescente, columnas de fundición y vapores térmicos.
-* **Fase 4 (Autopista Aérea y Jefe):** Carrera supersónica horizontal sobre la calzada suspendida con guardarraíles y balizas estroboscópicas, conduciendo al encuentro con el colosal **TITAN-01 Warcrawler**.
-* **Física Vectorial de Cámara 2D:** Coordenadas de mundo `(scroll_x, scroll_y)` y velocidades interpoladas `(scroll_vx, scroll_vy)` con amortiguación física para virajes cinemáticos fluidos.
-
----
-
-## 🔊 Motor de Audio Nativo AAudio de Baja Latencia (~11.6 ms)
-
-Se solucionó la problemática de audio de las aplicaciones `NativeActivity` en Android eliminando por completo cualquier dependencia de Java (`AudioTrack` / `MediaPlayer`):
-* **Carga Dinámica en Tiempo Real de `libaaudio.so`:** Rust localiza y enlaza en tiempo de ejecución las funciones C del NDK (`AAudioStreamBuilder_openStream`, `AAudioStream_write`, etc.).
-* **Modo de Máximo Rendimiento (`AAUDIO_PERFORMANCE_MODE_LOW_LATENCY`):** Acceso directo al buffer de hardware del chipset de audio, reduciendo la latencia de más de 100 ms a solo **11.6 ms**.
-* **Hilo de Audio Dedicado (`NativeAudioThread`):** Transmisión continua a 44,100 Hz PCM estéreo de 16 bits sin riesgo de provocar caídas de frames en el renderizador.
-* **Sintetizador DSP PolyBLEP:** Osciladores de onda cuadrada, sierra y triangular con corrección analítica de aliasing, percusión con LFSR rápido, paneo estéreo posicional y limitador suave (*Soft Limiter*).
+Pipeline de audio 100% nativo en Rust (`audio.rs`), sin dependencias externas ni capas Java:
+* **Sintetizador Híbrido 2A03+ (5 Canales + Eco Estéreo):** Pulse 1 lead PolyBLEP con vibrato y barrido de *duty-cycle*, Pulse 2 armónico + eco estéreo automático de 3 pasos, bajo híbrido (onda triangular 2A03 cuantizada de 16 pasos + sierra PolyBLEP filtrada LPF), arpegiador *gated* estéreo y batería completa con `NesLfsr` de 15 bits (ruido blanco y metálico).
+* **16 Pistas Musicales (`MusicTrack`):** Título, Prólogo, Fanfarria de Fase, **8 temas únicos de planeta** (`Stage(1..=8)`), Jefe, Jefe Final (NYX-Overmind), Fase Completada, Game Over y Epílogo de Victoria.
+* **25 Efectos de Sonido (`SoundEffect`):** Paneo estéreo posicional (`-0.9..=0.9`), integración estricta de fase y hasta 12 voces simultáneas.
+* **Calidad y Resiliencia Hardware:** *Pause ducking* con LPF suave sobre la música (SFX de menú nítidos), bloqueador DC, limitador suave $x / \sqrt{1 + x^2}$, enlace dinámico directo `dlopen("libaaudio.so")` (~11.6 ms de latencia) y **recuperación automática del stream** al conectar o desconectar auriculares/Bluetooth.
 
 ---
 
-## 🎮 Controles Táctiles Puros "Zero Virtual Buttons"
+## 🎮 Controles Táctiles Puros con Exclusión Mutua Estricta
 
-Toda la interacción se realiza de forma directa sobre la pantalla sin ningún botón virtual que tape la acción:
+Sin botones de combate en pantalla (solo un botón compacto de **Pausa** en la esquina superior derecha del HUD):
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│ [PANTALLA LIMPIA SIN BOTONES VIRTUALES]                                │
+│ [HUD SUPERIOR]                                            [ II PAUSA ] │
 │                                                                        │
-│   (Dedo 1: Arrastre 1:1) ───────────► Desplaza al Soldado Humano       │
-│                                       (Conserva offset exacto)         │
-│   (Contacto Continuo)   ───────────► Auto-Disparo de Fusil de Plasma   │
-│   (Doble Toque < 0.35s) ───────────► Detona Bomba EMP de Pantalla      │
-│   (Gesto Flick / Swipe) ───────────► Volteo 180° Adelante/Atrás        │
-│   (Dedo 2: Toque Rápido < 0.28s) ──► Conmuta Orientación 180°          │
-│   (Dedo 2: Mantener & Arrastre) ───► Satellite Lock 360° (Mira Láser)  │
+│  DEDO 1 (primary_id — Movimiento Exclusivo):                           │
+│   • Arrastre relativo 1:1 con offset exacto (nunca tapa al comando)    │
+│   • Auto-disparo continuo ON                                           │
+│   • NUNCA voltea 180° ni detona Bomba EMP                              │
+│                                                                        │
+│  DEDO 2 (secondary_id — Exclusión Mutua Estricta):                     │
+│   • Mantener y arrastrar (> 16 px) ──► Satellite Lock 360° (radio 60px)│
+│                                        + auto-aim 0.45x a torretas     │
+│   • Flick horizontal recto (< 0.35s) ► Volteo instantáneo 180°         │
+│   • Doble toque corto (<= 0.45s) ────► Detona Bomba EMP Cuántica       │
+│                                                                        │
+│  RELEVO AUTOMÁTICO: Al levantar Dedo 1, Dedo 2 asume movimiento 1:1    │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-1. **Arrastre Relativo Directo 1:1 con Offset Táctil:**
-   $$\Delta x_{tactil} = x_{touch} - x_{player}, \quad \Delta y_{tactil} = y_{touch} - y_{player}$$
-   Permite maniobrar al comando desde una esquina cómoda sin interponer los dedos sobre el personaje ni sobre los proyectiles hostiles.
-2. **Volteo de Orientación 180° (Adelante $\leftrightarrow$ Atrás):**
-   * Deslizamiento rápido tipo *flick* horizontal (> 650 px/s) o un toque rápido con un segundo dedo conmuta instantáneamente la orientación del comando sin detener su vuelo.
-3. **Bloqueo y Puntería Satelital en 360° (Satellite Lock & Aim):**
-   * Apoyar y arrastrar el segundo dedo fija el ángulo de los satélites orbitales ($\theta = \text{atan2}(\Delta y, \Delta x)$), proyectando una guía láser y concentrando el fuego en 360°.
-4. **Bomba EMP Cuántica:** Doble toque rápido detona una onda expansiva que pulveriza los proyectiles en pantalla y causa daño masivo.
+1. **Dedo 1 (`primary_id`):** Desplazamiento relativo 1:1 ($\Delta x = x - P_x$, $\Delta y = y - P_y$) acotado a los límites dinámicos de cada fase, con auto-disparo continuo y cero activaciones accidentales.
+2. **Dedo 2 (`secondary_id`):** Separa estrictamente la puntería satelital en 360° (correa elástica de 60 px, interpolación `16.0 * dt` y prioridad `0.45x` sobre torretas ancladas), el *flick* horizontal rectilíneo de volteo 180° y el doble toque rápido sin arrastre (`<= 0.45 s`) para la Bomba EMP.
+3. **Botón Atrás (`AKEYCODE_BACK`):** Pausa/reanuda la partida o retrocede limpiamente entre pantallas.
 
 ---
 
-## 🌌 Campaña de 8 Fases del Sistema Solar y Jefes Colosales
+## 🌌 Campaña de 8 Fases del Sistema Solar y Jefes Multi-Parte
 
-| Fase | Escenario y Paisaje Planetario | Infraestructura Mecánica / Cielos | Jefe de Asedio |
+Cada uno de los **8 jefes** cuenta con **3 fases de combate**, **2 componentes destructibles (`BossPart`)** que infligen un 12% de daño estructural extra al núcleo al romperse, **telégrafos visuales claros** (`beam_horizontal`, `drill_charge`, `aimed_sniper`, `void_cloak`) e invocación de esbirros:
+
+| Fase | Escenario Planetario | Entorno y Trayectoria | Jefe Multi-Parte (`boss.rs`) |
 | :---: | :--- | :--- | :--- |
-| **1** | **Ruined New York City**<br>*(Tierra - Zero Zone)* | Cielo nocturno con nubes de tormenta púrpuras, rascacielos con lamas violetas, pozos de ascensor y fundiciones subterráneas. | **TITAN-01 WARCRAWLER**<br>Fortaleza móvil terrestre sobre orugas pesadas con torreta gemela y núcleo expuesto. |
-| **2** | **Drone Forge**<br>*(Tierra - Fábrica Automatizada)* | Atmósfera densa de fundición, crisoles de metal incandescente y silos de ensamblaje robótico. | **BLAZE-COLOSSUS**<br>Mecha de fundición con lanzallamas de plasma y dispersión térmica. |
-| **3** | **Mars Cyber-Foundry**<br>*(Marte - Cañones Rojos y Minería)* | Cielos de óxido rojo marciano con polvo en suspensión, cañones escarpados y elevadores mineros. | **SENTINEL-V HUNTER**<br>Plataforma artillera aérea con propulsión vectorial y misiles de racimo. |
-| **4** | **Europa Sub-Glacial Network**<br>*(Luna de Júpiter - Servidores Cuánticos)* | Júpiter dominando el cenit, cavernas de hielo criogénico y biomasa parásita estilo Abadox. | **GAIA-BIOCORE**<br>Superorganismo ciber-orgánico mutado con zarcillos móviles y proyectiles de ácido. |
-| **5** | **Hephaestus Solar Bastion**<br>*(Órbita Solar - Estación de Energía)* | Corona solar cegadora con fulguraciones activas, anillos Dyson y disipadores de radiación. | **LUX-PHOTON FORTRESS**<br>Crucero de asalto fotónico con escudos de iones y barridos de rayos láser. |
-| **6** | **Titan Methane Spire**<br>*(Luna de Saturno - Refinerías de Metano)* | Niebla dorada de hidrocarburos con los anillos de Saturno en el horizonte y espiras colosales de gas. | **ORION-VOID STRIKER**<br>Destructor de asedio atmosférico con blindaje furtivo y misiles termobáricos. |
-| **7** | **Nemesis Mothership Fleet**<br>*(Espacio Profundo - Armada Nodriza)* | El vacío del espacio interestelar, campos de asteroides y mamparas de acorazados de kilómetros de longitud. | **NEBULA-DREADNOUGHT**<br>Acorazado insignia con doble blindaje de proa y cañones de riel pesados. |
-| **8** | **Quantum Singularity Core**<br>*(El Nexo Cuántico Final de la IA)* | Distorsión de horizonte de sucesos, matrices de hipercubos flotantes y condensadores de energía cero. | **NYX-OVERMIND SINGULARITY**<br>Superinteligencia artificial suprema con ataques de fotones en espiral y vórtice gravitatorio. |
+| **1** | **Nueva York en Ruinas**<br>*(OP-01 — Tierra)* | Lluvia ácida, rascacielos en ruinas, pozo de torre, fundición subterránea y fortaleza urbana. | **TITAN-01 WARCRAWLER**<br>Fortaleza anclada con Torreta Flak y Mortero de Asedio. |
+| **2** | **Forja Subterránea**<br>*(OP-02 — Tierra)* | Escoria fundida a 1200 °C, prensas hidráulicas y descenso a los crisoles. | **BLAZE-COLOSSUS**<br>Reactor térmico con Crisoles Superior e Inferior. |
+| **3** | **Ciber-Fundición de Marte**<br>*(OP-03 — Marte)* | Tormentas férricas en cañones rojos y ascenso por torres mineras. | **SENTINEL-V EXCAVATOR**<br>Perforadora táctica de plasma con Láseres Gemelos y embestida de taladro. |
+| **4** | **Red Subglacial de Europa**<br>*(OP-04 — Europa)* | Océano criogénico a 400 ATM, hielo translúcido y biomasa Abadox. | **GAIA-BIOCORE**<br>Kraken bio-cibernético con Sacos Bio Superior/Inferior y esporas ácidas. |
+| **5** | **Bastión Solar Hefesto**<br>*(OP-05 — Sol)* | Protuberancias solares a 4500 °C, blindajes térmicos y espira Dyson. | **LUX-PHOTON ARCHON**<br>Arconte solar con Prismas Espejo oscilantes y barridos fotónicos. |
+| **6** | **Aguja de Metano en Titán**<br>*(OP-06 — Titán)* | Niebla dorada bajo los anillos de Saturno y elevador orbital. | **KRONOS-VOID STRIKER**<br>Centinela gravitacional con Toberas de Metano, camuflaje de vacío y orbes. |
+| **7** | **Armada Nodriza Némesis**<br>*(OP-07 — Espacio Profundo)* | Cinturón de asteroides, mamparas acorazadas y trinchera antiaérea. | **NEBULA-DREADNOUGHT**<br>Acorazado insignia con Baterías Dorsal y Ventral y hangares de cazas. |
+| **8** | **Núcleo Cuántico de la IA**<br>*(OP-08 — Singularidad)* | Distorsión espacial, monolitos cuánticos y horizonte de sucesos. | **NYX-OVERMIND SINGULARITY**<br>Superinteligencia suprema con Nodos Firewall, mandalas y orbes gravitatorios. |
 
 ---
 
-## 📶 Multijugador Cooperativo / Versus por Bluetooth (Hasta 4 Jugadores)
+## 👥 Escuadrón EXO (4 Operadores) y Multijugador
 
-* **Protocolo Binario Compacto:** Comunicación de alto rendimiento a través de sockets RFCOMM Bluetooth (perfil SPP).
-* **Sincronización a 20-60 Hz:** Transmisión de posición analógica, orientación, disparo continuo, ángulo de satélites orbitales y activación de bombas EMP.
-* **4 Héroes Cibernéticos con Identidad Cromática:**
-  * **Jugador 1 (Arnold):** Azul Eléctrico y Platino (`#00D2FF`)
-  * **Jugador 2 (Sigourney):** Carmesí y Oro Solar (`#FF3344`)
-  * **Jugador 3 (Jax):** Verde Esmeralda y Plasma (`#00FF77`)
-  * **Jugador 4 (Orion):** Oro Ámbar y Titanio (`#FFD700`)
+El menú `MultiplayerMenu` permite seleccionar rol (`HOST` / `CLIENT`) y elegir entre **4 operadores jugables con loadouts propios**:
+
+* **1P ARNOLD (`TITAN-01` — `#00E5FF`):** Fusil **Vulcan** + Blindaje `+10` (`110 HP`, `3 EMP`).
+* **2P SIGOURNEY (`VALKYRIE` — `#FFB703`):** Haz **Láser** perforante de demolición (`100 HP`, `3 EMP`).
+* **3P JAX (`PHANTOM` — `#00FF77`):** Escopeta **Spread** en abanico + Agilidad (`490` vel., `100 HP`, `3 EMP`).
+* **4P ORION (`SOLARIS` — `#FFD700`):** Misiles **Homing** teledirigidos + `+1 EMP` (`4 EMP`, `100 HP`).
+
+> **Estado del protocolo de red (`multiplayer.rs`):** El gestor implementa la selección de rol/operador, formación táctica de escuadrón y serialización binaria de `PlayerInput` (`0x03`) y `PlayerSync` (`0x04`). El enlace físico sobre sockets Bluetooth RFCOMM (SPP) y el resto de paquetes de sesión se reservan como extensión de red futura.
 
 ---
 
-## 🏛️ Arquitectura Técnica y Requisitos Nativos
+## 🏛️ Especificaciones Técnicas
 
-* **100% Rust Nativo Puro (`android.app.NativeActivity`):**
-  * Arranque directo desde el símbolo C ABI `ANativeActivity_onCreate`.
-  * **Cero Java en caliente:** Se elimina el puente JNI para el dibujo y los eventos táctiles (`java.srcDirs = []` en Gradle). Cero pausas por *Garbage Collector*.
-  * **Volcado Directo a Hardware (`ANativeWindow`):** El hilo `NativeRenderThread` vuelca los píxeles directamente a SurfaceFlinger mediante `ANativeWindow_lock` y `ANativeWindow_unlockAndPost`, respetando el *stride* de memoria del hardware.
-  * **Manejo Directo de Entradas (`AInputQueue`):** Los eventos del kernel de Linux (`AMotionEvent`) se procesan directamente sin retrasos.
-* **Alineación de Páginas de 16 KB (Android 15+ / Google Play):**
-  * Compilado con flags de enlazador:
-    ```bash
-    -C link-arg=-Wl,-z,max-page-size=16384
-    -C link-arg=-Wl,-z,common-page-size=16384
-    ```
-  * Segmentos `LOAD` verificados con alineación de `0x4000` (16,384 bytes).
-* **PIE / PIC Compliant:** Binario generado como biblioteca dinámica `DYN` (`-C relocation-model=pic`).
-* **Especificaciones del Entorno:**
-  * **Target SDK:** Android 37 (Android 16 / 15+)
-  * **Min SDK:** 23 (Android 6.0+)
-  * **Android Gradle Plugin (AGP):** 9.2.1 | **Gradle:** 9.6.0
-  * **Android NDK:** 30.0.14904198 rc1 | **Build Tools:** 37.0.0
-  * **Rust Edition:** 2021 (Rustc / Cargo 1.99.0)
+* **Arquitectura 100% Nativa (`android.app.NativeActivity`):**
+  * Arranque directo en `ANativeActivity_onCreate` (17 módulos Rust en `app/src/main/rust/src/`).
+  * **Cero Java en caliente (`java.srcDirs = []`):** Sin puente JNI en renderizado, física, entrada ni audio. La única invocación JNI puntual ocurre en el ciclo de vida dentro de `apply_immersive_fullscreen()` para ocultar las barras del sistema (`setSystemUiVisibility` / `WindowInsetsController` en API ≥ 30).
+  * **Alineación de 16 KB (`0x4000`) y PIC/PIE:** Cumple las exigencias de Android 15+ y Google Play (`Type: DYN`, `AArch64`, `LOAD` alineados a `0x4000`).
+* **Stack Verificado:**
+  * **Compile / Target SDK:** `37` | **Min SDK:** `23` (Android 6.0+)
+  * **Android Gradle Plugin (AGP):** `9.5.1` | **Gradle:** `9.9.1`
+  * **Android NDK:** `30.0.14904198` (`ndkVersion '30.0.14904198 rc1'`) | **Build-Tools:** `37.0.0` | **Java:** `11`
+  * **Rust:** `stable` Edition `2021` (única dependencia Cargo: `jni = "0.22"` sin features por defecto)
 
 ---
 
 ## 🛠️ Flujo de Compilación y Ejecución
 
-### 1. Compilación Automatizada en Termux vía ADB (Recomendado)
-Desde Cloud Shell o tu máquina anfitriona con el móvil conectado:
-```bash
-# 1. Comprobar conexión con el teléfono físico
-adb-phone status
-adb-phone connect
+### 1. Compilación Cruzada Local en Cloud Shell `/tmp` (Flujo Principal Recomendado)
+Aísla Android SDK/NDK, Rustup/Cargo y Gradle en `/tmp` para proteger `$HOME` (~4.8 GB) y compila ARM64 en segundos:
 
-# 2. Compilar nativamente aprovechando los 4 núcleos Cortex-A53
-chmod +x ./compilar_en_termux.sh
+```bash
+# 1. Provisionar entorno en /tmp (idempotente tras cada reinicio de Cloud Shell)
+./setup-dev-tmp.sh
+source /tmp/ai_rebellion_env.sh
+
+# 2. Ejecutar tests unitarios en host (x86_64 via .stubs/) y compilar ARM64 (16 KB + PIE)
+./build_rust_local.sh --test
+
+# 3. Empaquetar APK Debug o Release (aislado en /tmp/ai_rebellion)
+./gradlew assembleDebug
+./gradlew assembleRelease
+```
+*Salida generada:* `/tmp/ai_rebellion/outputs/apk/debug/app-debug.apk` y `/tmp/ai_rebellion/outputs/apk/release/app-release.apk`.
+
+### 2. Alternativa / Fallback: Compilación Nativa en Termux vía ADB
+```bash
+adb-phone connect
 ./compilar_en_termux.sh
 ```
-*Este script sincroniza el código fuente hacia Termux, compila con `cargo build --release`, valida la alineación de 16 KB y extrae `libai_rebellion.so` hacia `app/src/main/jniLibs/arm64-v8a/`.*
 
-### 2. Empaquetado del APK con Gradle (Aislado en `/tmp`)
+### 3. Instalación y Validación en Dispositivo Real (TECNO BF7)
 ```bash
-./gradlew assembleDebug
-```
-*Salida generada:* `/tmp/ai_rebellion/outputs/apk/debug/app-debug.apk`
-
-### 3. Instalación y Lanzamiento en Dispositivo Real
-```bash
-# 1. Instalar APK en el teléfono
 adb -s localhost:5555 install -r /tmp/ai_rebellion/outputs/apk/debug/app-debug.apk
-
-# 2. Iniciar la actividad nativa
-adb -s localhost:5555 shell monkey -p com.diamon.iarebellion -c android.intent.category.LAUNCHER 1
-
-# 3. Monitorizar Logcat en tiempo real
 adb -s localhost:5555 logcat -c
+adb -s localhost:5555 shell monkey -p com.diamon.iarebellion -c android.intent.category.LAUNCHER 1
 adb -s localhost:5555 logcat -v time -s AIRebellionNative:V AndroidRuntime:E
 ```
 
 ---
 
-## 📱 Validación en Hardware Físico Real (TECNO BF7)
-
-* **Dispositivo Físico:** TECNO BF7 / SPARK Go 2023 (Android 12, 4 núcleos ARM64 Cortex-A53).
-* **Rendimiento:** 60 FPS estables continuos sin caídas de cuadros.
-* **Audio:** AAudio Hardware Streaming verificado (`AAudioStreamBuilder_openStream returns 0 = AAUDIO_OK`).
-* **Resolución de Render:** Superficie adaptada a pantalla ancha inmersiva (`1612x720`) con rasterizado virtual 960x540.
-* **Capturas:** Certificadas y documentadas en [`captura_splash.png`](captura_splash.png) y [`docs_gameplay_screenshot.png`](docs_gameplay_screenshot.png).
-
----
-
 ## 📖 Documentación de Referencia
 
-* **[`GEMINI.md`](GEMINI.md):** Manual operativo estándar de procedimiento para Agentes de IA (ADB ➔ Termux ➔ Gradle ➔ Dispositivo ➔ GitHub).
-* **[`GUIA_DESARROLLO_RUST_ANDROID.md`](GUIA_DESARROLLO_RUST_ANDROID.md):** Especificaciones matemáticas completas, máquina de estados táctil, pipeline vectorial SDF, arquitectura de audio AAudio y protocolo Bluetooth.
+* **[`GUIA_DESARROLLO_CLOUD_SHELL_TMP.md`](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md):** Guía completa del entorno aislado en `/tmp`, stack verificado, firma Release (`apksigner verify`), mapa de scripts, pruebas unitarias (`cargo test` + `.stubs/`) y troubleshooting.
+* **[`GUIA_DESARROLLO_RUST_ANDROID.md`](GUIA_DESARROLLO_RUST_ANDROID.md):** Especificación técnica exhaustiva de los 17 módulos Rust, 13 estados `GameState`, fórmulas táctiles, cámara lineal, jefes multi-parte, narrativa/retratos, sintetizador 2A03+ y protocolo multijugador.
+* **[`GEMINI.md`](GEMINI.md):** Directiva operativa estándar para agentes Antigravity / Gemini.

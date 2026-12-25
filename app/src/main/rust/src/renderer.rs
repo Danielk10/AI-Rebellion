@@ -14,6 +14,7 @@ use crate::bullet::{Bullet, BulletType};
 use crate::enemy::{Enemy, Item, ItemType};
 use crate::level::{ObstacleStyle, StageObstacle, StagePhase};
 use crate::player::{Player, WeaponType};
+use crate::story::{self, DialogueBeat};
 use crate::ui::{self, Rect};
 
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +51,11 @@ pub struct Renderer {
     pub scroll_vy: f32,
     pub stage_phase: StagePhase,
     pub stage_progress: f32,
+    pub horiz_scroll_x: f32,
+    pub shaft_scroll_y: f32,
+    pub shaft_blend: f32,
+    pub chamber_blend: f32,
+    pub turn_hint: i8,
 }
 
 impl Renderer {
@@ -90,6 +96,11 @@ impl Renderer {
             scroll_vy: 0.0,
             stage_phase: StagePhase::HorizontalRight,
             stage_progress: 0.0,
+            horiz_scroll_x: 0.0,
+            shaft_scroll_y: 0.0,
+            shaft_blend: 0.0,
+            chamber_blend: 0.0,
+            turn_hint: 0,
         }
     }
 
@@ -159,22 +170,22 @@ impl Renderer {
         self.particles.retain(|p| p.life > 0.0);
     }
 
-    fn text_width(text: &str, scale: usize) -> isize {
+    pub fn text_width(text: &str, scale: usize) -> isize {
         (text.chars().count() as isize * 6 - 1) * scale.max(1) as isize
     }
 
-    fn draw_text_centered(&self, buffer: &mut [u32], text: &str, cx: isize, y: isize, color: u32, scale: usize) {
+    pub fn draw_text_centered(&self, buffer: &mut [u32], text: &str, cx: isize, y: isize, color: u32, scale: usize) {
         let x = cx - Self::text_width(text, scale) / 2;
         self.draw_simple_text(buffer, text, x, y, color, scale);
     }
 
-    fn draw_text_right(&self, buffer: &mut [u32], text: &str, right: isize, y: isize, color: u32, scale: usize) {
+    pub fn draw_text_right(&self, buffer: &mut [u32], text: &str, right: isize, y: isize, color: u32, scale: usize) {
         let x = right - Self::text_width(text, scale);
         self.draw_simple_text(buffer, text, x, y, color, scale);
     }
 
     /// Fondo común de todos los menús: gradiente, rejilla táctica y líneas de barrido.
-    fn draw_menu_backdrop(&self, buffer: &mut [u32], timer: f32, accent: u32) {
+    pub fn draw_menu_backdrop(&self, buffer: &mut [u32], timer: f32, accent: u32) {
         let w = self.width as isize;
         let h = self.height as isize;
         buffer.fill(ui::BG_DEEP);
@@ -232,7 +243,7 @@ impl Renderer {
         self.draw_rect(buffer, 24, h - 36, 54, 2, accent);
     }
 
-    fn draw_menu_panel(&self, buffer: &mut [u32], panel: Rect, accent: u32) {
+    pub fn draw_menu_panel(&self, buffer: &mut [u32], panel: Rect, accent: u32) {
         self.draw_rect(buffer, panel.ix(), panel.iy(), panel.iw(), panel.ih(), ui::BG_PANEL);
         self.draw_rect(buffer, panel.ix(), panel.iy(), panel.iw(), 2, accent);
         self.draw_rect(buffer, panel.ix(), panel.iy() + panel.ih() as isize - 2, panel.iw(), 2, accent);
@@ -242,7 +253,7 @@ impl Renderer {
     }
 
     /// Botón único para todos los menús (mismo alto, borde, tipografía y jerarquía).
-    fn draw_menu_button(
+    pub fn draw_menu_button(
         &self,
         buffer: &mut [u32],
         r: Rect,
@@ -291,11 +302,76 @@ impl Renderer {
         self.draw_text_centered(buffer, "8 SECTORES - 8 JEFES - ESCUADRON 1-4P", logo.ix() + (logo.iw() as isize) / 2, logo.iy() + 92, ui::CYAN_SOFT, 1);
 
         let pulse = ((timer * 4.5).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        self.draw_menu_button(buffer, layout.start, "INICIAR JUEGO", Some("NUEVA CAMPANA"), ui::CYAN, 0xFFFFFFFF, pulse);
+        self.draw_menu_button(buffer, layout.start, "INICIAR JUEGO", Some("NUEVA CAMPAÑA"), ui::CYAN, 0xFFFFFFFF, pulse);
         self.draw_menu_button(buffer, layout.multiplayer, "MULTIJUGADOR", Some("BLUETOOTH RFCOMM // 4 OPERADORES"), ui::CYAN_SOFT, ui::CYAN_SOFT, 0.0);
         self.draw_menu_button(buffer, layout.settings, "CONFIGURACIONES", Some("AUDIO Y SISTEMA"), ui::GOLD, ui::GOLD, 0.0);
 
-        self.draw_menu_footer(buffer, "TOCA UNA OPCION // FINAL MISSION STYLE // v1.0", ui::CYAN);
+        self.draw_menu_footer(buffer, "TOCA UNA OPCIÓN // FINAL MISSION STYLE // v1.0", ui::CYAN);
+    }
+
+    /// Prólogo cinematográfico estilo Famicom (4 actos con arte vectorial y diálogo en español).
+    pub fn render_prologue_scene(&self, buffer: &mut [u32], slide_idx: usize, slide_elapsed: f32) {
+        let slides = &story::PROLOGUE_SLIDES;
+        let idx = slide_idx.min(slides.len() - 1);
+        let slide = &slides[idx];
+        let accent = slide.beat.accent;
+        let layout = ui::PrologueLayout::new(self.width as f32, self.height as f32);
+
+        self.draw_menu_backdrop(buffer, slide_elapsed, accent);
+        self.draw_menu_panel(buffer, layout.frame, accent);
+
+        // Cabecera superior izquierda dentro del marco (evita el botón OMITIR)
+        let title_x = layout.art_box.ix();
+        let title_y = layout.frame.iy() + 8;
+        let act_tag = format!("ACTO {}/{} // {}", idx + 1, slides.len(), slide.title);
+        self.draw_simple_text(buffer, &act_tag, title_x, title_y, accent, 1);
+        self.draw_simple_text(buffer, slide.subtitle, title_x, title_y + 13, ui::TEXT_DIM, 1);
+
+        // Botón compacto OMITIR (misma área táctil que ui::PrologueLayout::skip_btn)
+        let skip = layout.skip_btn;
+        self.draw_rect(buffer, skip.ix(), skip.iy(), skip.iw(), skip.ih(), ui::BG_BUTTON);
+        self.draw_rect(buffer, skip.ix(), skip.iy(), skip.iw(), 2, ui::RED);
+        self.draw_rect(buffer, skip.ix(), skip.iy() + skip.ih() as isize - 2, skip.iw(), 2, ui::RED);
+        self.draw_rect(buffer, skip.ix(), skip.iy(), 3, skip.ih(), ui::RED);
+        self.draw_text_centered(buffer, "OMITIR >>", skip.cx() as isize, skip.text_y(1), ui::GOLD, 1);
+
+        // Ilustración panorámica cinematográfica
+        self.draw_prologue_art(buffer, slide.art, layout.art_box, slide_elapsed);
+        self.draw_rect(buffer, layout.art_box.ix(), layout.art_box.iy(), layout.art_box.iw(), 2, accent);
+        self.draw_rect(buffer, layout.art_box.ix(), layout.art_box.iy() + layout.art_box.ih() as isize - 2, layout.art_box.iw(), 2, accent);
+
+        // Caja de transmisión con retrato y máquina de escribir
+        self.draw_dialogue_box(buffer, layout.dialogue_box, layout.portrait_box, &slide.beat, slide_elapsed);
+
+        // Indicadores de acto a la izquierda de next_btn
+        let dot_y = layout.next_btn.cy() as isize;
+        let mut dot_x = layout.art_box.ix() + 10;
+        for i in 0..slides.len() {
+            let active = i == idx;
+            let done = i < idx;
+            let c = if active { accent } else if done { ui::GREEN } else { ui::TEXT_DARK };
+            self.draw_circle(buffer, dot_x, dot_y, if active { 5 } else { 3 }, c);
+            if active {
+                self.draw_point_light(buffer, dot_x, dot_y, 12, accent, 0.55);
+            }
+            dot_x += 18;
+        }
+        let prog_bar_x = dot_x + 8;
+        let prog_bar_w = (layout.next_btn.ix() - prog_bar_x - 16).max(40) as usize;
+        let ratio = (slide_elapsed / slide.beat.duration.max(0.1)).clamp(0.0, 1.0);
+        self.draw_rect(buffer, prog_bar_x, dot_y - 2, prog_bar_w, 4, 0xFF1A2538);
+        self.draw_rect(buffer, prog_bar_x, dot_y - 2, (prog_bar_w as f32 * ratio) as usize, 4, accent);
+
+        // Botón SIGUIENTE / DESPLEGAR
+        let next = layout.next_btn;
+        let pulse = ((slide_elapsed * 4.5).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
+        let next_label = if idx + 1 >= slides.len() { "DESPLEGAR ▶" } else { "SIGUIENTE ▶" };
+        let border = Self::lerp_color(accent, 0xFFFFFFFF, pulse * 0.35);
+        self.draw_rect(buffer, next.ix(), next.iy(), next.iw(), next.ih(), ui::BG_BUTTON);
+        self.draw_rect(buffer, next.ix(), next.iy(), next.iw(), 2, border);
+        self.draw_rect(buffer, next.ix(), next.iy() + next.ih() as isize - 2, next.iw(), 2, accent);
+        self.draw_rect(buffer, next.ix(), next.iy(), 4, next.ih(), accent);
+        self.draw_text_centered(buffer, next_label, next.cx() as isize, next.text_y(1), 0xFFFFFFFF, 1);
     }
 
     /// Pantalla de configuración del Multijugador Bluetooth de 4 jugadores (RFCOMM).
@@ -315,12 +391,12 @@ impl Renderer {
             buffer,
             timer,
             "ENLACE MULTIJUGADOR",
-            "BLUETOOTH RFCOMM // ESCUADRON 1-4",
+            "BLUETOOTH RFCOMM // ESCUADRÓN 1-4",
             ui::CYAN_SOFT,
         );
         self.draw_menu_panel(buffer, panel, ui::CYAN_SOFT);
 
-        self.draw_text_centered(buffer, "ESCUADRON DE ASALTO", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 12, ui::TEXT, 2);
+        self.draw_text_centered(buffer, "ESCUADRÓN DE ASALTO", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 12, ui::TEXT, 2);
         self.draw_text_centered(buffer, "ELIGE ROL Y OPERADOR ANTES DE DESPLEGAR", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 34, ui::TEXT_DIM, 1);
 
         let host_accent = if is_host { ui::GREEN } else { ui::TEXT_DARK };
@@ -329,11 +405,10 @@ impl Renderer {
         self.draw_menu_button(buffer, layout.host, "CREAR SALA", Some("HOST / OPERADOR P1"), host_accent, if is_host { 0xFFFFFFFF } else { ui::TEXT_DIM }, if is_host { pulse } else { 0.0 });
         self.draw_menu_button(buffer, layout.client, "UNIRSE", Some("CLIENTE BLUETOOTH"), client_accent, if !is_host { 0xFFFFFFFF } else { ui::TEXT_DIM }, 0.0);
 
-        let names = ["ARNOLD", "SIGOURNEY", "JAX", "ORION"];
-        let cols = [ui::CYAN, 0xFFFFB703, ui::GREEN, ui::GOLD];
         for (i, slot) in layout.slots.iter().enumerate() {
+            let op = story::operator_profile(i as u8);
             let selected = local_player_id as usize == i;
-            let col = cols[i];
+            let col = op.accent;
             let border = if selected { 0xFFFFFFFF } else { ui::TEXT_DARK };
             let bg = if selected { 0xFF15283D } else { ui::BG_PANEL_INNER };
             self.draw_rect(buffer, slot.ix(), slot.iy(), slot.iw(), slot.ih(), bg);
@@ -341,24 +416,27 @@ impl Renderer {
             self.draw_rect(buffer, slot.ix(), slot.iy() + slot.ih() as isize - 2, slot.iw(), 2, border);
             self.draw_rect(buffer, slot.ix(), slot.iy(), 3, slot.ih(), col);
 
-            let tag = format!("P{}", i + 1);
-            self.draw_simple_text(buffer, &tag, slot.ix() + 9, slot.iy() + 5, col, 1);
-            self.draw_simple_text(buffer, names[i], slot.ix() + 9, slot.iy() + 17, if selected { 0xFFFFFFFF } else { ui::TEXT }, 1);
-            let status = if selected { "TU" } else { "LIBRE" };
-            self.draw_simple_text(buffer, status, slot.ix() + 9, slot.iy() + 30, if selected { ui::GREEN } else { ui::TEXT_DIM }, 1);
+            let tag = format!("P{} // {}", i + 1, op.callsign);
+            self.draw_simple_text(buffer, &tag, slot.ix() + 8, slot.iy() + 6, col, 1);
+            self.draw_simple_text(buffer, op.name, slot.ix() + 8, slot.iy() + 18, if selected { 0xFFFFFFFF } else { ui::TEXT }, 1);
+            let status = if selected { "SELECCIONADO" } else { "DISPONIBLE" };
+            self.draw_simple_text(buffer, status, slot.ix() + 8, slot.iy() + 30, if selected { ui::GREEN } else { ui::TEXT_DIM }, 1);
 
-            let preview_px = (slot.ix() + slot.iw() as isize - 20) as f32;
-            let preview_py = (slot.iy() + 50) as f32;
+            // Especialidad compacta en la parte inferior de la tarjeta (sin salirse del recuadro)
+            let short_spec = op.specialty.split("//").next().unwrap_or(op.specialty).trim();
+            self.draw_simple_text(buffer, short_spec, slot.ix() + 8, slot.iy() + slot.ih() as isize - 14, ui::CYAN_SOFT, 1);
+
+            let preview_px = (slot.ix() + slot.iw() as isize - 24) as f32;
+            let preview_py = (slot.iy() + (slot.ih() as isize / 2) + 8) as f32;
             let mut prev_p = Player::new(i as u8, preview_px, preview_py);
-            prev_p.satellites[0].distance = 12.0;
-            prev_p.satellites[1].distance = 12.0;
             prev_p.anim_timer = timer + (i as f32) * 0.8;
             prev_p.jetpack_active = true;
-            self.draw_modern_commando(buffer, &prev_p);
+            prev_p.facing_right = true;
+            self.draw_modern_commando_opts(buffer, &prev_p, 0.62, false, true);
         }
 
-        self.draw_menu_button(buffer, layout.start, "INICIAR PARTIDA", Some("DESPLEGAR ESCUADRON"), ui::GREEN, ui::GREEN, pulse);
-        self.draw_menu_button(buffer, layout.back, "VOLVER", Some("MENU PRINCIPAL"), ui::RED, ui::GOLD, 0.0);
+        self.draw_menu_button(buffer, layout.start, "INICIAR PARTIDA", Some("DESPLEGAR ESCUADRÓN"), ui::GREEN, ui::GREEN, pulse);
+        self.draw_menu_button(buffer, layout.back, "VOLVER", Some("MENÚ PRINCIPAL"), ui::RED, ui::GOLD, 0.0);
 
         self.draw_text_centered(buffer, "TOCA UN ROL, UN OPERADOR Y LUEGO INICIAR PARTIDA", panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
         self.draw_menu_footer(buffer, "RFCOMM 4P // LATENCIA CERO // NATIVE ACTIVITY", ui::CYAN_SOFT);
@@ -404,18 +482,21 @@ impl Renderer {
         self.draw_rect(buffer, 0, 0, w as usize, h as usize, 0xB804070E);
         self.draw_menu_panel(buffer, panel, ui::CYAN);
 
-        self.draw_text_centered(buffer, "PAUSA TACTICA", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 16, ui::TEXT, 2);
-        let info = format!("NIVEL {} // PUNTOS {}", stage_num, score);
-        self.draw_text_centered(buffer, &info, panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 40, ui::CYAN_SOFT, 1);
-        self.draw_rect(buffer, panel.ix() + 24, panel.iy() + 56, panel.iw().saturating_sub(48), 1, 0xFF1E293B);
-        self.draw_rect(buffer, panel.ix() + 24, panel.iy() + 56, 72, 2, ui::CYAN);
+        self.draw_text_centered(buffer, "PAUSA TÁCTICA", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 14, ui::TEXT, 2);
+        let info = format!("SECTOR {} // PUNTOS {}", stage_num, score);
+        self.draw_text_centered(buffer, &info, panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 36, ui::CYAN_SOFT, 1);
+        self.draw_rect(buffer, panel.ix() + 24, panel.iy() + 50, panel.iw().saturating_sub(48), 1, 0xFF1E293B);
+        self.draw_rect(buffer, panel.ix() + 24, panel.iy() + 50, 72, 2, ui::CYAN);
+        // Recordatorio compacto de controles multi-táctiles reales
+        self.draw_text_centered(buffer, "DEDO 1: MOVER + AUTO-DISPARO", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 60, ui::TEXT_DIM, 1);
+        self.draw_text_centered(buffer, "DEDO 2: FLICK 180° // ARRASTRE SAT // 2X EMP", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 74, ui::GOLD, 1);
 
         let pulse = ((timer * 4.0).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        self.draw_menu_button(buffer, layout.resume, "CONTINUAR", Some("VOLVER A LA MISION"), ui::GREEN, ui::GREEN, pulse);
+        self.draw_menu_button(buffer, layout.resume, "CONTINUAR", Some("VOLVER A LA MISIÓN"), ui::GREEN, ui::GREEN, pulse);
         self.draw_menu_button(buffer, layout.settings, "CONFIGURACIONES", Some("AUDIO DEL SISTEMA"), ui::CYAN, ui::CYAN, 0.0);
-        self.draw_menu_button(buffer, layout.menu, "ABANDONAR MISION", Some("MENU PRINCIPAL"), ui::RED, ui::GOLD, 0.0);
+        self.draw_menu_button(buffer, layout.menu, "ABANDONAR MISIÓN", Some("MENÚ PRINCIPAL"), ui::RED, ui::GOLD, 0.0);
 
-        self.draw_text_centered(buffer, "TOCA [X] ARRIBA A LA DERECHA PARA REANUDAR", panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
+        self.draw_text_centered(buffer, "TOCA [X] O ATRÁS PARA REANUDAR", panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
 
         // Mismo botón que el HUD, ahora como cierre rápido [X].
         let close = ui::pause_button(self.width as f32);
@@ -601,6 +682,7 @@ impl Renderer {
         buffer: &mut [u32],
         _bg_color: u32,
         players: &[Player],
+        local_player_id: usize,
         enemies: &[Enemy],
         items: &[Item],
         boss: &Option<Boss>,
@@ -650,14 +732,14 @@ impl Renderer {
             }
         }
 
-        // 4. Proyectiles y ráfagas de energía
+        // 4. Proyectiles y ráfagas de energía (diferenciados por tipo)
         for b in bullets.iter() {
             if !b.active {
                 continue;
             }
             let bx = b.x as isize;
             let by = b.y as isize;
-            let r = b.radius as usize;
+            let r = (b.radius as usize).max(2);
 
             match b.b_type {
                 BulletType::LaserBeam => {
@@ -683,6 +765,49 @@ impl Renderer {
                     self.draw_circle(buffer, bx, by, r + 2, 0xFF39FF14);
                     self.draw_circle(buffer, bx, by, r, 0xFF88FF00);
                     self.draw_point_light(buffer, bx, by, r + 18, 0xFF39FF14, 0.45);
+                }
+                BulletType::ScalePlasma => {
+                    // Escama de plasma iridiscente (CyberFlyingFish) orientada a la velocidad
+                    let speed = (b.vx * b.vx + b.vy * b.vy).sqrt().max(1.0);
+                    let ux = b.vx / speed;
+                    let uy = b.vy / speed;
+                    let len = (b.radius * 2.2).max(9.0);
+                    let tip_x = b.x + ux * len;
+                    let tip_y = b.y + uy * len;
+                    let tail_x = b.x - ux * (len * 0.85);
+                    let tail_y = b.y - uy * (len * 0.85);
+                    self.draw_aa_capsule(buffer, tail_x, tail_y, tip_x, tip_y, (b.radius * 0.55).max(2.6), 0xFF00FFAA);
+                    self.draw_aa_circle(buffer, b.x, b.y, (b.radius * 0.65).max(3.0), 0xFFFFFFFF, 0xFF00E5FF, 1.4);
+                    self.draw_point_light(buffer, bx, by, r + 14, 0xFF00FFCC, 0.42);
+                }
+                BulletType::GravityOrb => {
+                    // Esfera cuántica gravitatoria con anillo de acreción violeta-carmesí
+                    let pulse = 1.0 + (self.anim_time * 10.0).sin() * 0.18;
+                    let outer_r = (b.radius * 1.45 * pulse).max(7.0);
+                    self.draw_aa_circle(buffer, b.x, b.y, outer_r, 0x559333EA, 0xFFFF3388, 1.6);
+                    self.draw_aa_circle(buffer, b.x, b.y, (b.radius * 0.72).max(4.0), 0xFF080014, 0xFF00F0FF, 1.4);
+                    self.draw_volumetric_light(buffer, b.x, b.y, outer_r + 14.0, 0xFFA855F7, 0.52);
+                }
+                BulletType::EnemyLaser => {
+                    // Haz láser enemigo alargado carmesí con núcleo blanco
+                    let speed = (b.vx * b.vx + b.vy * b.vy).sqrt().max(1.0);
+                    let ux = b.vx / speed;
+                    let uy = b.vy / speed;
+                    let half_l = (b.radius * 3.0).max(15.0);
+                    self.draw_aa_capsule(buffer, b.x - ux * half_l, b.y - uy * half_l, b.x + ux * half_l, b.y + uy * half_l, (b.radius * 0.65).max(3.0), 0xFFFF1A40);
+                    self.draw_aa_capsule(buffer, b.x - ux * (half_l * 0.75), b.y - uy * (half_l * 0.75), b.x + ux * (half_l * 0.75), b.y + uy * (half_l * 0.75), 1.4, 0xFFFFFFFF);
+                    self.draw_point_light(buffer, bx, by, r + 16, 0xFFFF2244, 0.45);
+                }
+                BulletType::EnemyHoming => {
+                    // Ojiva teledirigida enemiga con estela incandescente
+                    let speed = (b.vx * b.vx + b.vy * b.vy).sqrt().max(1.0);
+                    let ux = b.vx / speed;
+                    let uy = b.vy / speed;
+                    let tail_x = b.x - ux * 13.0;
+                    let tail_y = b.y - uy * 13.0;
+                    self.draw_aa_capsule(buffer, tail_x, tail_y, b.x + ux * 8.0, b.y + uy * 8.0, 3.2, 0xFFFF5500);
+                    self.draw_aa_circle(buffer, b.x + ux * 5.0, b.y + uy * 5.0, 3.0, 0xFFFFFFFF, 0xFFFFD700, 1.2);
+                    self.draw_point_light(buffer, tail_x as isize, tail_y as isize, 14, 0xFFFF6600, 0.5);
                 }
                 _ => {
                     self.draw_circle(buffer, bx, by, r, b.color);
@@ -732,16 +857,57 @@ impl Renderer {
             self.draw_modern_commando(buffer, player);
         }
 
-        // 10. HUD Superior con Botón Virtual de Pausa en esquina superior derecha
-        let boss_active = boss.as_ref().map_or(false, |b| !b.defeated);
-        self.render_clean_hud(buffer, players, stage_num, stage_name, score);
-
-        // 11. Aviso de recogida (power-up, reparación, vida extra).
-        if notice_timer > 0.0 && !notice.is_empty() && transition_timer <= 0.0 {
-            self.render_hud_notice(buffer, notice, notice_timer, notice_color);
+        // 9.5 Compuerta blindada animada al cruzar el airlock (0 < chamber_blend < 1)
+        if self.chamber_blend > 0.02 && self.chamber_blend < 0.98 {
+            let openness = (1.0 - (self.chamber_blend * 2.0 - 1.0).abs()).clamp(0.0, 1.0);
+            let door_h = ((h as f32 * 0.24) * openness) as usize;
+            if door_h > 2 {
+                self.draw_rect(buffer, 0, 54, w, door_h, 0xCC111A2B);
+                self.draw_rect(buffer, 0, 54 + door_h as isize - 3, w, 3, 0xFFFFD700);
+                let bot_y = (h as isize - door_h as isize).max(54);
+                self.draw_rect(buffer, 0, bot_y, w, door_h, 0xCC111A2B);
+                self.draw_rect(buffer, 0, bot_y, w, 3, 0xFFFFD700);
+            }
         }
 
-        // 12. Banner cinemático compacto en transiciones (nunca cuando el jefe está en pantalla)
+        // 9.6 Indicadores direccionales sutiles en giros de trayectoria (turn_hint)
+        if self.turn_hint != 0 && boss.is_none() {
+            let blink = (self.anim_time * 8.0).sin() > 0.0;
+            if blink {
+                let w_i = w as isize;
+                let h_i = h as isize;
+                match self.turn_hint {
+                    1 => {
+                        // Ascenso
+                        self.draw_text_centered(buffer, "▲ ASCENSO ▲", w_i / 2, 90, ui::CYAN, 1);
+                    }
+                    -1 => {
+                        // Descenso
+                        self.draw_text_centered(buffer, "▼ DESCENSO ▼", w_i / 2, h_i - 26, ui::ORANGE, 1);
+                    }
+                    2 => {
+                        // Salida horizontal
+                        self.draw_text_right(buffer, "CORREDOR >>>", w_i - 24, h_i / 2, ui::GOLD, 1);
+                    }
+                    3 => {
+                        // Brecha de compuerta interior
+                        self.draw_text_right(buffer, "COMPUERTA >>>", w_i - 24, h_i / 2, ui::RED, 1);
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        // 10. HUD Superior con Botón Virtual de Pausa en esquina superior derecha
+        let boss_active = boss.as_ref().map_or(false, |b| !b.defeated);
+        self.render_clean_hud(buffer, players, local_player_id, stage_num, stage_name, score);
+
+        // 11. Aviso de recogida (power-up, reparación, vida extra) — baja bajo la barra del Jefe si hay jefe.
+        if notice_timer > 0.0 && !notice.is_empty() && transition_timer <= 0.0 {
+            self.render_hud_notice(buffer, notice, notice_timer, notice_color, boss_active);
+        }
+
+        // 12. Banner cinemático compacto en transiciones (nunca cuando el jefe está en pantalla ni pisa HUD)
         if !boss_active && transition_timer > 0.0 && !transition_text.is_empty() {
             self.render_section_transition(buffer, transition_timer, transition_text);
         }
@@ -751,7 +917,8 @@ impl Renderer {
     fn render_stage_environment(&self, buffer: &mut [u32], stage: u8, inside_chamber: bool) {
         let w = self.width;
         let h = self.height;
-        let s_x = self.scroll_x;
+        // Parallax exterior inmune a pozos verticales usando horiz_scroll_x (o scroll_x si es el primero)
+        let s_x = if self.horiz_scroll_x > 0.0 { self.horiz_scroll_x } else { self.scroll_x };
         let s_y = self.scroll_y;
         let t = self.anim_time;
         let _progress = self.stage_progress.clamp(0.0, 1.0);
@@ -1277,14 +1444,14 @@ impl Renderer {
                         self.draw_point_light(buffer, sx + 37, h as isize - 66, 16, 0xFF39FF14, 0.5);
                     }
 
-                    // Olas reflectantes del mar de metano líquido inferior
+                    // Olas reflectantes del mar de metano líquido inferior (alineado con pedestales de torretas Floor)
                     let sea_scroll = (s_x * 1.0) as usize % 40;
-                    let sea_y = h as isize - 24;
-                    self.draw_rect(buffer, 0, sea_y, w, 24, 0xFF1E1705);
-                    self.draw_rect(buffer, 0, sea_y, w, 2, 0xFFD97706);
+                    let sea_y = h as isize - 38;
+                    self.draw_rect(buffer, 0, sea_y, w, 38, 0xFF1E1705);
+                    self.draw_rect(buffer, 0, sea_y, w, 3, 0xFFD97706);
                     for wx in 0..(w / 40 + 2) {
                         let cx = (wx * 40) as isize - sea_scroll as isize;
-                        self.draw_rect(buffer, cx, sea_y + 6, 20, 2, 0xFFF59E0B);
+                        self.draw_rect(buffer, cx, sea_y + 8, 20, 2, 0xFFF59E0B);
                     }
                 } else {
                     buffer.fill(0xFF140D04);
@@ -1380,47 +1547,24 @@ impl Renderer {
             }
         }
 
-        // Muros laterales arquitectónicos durante ascenso o descenso vertical para TODOS los 8 niveles
-        let speed_tot = self.scroll_vx.abs() + self.scroll_vy.abs() + 0.001;
-        let wall_ratio = (self.scroll_vy.abs() / speed_tot).clamp(0.0, 1.0);
-        let is_vertical = self.stage_phase == StagePhase::AscendUp || self.stage_phase == StagePhase::DescendDown || wall_ratio > 0.05;
-
-        if is_vertical && !inside_chamber && wall_ratio > 0.02 {
-            let wall_w = ((56.0 * wall_ratio) as usize).min(56);
+        // Transición suave de muros laterales al salir de un pozo vertical hacia tramo horizontal
+        if !inside_chamber && self.shaft_blend > 0.02 {
+            let wall_w = ((56.0 * self.shaft_blend.clamp(0.0, 1.0)).round() as usize).min(56);
             if wall_w > 0 {
-                let v_scroll = (s_y.abs() * 0.85) as usize % 64;
-                let (w_base, w_trim, w_accent) = match stage {
-                    1 => (0xDD1E293B, 0xFFC74C0C, 0xFF00E5FF), // Acero y vigas urbanas
-                    2 => (0xEE241710, 0xFFFF5500, 0xFFFFD700), // Muros refractarios y magma
-                    3 => (0xEE3B1408, 0xFF9A3412, 0xFFFF3300), // Desfiladero rocoso marciano
-                    4 => (0xDD083344, 0xFF38BDF8, 0xFF00FFFF), // Paredes de hielo y bio-zarcillos
-                    5 => (0xEE422006, 0xFFF59E0B, 0xFFFFEE55), // Disipadores cerámicos solares
-                    6 => (0xEE291D0E, 0xFFEAB308, 0xFF39FF14), // Celosía de elevador de Titán
-                    7 => (0xEE1E172E, 0xFF9333EA, 0xFFFF007F), // Trinchera blindada Dreadnought
-                    _ => (0xEE090D16, 0xFFFF0055, 0xFF00F0FF), // Pilares cuánticos de singularidad
+                let (w_base, w_trim) = match stage {
+                    1 => (0xDD1E293B, 0xFFC74C0C),
+                    2 => (0xEE241710, 0xFFFF5500),
+                    3 => (0xEE3B1408, 0xFF9A3412),
+                    4 => (0xDD083344, 0xFF38BDF8),
+                    5 => (0xEE422006, 0xFFF59E0B),
+                    6 => (0xEE291D0E, 0xFFEAB308),
+                    7 => (0xEE1E172E, 0xFF9333EA),
+                    _ => (0xEE090D16, 0xFFFF0055),
                 };
-
-                // Pared Izquierda (0 .. wall_w) y Derecha (w - wall_w .. w)
                 self.draw_rect(buffer, 0, 0, wall_w, h, w_base);
                 self.draw_rect(buffer, (w - wall_w) as isize, 0, wall_w, h, w_base);
                 self.draw_rect(buffer, (wall_w as isize - 2).max(0), 0, 2, h, w_trim);
                 self.draw_rect(buffer, (w - wall_w) as isize, 0, 2, h, w_trim);
-
-                // Estructuras transversales y balizas repetidas periódicamente
-                for b_i in 0..(h / 64 + 2) {
-                    let by = (b_i * 64) as isize + v_scroll as isize - 64;
-                    self.draw_rect(buffer, 0, by, wall_w, 8, w_trim);
-                    self.draw_rect(buffer, (w - wall_w) as isize, by, wall_w, 8, w_trim);
-                    self.draw_circle(buffer, (wall_w as isize - 6).max(4), by + 4, 3, w_accent);
-                    self.draw_circle(buffer, (w - wall_w) as isize + 6, by + 4, 3, w_accent);
-                }
-
-                // Codo estructural curvo en transiciones horizontales/verticales (Final Mission)
-                if self.scroll_vx.abs() > 10.0 {
-                    let c_len = (wall_w as f32 * 1.4) as isize;
-                    self.draw_aa_capsule(buffer, wall_w as f32, 28.0, 0.0, (28 + c_len) as f32, 2.0, w_trim);
-                    self.draw_aa_capsule(buffer, (w - wall_w) as f32, 28.0, w as f32, (28 + c_len) as f32, 2.0, w_trim);
-                }
             }
         }
     }
@@ -1432,9 +1576,10 @@ impl Renderer {
         let w = self.width as isize;
         let h = self.height as isize;
         let t = self.anim_time;
-        let flow = (-self.scroll_y) as isize;
+        let flow = (-(if self.shaft_scroll_y.abs() > 0.01 { self.shaft_scroll_y } else { self.scroll_y })) as isize;
         let ascending = self.stage_phase == StagePhase::AscendUp;
-        let wall_w = 56usize;
+        let blend = self.shaft_blend.clamp(0.25, 1.0);
+        let wall_w = ((56.0 * blend).round() as usize).clamp(16, 56);
         let shaft_x0 = wall_w as isize;
         let shaft_x1 = w - wall_w as isize;
         let shaft_w = (shaft_x1 - shaft_x0).max(1);
@@ -1722,7 +1867,7 @@ impl Renderer {
         0xFF000000 | (r << 16) | (g << 8) | b
     }
 
-    /// Círculo vectorial con suavizado de bordes subpixel (SDF Anti-Aliasing)
+    /// Círculo vectorial con suavizado de bordes subpixel (SDF Anti-Aliasing) y soporte de canal alfa
     pub fn draw_aa_circle(
         &self,
         buffer: &mut [u32],
@@ -1733,6 +1878,12 @@ impl Renderer {
         border_color: u32,
         border_width: f32,
     ) {
+        let fill_a = ((fill_color >> 24) & 0xFF) as f32 / 255.0;
+        let border_a = ((border_color >> 24) & 0xFF) as f32 / 255.0;
+        if fill_a <= 0.0 && (border_width <= 0.0 || border_a <= 0.0) {
+            return;
+        }
+
         let w = self.width as isize;
         let h = self.height as isize;
         let min_x = (cx - radius - 1.0).floor().max(0.0) as isize;
@@ -1752,22 +1903,43 @@ impl Renderer {
                 if edge_dist >= 0.5 {
                     let pixel_idx = (row_idx + x) as usize;
                     if border_width > 0.0 && edge_dist <= border_width {
-                        let border_factor = ((border_width - edge_dist) + 0.5).clamp(0.0, 1.0);
-                        buffer[pixel_idx] = Self::lerp_color(fill_color, border_color, border_factor);
-                    } else {
-                        buffer[pixel_idx] = fill_color;
+                        let bf = ((border_width - edge_dist) + 0.5).clamp(0.0, 1.0);
+                        let a = fill_a + (border_a - fill_a) * bf;
+                        if a > 0.0 {
+                            let col = if fill_a <= 0.0 {
+                                border_color
+                            } else if border_a <= 0.0 {
+                                fill_color
+                            } else {
+                                Self::lerp_color(fill_color, border_color, bf)
+                            };
+                            buffer[pixel_idx] = if a >= 0.996 { col } else { Self::blend_alpha(buffer[pixel_idx], col, a) };
+                        }
+                    } else if fill_a > 0.0 {
+                        buffer[pixel_idx] = if fill_a >= 0.996 {
+                            fill_color
+                        } else {
+                            Self::blend_alpha(buffer[pixel_idx], fill_color, fill_a)
+                        };
                     }
                 } else if edge_dist > -0.5 {
-                    let alpha = edge_dist + 0.5;
-                    let col = if border_width > 0.0 { border_color } else { fill_color };
-                    let pixel_idx = (row_idx + x) as usize;
-                    buffer[pixel_idx] = Self::blend_alpha(buffer[pixel_idx], col, alpha);
+                    let cov = edge_dist + 0.5;
+                    let (col, base_a) = if border_width > 0.0 {
+                        (border_color, border_a)
+                    } else {
+                        (fill_color, fill_a)
+                    };
+                    let alpha = cov * base_a;
+                    if alpha > 0.0 {
+                        let pixel_idx = (row_idx + x) as usize;
+                        buffer[pixel_idx] = Self::blend_alpha(buffer[pixel_idx], col, alpha);
+                    }
                 }
             }
         }
     }
 
-    /// Cápsula / Segmento curvo anti-aliased (extremidades, tentáculos, katanas, cañones)
+    /// Cápsula / Segmento curvo anti-aliased con respeto al canal alfa
     pub fn draw_aa_capsule(
         &self,
         buffer: &mut [u32],
@@ -1778,6 +1950,11 @@ impl Renderer {
         radius: f32,
         color: u32,
     ) {
+        let base_a = ((color >> 24) & 0xFF) as f32 / 255.0;
+        if base_a <= 0.0 {
+            return;
+        }
+
         let w = self.width as isize;
         let h = self.height as isize;
         let min_x = (x0.min(x1) - radius - 1.0).floor().max(0.0) as isize;
@@ -1805,11 +1982,18 @@ impl Renderer {
                 let edge_dist = radius - dist;
 
                 if edge_dist >= 0.5 {
-                    buffer[(row_idx + x) as usize] = color;
-                } else if edge_dist > -0.5 {
-                    let alpha = edge_dist + 0.5;
                     let pixel_idx = (row_idx + x) as usize;
-                    buffer[pixel_idx] = Self::blend_alpha(buffer[pixel_idx], color, alpha);
+                    buffer[pixel_idx] = if base_a >= 0.996 {
+                        color
+                    } else {
+                        Self::blend_alpha(buffer[pixel_idx], color, base_a)
+                    };
+                } else if edge_dist > -0.5 {
+                    let alpha = (edge_dist + 0.5) * base_a;
+                    if alpha > 0.0 {
+                        let pixel_idx = (row_idx + x) as usize;
+                        buffer[pixel_idx] = Self::blend_alpha(buffer[pixel_idx], color, alpha);
+                    }
                 }
             }
         }
@@ -2006,7 +2190,7 @@ impl Renderer {
     // Renderizado del Comando Exosuit y Satélites (implementado en commando.rs)
     // ==============================================================================
 
-    /// Renderiza los 8 Jefes Colosales del Sistema Solar (Bosses)
+    /// Renderiza los 8 Jefes Colosales del Sistema Solar (multi-parte, telégrafos, camuflaje y hit_flash)
     pub fn draw_boss(&self, buffer: &mut [u32], b: &Boss) {
         let bx = b.x as isize;
         let by = b.y as isize;
@@ -2016,127 +2200,253 @@ impl Renderer {
         let rf = b.radius;
         let t = self.anim_time;
         let w = self.width;
+        let cloak = b.cloak_alpha.clamp(0.15, 1.0);
+        let alpha_byte = (cloak * 255.0) as u32;
+        let tint_cloak = |col: u32| -> u32 {
+            let ca = ((col >> 24) & 0xFF) * alpha_byte / 255;
+            (col & 0x00FF_FFFF) | (ca << 24)
+        };
+        let flash = b.hit_flash.clamp(0.0, 1.0);
+        let tint_boss = |col: u32| -> u32 {
+            let flashed = if flash > 0.02 {
+                Self::lerp_color(col, 0xFFFFFFFF, flash * 0.72)
+            } else {
+                col
+            };
+            tint_cloak(flashed)
+        };
+
+        // 0. Telégrafos de ataque (se dibujan debajo del chasis para máxima legibilidad)
+        if b.telegraph_timer > 0.0 {
+            let strobe = (t * 22.0).sin() > 0.0;
+            match b.telegraph_kind {
+                1 => {
+                    // Haz horizontal masivo en telegraph_y
+                    let ty = b.telegraph_y as isize;
+                    let band_col = if strobe { 0x55FF1133 } else { 0x33FFAA00 };
+                    let line_col = if strobe { 0xFFFF2244 } else { 0xFFFFD700 };
+                    self.draw_rect(buffer, 0, ty - 14, w, 28, band_col);
+                    self.draw_rect(buffer, 0, ty - 14, w, 2, line_col);
+                    self.draw_rect(buffer, 0, ty + 12, w, 2, line_col);
+                    self.draw_text_centered(buffer, "<<< PELIGRO: HAZ DE ENERGÍA <<<", (w / 2) as isize, ty - 3, line_col, 1);
+                }
+                2 => {
+                    // Carril de embestida de taladro (drill charge)
+                    let lane_w = (bxf - 40.0).max(80.0) as usize;
+                    let lane_col = if strobe { 0x48FF3300 } else { 0x26FF8800 };
+                    let edge_col = if strobe { 0xFFFF3300 } else { 0xFFFFD700 };
+                    self.draw_rect(buffer, 24, by - 34, lane_w, 68, lane_col);
+                    self.draw_rect(buffer, 24, by - 34, lane_w, 2, edge_col);
+                    self.draw_rect(buffer, 24, by + 32, lane_w, 2, edge_col);
+                    self.draw_text_centered(buffer, "<<!<< EMBESTIDA DE TALADRO <<!<<", (24 + lane_w / 2) as isize, by - 3, edge_col, 1);
+                }
+                3 => {
+                    // Línea de mira láser dirigida (aimed sniper)
+                    let ang = b.telegraph_angle;
+                    let ex = bxf + ang.cos() * (w as f32);
+                    let ey = byf + ang.sin() * (w as f32);
+                    let aim_col = if strobe { 0xDDFF2244 } else { 0x88FFAA00 };
+                    self.draw_aa_capsule(buffer, bxf, byf, ex, ey, 1.5, aim_col);
+                    self.draw_aa_circle(buffer, bxf + ang.cos() * (rf + 12.0), byf + ang.sin() * (rf + 12.0), 7.0, 0x88FF2244, 0xFFFFFFFF, 1.2);
+                }
+                4 => {
+                    // Camuflaje de vacío / salto cuántico (anillos violetas concéntricos)
+                    let phase_r = rf + ((t * 6.0).fract() * 48.0);
+                    self.draw_aa_circle(buffer, bxf, byf, phase_r, 0x00000000, 0xCCA855F7, 2.2);
+                    self.draw_aa_circle(buffer, bxf, byf, (phase_r * 0.72).max(16.0), 0x00000000, 0x9900F0FF, 1.4);
+                }
+                _ => {}
+            }
+        }
+
+        // Estela de postquemador al embestir (dash_offset_x < -12)
+        if b.dash_offset_x < -12.0 {
+            self.draw_aa_capsule(buffer, bxf + rf * 0.6, byf - 18.0, bxf + rf + 56.0, byf - 18.0, 7.0, 0xCCFF5500);
+            self.draw_aa_capsule(buffer, bxf + rf * 0.6, byf + 18.0, bxf + rf + 56.0, byf + 18.0, 7.0, 0xCCFF5500);
+            self.draw_aa_capsule(buffer, bxf - rf - 26.0, byf, bxf - rf * 0.3, byf, 9.0, 0xEEFFFF99);
+        }
+
+        // 1. Chasis principal del Jefe (con camuflaje y hit_flash)
+        if cloak < 0.96 {
+            // Contorno holográfico durante camuflaje
+            self.draw_aa_circle(buffer, bxf, byf, rf + 6.0, 0x18A855F7, 0xAAA855F7, 1.8);
+        }
 
         match b.id {
             BossId::Stage1TitanWarcrawler => {
-                // Etapa 1 (Tierra NYC): TITAN-01 Warcrawler con orugas pesadas y cañones gemelos
-                self.draw_rect(buffer, bx - 60, by - 55, 120, 110, 0xFF2A2E3B);
-                self.draw_rect(buffer, bx - 70, by + 40, 140, 22, 0xFF181C24);
-                self.draw_rect(buffer, bx - 65, by + 45, 130, 4, 0xFF737373);
-                self.draw_rect(buffer, bx - 55, by - 48, 100, 20, 0xFFC74C0C);
-                self.draw_rect(buffer, bx - 55, by - 48, 100, 4, 0xFF111111);
-                self.draw_rect(buffer, bx - 30, by - 70, 40, 18, 0xFF4A5568);
-                self.draw_circle(buffer, bx - 35, by - 62, 7, 0xFFFF2020);
+                self.draw_rect(buffer, bx - 60, by - 55, 120, 110, tint_boss(0xFF2A2E3B));
+                self.draw_rect(buffer, bx - 70, by + 40, 140, 22, tint_boss(0xFF181C24));
+                self.draw_rect(buffer, bx - 65, by + 45, 130, 4, tint_boss(0xFF737373));
+                self.draw_rect(buffer, bx - 55, by - 48, 100, 20, tint_boss(0xFFC74C0C));
+                self.draw_rect(buffer, bx - 55, by - 48, 100, 4, tint_boss(0xFF111111));
+                self.draw_rect(buffer, bx - 30, by - 70, 40, 18, tint_boss(0xFF4A5568));
+                self.draw_aa_circle(buffer, bxf - 35.0, byf - 62.0, 7.0, tint_boss(0xFFFF2020), tint_boss(0xFFFFFFFF), 1.0);
 
                 let core_color = if b.phase >= 2 { 0xFFFF0055 } else { 0xFFFF5500 };
-                let core_r = 16 + ((t * 6.0).sin().abs() * 4.0) as usize;
-                self.draw_circle(buffer, bx, by, core_r, core_color);
-                self.draw_circle(buffer, bx, by, 8, 0xFFFFFFFF);
-                self.draw_point_light(buffer, bx, by, 65, core_color, 0.8);
+                let core_r = 16.0 + (t * 6.0).sin().abs() * 4.0 + if b.weak_open { 4.0 } else { 0.0 };
+                self.draw_aa_circle(buffer, bxf, byf, core_r, tint_boss(core_color), tint_boss(0xFFFFFFFF), 2.0);
+                self.draw_point_light(buffer, bx, by, 65, core_color, 0.8 * cloak);
             }
             BossId::Stage2BlazeColossus => {
-                // Etapa 2 (Forja Terrestre): Coloso Térmico de Magma con pistones incandescentes
-                self.draw_aa_circle(buffer, bxf, byf, rf, 0xFF3E1809, 0xFFFF5500, 4.0);
+                self.draw_aa_circle(buffer, bxf, byf, rf, tint_boss(0xFF3E1809), tint_boss(0xFFFF5500), 4.0);
                 for arm in 0..4 {
                     let a = t * 1.8 + (arm as f32) * std::f32::consts::FRAC_PI_2;
                     let ax = bxf + a.cos() * (rf + 22.0);
                     let ay = byf + a.sin() * (rf + 22.0);
-                    self.draw_aa_capsule(buffer, bxf, byf, ax, ay, 7.0, 0xFF7C2D12);
-                    self.draw_aa_circle(buffer, ax, ay, 11.0, 0xFFFFCC00, 0xFFFF3300, 2.5);
+                    self.draw_aa_capsule(buffer, bxf, byf, ax, ay, 7.0, tint_boss(0xFF7C2D12));
+                    self.draw_aa_circle(buffer, ax, ay, 11.0, tint_boss(0xFFFFCC00), tint_boss(0xFFFF3300), 2.5);
                 }
-                self.draw_aa_circle(buffer, bxf, byf, 24.0, 0xFFFFFFFF, 0xFFFF4500, 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 50.0, 0xFFFF5500, 0.85);
+                self.draw_aa_circle(buffer, bxf, byf, 24.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFF4500), 4.0);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 50.0, 0xFFFF5500, 0.85 * cloak);
             }
             BossId::Stage3SentinelHunter => {
-                // Etapa 3 (Marte): Cazador Perforador Marciano con mandíbulas láser y taladro de plasma
-                self.draw_aa_circle(buffer, bxf, byf, rf, 0xFF450A0A, 0xFFEF4444, 3.5);
+                self.draw_aa_circle(buffer, bxf, byf, rf, tint_boss(0xFF450A0A), tint_boss(0xFFEF4444), 3.5);
                 let jaw = (t * 5.0).sin().abs() * 14.0;
-                self.draw_aa_capsule(buffer, bxf - 20.0, byf - 30.0, bxf - rf - 28.0, byf - 12.0 - jaw, 6.0, 0xFF991B1B);
-                self.draw_aa_capsule(buffer, bxf - 20.0, byf + 30.0, bxf - rf - 28.0, byf + 12.0 + jaw, 6.0, 0xFF991B1B);
-                self.draw_aa_circle(buffer, bxf, byf, 20.0, 0xFFFFFFFF, 0xFF00F0FF, 3.5);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 45.0, 0xFFFF2200, 0.8);
+                self.draw_aa_capsule(buffer, bxf - 20.0, byf - 30.0, bxf - rf - 28.0, byf - 12.0 - jaw, 6.0, tint_boss(0xFF991B1B));
+                self.draw_aa_capsule(buffer, bxf - 20.0, byf + 30.0, bxf - rf - 28.0, byf + 12.0 + jaw, 6.0, tint_boss(0xFF991B1B));
+                self.draw_aa_circle(buffer, bxf, byf, 20.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF00F0FF), 3.5);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 45.0, 0xFFFF2200, 0.8 * cloak);
             }
             BossId::Stage4GaiaBioCore => {
-                // Etapa 4 (Europa): Kraken Ciber-Orgánico Abisal con tentáculos bioluminiscentes
                 for tent in 0..5 {
                     let base_a = std::f32::consts::PI + (tent as f32 - 2.0) * 0.35;
                     self.draw_cyber_vine(buffer, bxf, byf, rf * 1.45, base_a, t + tent as f32, 0xFF064E3B, 0xFF00F0FF);
                 }
-                self.draw_aa_circle(buffer, bxf, byf, rf * 0.85, 0xFF083344, 0xFF00E5FF, 3.5);
-                self.draw_aa_circle(buffer, bxf, byf, 24.0, 0xFFFFFFFF, 0xFF39FF14, 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 55.0, 0xFF00F0FF, 0.85);
+                self.draw_aa_circle(buffer, bxf, byf, rf * 0.85, tint_boss(0xFF083344), tint_boss(0xFF00E5FF), 3.5);
+                self.draw_aa_circle(buffer, bxf, byf, 24.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF39FF14), 4.0);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 55.0, 0xFF00F0FF, 0.85 * cloak);
             }
             BossId::Stage5LuxFortress => {
-                // Etapa 5 (Órbita Solar): Arconte Dyson con anillos solares concéntricos y espejos de fusión
                 for wing in 0..6 {
-                    let a = t * 1.4 + (wing as f32) * (std::f32::consts::PI / 3.0);
+                    let a = b.shield_angle + (wing as f32) * (std::f32::consts::PI / 3.0);
                     let wx = bxf + a.cos() * (rf + 18.0);
                     let wy = byf + a.sin() * (rf + 18.0);
-                    self.draw_aa_capsule(buffer, bxf, byf, wx, wy, 5.5, 0xFFD97706);
-                    self.draw_aa_circle(buffer, wx, wy, 9.0, 0xFFFFFFFF, 0xFFFFD700, 2.0);
+                    self.draw_aa_capsule(buffer, bxf, byf, wx, wy, 5.5, tint_boss(0xFFD97706));
+                    self.draw_aa_circle(buffer, wx, wy, 9.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFFD700), 2.0);
                 }
-                self.draw_aa_circle(buffer, bxf, byf, rf * 0.75, 0xFF78350F, 0xFFFFD700, 4.0);
-                self.draw_aa_circle(buffer, bxf, byf, 26.0, 0xFFFFFFFF, 0xFFFF8800, 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 70.0, 0xFFFFAA00, 0.9);
+                self.draw_aa_circle(buffer, bxf, byf, rf * 0.75, tint_boss(0xFF78350F), tint_boss(0xFFFFD700), 4.0);
+                self.draw_aa_circle(buffer, bxf, byf, 26.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFF8800), 4.0);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 70.0, 0xFFFFAA00, 0.9 * cloak);
             }
             BossId::Stage6KronosStriker => {
-                // Etapa 6 (Titán / Saturno): Centinela Anillado Orbital con giroscopios gravitacionales
-                self.draw_aa_capsule(buffer, bxf - rf - 20.0, byf - 28.0, bxf + rf + 20.0, byf + 28.0, 6.0, 0xFFEAB308);
-                self.draw_aa_capsule(buffer, bxf - rf - 20.0, byf + 28.0, bxf + rf + 20.0, byf - 28.0, 6.0, 0xFF38BDF8);
-                self.draw_aa_circle(buffer, bxf, byf, rf * 0.8, 0xFF1E293B, 0xFFFDE047, 3.5);
-                self.draw_aa_circle(buffer, bxf, byf, 20.0, 0xFFFFFFFF, 0xFF00F0FF, 3.5);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 50.0, 0xFFFACC15, 0.85);
+                self.draw_aa_capsule(buffer, bxf - rf - 20.0, byf - 28.0, bxf + rf + 20.0, byf + 28.0, 6.0, tint_boss(0xFFEAB308));
+                self.draw_aa_capsule(buffer, bxf - rf - 20.0, byf + 28.0, bxf + rf + 20.0, byf - 28.0, 6.0, tint_boss(0xFF38BDF8));
+                self.draw_aa_circle(buffer, bxf, byf, rf * 0.8, tint_boss(0xFF1E293B), tint_boss(0xFFFDE047), 3.5);
+                self.draw_aa_circle(buffer, bxf, byf, 20.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF00F0FF), 3.5);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 50.0, 0xFFFACC15, 0.85 * cloak);
             }
             BossId::Stage7NebulaDread => {
-                // Etapa 7 (Espacio Profundo): Acorazado Insignia Nemesis con baterías pesadas
-                self.draw_rect(buffer, bx - r as isize, by - 56, r * 2, 112, 0xFF1E1B4B);
-                self.draw_rect(buffer, bx - r as isize - 24, by - 36, 36, 18, 0xFF4C1D95);
-                self.draw_rect(buffer, bx - r as isize - 24, by + 18, 36, 18, 0xFF4C1D95);
-                self.draw_aa_circle(buffer, bxf, byf, 26.0, 0xFFFFFFFF, 0xFFFF007F, 4.5);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 65.0, 0xFFFF007F, 0.9);
+                self.draw_rect(buffer, bx - r as isize, by - 56, r * 2, 112, tint_boss(0xFF1E1B4B));
+                self.draw_rect(buffer, bx - r as isize - 24, by - 36, 36, 18, tint_boss(0xFF4C1D95));
+                self.draw_rect(buffer, bx - r as isize - 24, by + 18, 36, 18, tint_boss(0xFF4C1D95));
+                self.draw_aa_circle(buffer, bxf, byf, 26.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFF007F), 4.5);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 65.0, 0xFFFF007F, 0.9 * cloak);
             }
             BossId::Stage8NyxOvermind => {
-                // Etapa 8 (Singularidad Cuántica): NYX OVERMIND - Deidad Cibernética del Sistema Solar
                 for node in 0..8 {
-                    let a = -t * 2.2 + (node as f32) * (std::f32::consts::PI / 4.0);
+                    let a = b.shield_angle + (node as f32) * (std::f32::consts::PI / 4.0);
                     let nx = bxf + a.cos() * (rf + 20.0);
                     let ny = byf + a.sin() * (rf + 20.0);
-                    self.draw_aa_capsule(buffer, bxf, byf, nx, ny, 3.5, 0xFF9333EA);
-                    self.draw_aa_circle(buffer, nx, ny, 8.0, 0xFFFFFFFF, 0xFF00F0FF, 2.0);
+                    self.draw_aa_capsule(buffer, bxf, byf, nx, ny, 3.5, tint_boss(0xFF9333EA));
+                    self.draw_aa_circle(buffer, nx, ny, 8.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF00F0FF), 2.0);
                 }
                 let pulse_col = if (t * 6.0).sin() > 0.0 { 0xFFFF0055 } else { 0xFF00F0FF };
-                self.draw_aa_circle(buffer, bxf, byf, rf * 0.8, 0xFF090014, pulse_col, 4.5);
-                self.draw_aa_circle(buffer, bxf, byf, 28.0, 0xFFFFFFFF, pulse_col, 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 85.0, pulse_col, 0.95);
+                self.draw_aa_circle(buffer, bxf, byf, rf * 0.8, tint_boss(0xFF090014), tint_boss(pulse_col), 4.5);
+                self.draw_aa_circle(buffer, bxf, byf, 28.0, tint_boss(0xFFFFFFFF), tint_boss(pulse_col), 4.0);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 85.0, pulse_col, 0.95 * cloak);
             }
         }
 
-        // Nombre y barra de vida del jefe SIEMPRE por debajo del HUD (y=58..88),
-        // para no tapar vida, arma, puntuación ni botón de pausa.
-        let max_w = 460.min(w.saturating_sub(260));
-        let cur_w = ((b.health / b.max_health).clamp(0.0, 1.0) * max_w as f32) as usize;
-        let bar_x = (w as isize - max_w as isize) / 2;
-        let bar_y = 62;
+        // 2. Aura de núcleo vulnerable abierto (`weak_open`)
+        if b.weak_open {
+            let wr = 24.0 + (t * 11.0).sin().abs() * 7.0;
+            self.draw_aa_circle(buffer, bxf, byf, wr, 0x33FFFFFF, 0xFFFFD700, 2.2);
+            self.draw_volumetric_light(buffer, bxf, byf, wr + 26.0, 0xFFFF3366, 0.65 * cloak);
+        }
 
-        self.draw_rect(buffer, bar_x - 8, bar_y - 8, max_w + 16, 34, 0xCC05080F);
-        self.draw_rect(buffer, bar_x - 8, bar_y - 8, max_w + 16, 1, 0xFFFFD700);
-        self.draw_rect(buffer, bar_x - 8, bar_y + 25, max_w + 16, 1, 0xFFFFD700);
-        self.draw_simple_text(buffer, &b.name, bar_x, bar_y - 5, 0xFFFFD700, 1);
-        let hp_txt = format!("{:.0}%", (b.health / b.max_health).clamp(0.0, 1.0) * 100.0);
-        self.draw_text_right(buffer, &hp_txt, bar_x + max_w as isize, bar_y - 5, 0xFFFF99AA, 1);
-        self.draw_rect(buffer, bar_x - 2, bar_y + 8, max_w + 4, 16, 0xFF550000);
-        self.draw_rect(buffer, bar_x, bar_y + 10, max_w, 12, 0xFF1A0000);
-        self.draw_rect(buffer, bar_x, bar_y + 10, cur_w, 12, 0xFFFF2244);
-        self.draw_rect(buffer, bar_x, bar_y + 10, cur_w, 3, 0xFFFF99AA);
+        // 3. Arco de escudo orbital giratorio en jefes con blindaje angular (Stage 5 y Stage 8)
+        if matches!(b.id, BossId::Stage5LuxFortress | BossId::Stage8NyxOvermind) {
+            let shield_r = rf + 16.0;
+            let s_col = if b.id == BossId::Stage5LuxFortress { 0xCCFFD700 } else { 0xCC00F0FF };
+            for seg in 0..6 {
+                let a0 = b.shield_angle + (seg as f32 - 3.0) * 0.16;
+                let a1 = a0 + 0.16;
+                self.draw_aa_capsule(
+                    buffer,
+                    bxf + a0.cos() * shield_r,
+                    byf + a0.sin() * shield_r,
+                    bxf + a1.cos() * shield_r,
+                    byf + a1.sin() * shield_r,
+                    2.6,
+                    tint_cloak(s_col),
+                );
+            }
+        }
+
+        // 4. Partes destructibles (`b.parts`): módulos blindados con barra de vida o cráter destruido
+        for part in b.parts.iter() {
+            let (px, py) = part.world_pos(bxf, byf);
+            let pr = part.radius.max(10.0);
+            if part.destroyed {
+                // Cráter oscuro humeante con chispas intermitentes
+                self.draw_aa_circle(buffer, px, py, pr * 0.72, 0xCC0B0E14, 0xFF334155, 1.5);
+                if ((t * 12.0 + px * 0.1).sin()) > 0.45 {
+                    self.draw_aa_circle(buffer, px + (t * 19.0).cos() * 4.0, py + (t * 17.0).sin() * 4.0, 3.0, 0xFFFFAA00, 0xFFFFFFFF, 1.0);
+                }
+            } else {
+                let pf = part.hit_flash.clamp(0.0, 1.0);
+                let fill = Self::lerp_color(0xFF1E293B, 0xFFFFFFFF, pf * 0.8);
+                let edge = Self::lerp_color(0xFFFFB703, 0xFFFFFFFF, pf * 0.8);
+                self.draw_aa_circle(buffer, px, py, pr, tint_cloak(fill), tint_cloak(edge), 2.4);
+                self.draw_aa_circle(buffer, px - pr * 0.25, py, (pr * 0.34).max(3.5), tint_cloak(0xFFFF3344), tint_cloak(0xFFFFFFFF), 1.0);
+
+                // Mini barra de integridad de la sub-parte
+                let bar_w = (pr * 2.0) as usize;
+                let bx0 = (px - pr) as isize;
+                let by0 = (py - pr - 7.0) as isize;
+                let ratio = (part.health / part.max_health.max(1.0)).clamp(0.0, 1.0);
+                self.draw_rect(buffer, bx0, by0, bar_w, 4, 0xCC0A0F1A);
+                self.draw_rect(buffer, bx0, by0, (bar_w as f32 * ratio) as usize, 4, if ratio > 0.4 { ui::GOLD } else { ui::RED });
+            }
+        }
+
+        // 5. Barra de vida del Jefe usando el layout compartido ui::boss_hp_bar_rect (y=58, h=26)
+        let bar = ui::boss_hp_bar_rect(w as f32);
+        let inner_w = bar.iw().saturating_sub(12);
+        let cur_w = ((b.health / b.max_health.max(1.0)).clamp(0.0, 1.0) * inner_w as f32) as usize;
+        self.draw_rect(buffer, bar.ix(), bar.iy(), bar.iw(), bar.ih(), 0xD805080F);
+        self.draw_rect(buffer, bar.ix(), bar.iy(), bar.iw(), 1, ui::GOLD);
+        self.draw_rect(buffer, bar.ix(), bar.iy() + bar.ih() as isize - 1, bar.iw(), 1, ui::GOLD);
+
+        self.draw_simple_text(buffer, &b.name, bar.ix() + 6, bar.iy() + 3, ui::GOLD, 1);
+        let hp_txt = format!("F{} // {:.0}%", b.phase, (b.health / b.max_health.max(1.0)).clamp(0.0, 1.0) * 100.0);
+        self.draw_text_right(buffer, &hp_txt, bar.ix() + bar.iw() as isize - 6, bar.iy() + 3, 0xFFFF99AA, 1);
+
+        // Pips de sub-partes a la derecha del nombre
+        let mut pip_x = bar.ix() + Self::text_width(&b.name, 1) + 14;
+        for part in b.parts.iter() {
+            if pip_x + 8 < bar.ix() + bar.iw() as isize - 68 {
+                let pc = if part.destroyed { 0xFF334155 } else { ui::CYAN };
+                self.draw_rect(buffer, pip_x, bar.iy() + 4, 6, 5, pc);
+                pip_x += 9;
+            }
+        }
+
+        let fill_x = bar.ix() + 6;
+        let fill_y = bar.iy() + 13;
+        self.draw_rect(buffer, fill_x - 1, fill_y - 1, inner_w + 2, 11, 0xFF550000);
+        self.draw_rect(buffer, fill_x, fill_y, inner_w, 9, 0xFF1A0000);
+        self.draw_rect(buffer, fill_x, fill_y, cur_w, 9, 0xFFFF2244);
+        self.draw_rect(buffer, fill_x, fill_y, cur_w, 2, 0xFFFF99AA);
     }
 
     /// HUD superior unificado: vitalidad, arma, vidas, EMP, sector, puntuación,
-    /// progreso de campaña y pausa. Todos los elementos comparten una sola banda
-    /// superior para no tapar la acción ni el nombre del jefe.
+    /// progreso de campaña y pausa para el operador local activo (`local_player_id`).
     fn render_clean_hud(
         &self,
         buffer: &mut [u32],
         players: &[Player],
+        local_player_id: usize,
         stage_num: u8,
         stage_name: &str,
         score: u32,
@@ -2149,25 +2459,26 @@ impl Renderer {
         self.draw_rect(buffer, 0, band_h as isize - 1, w as usize, 1, 0x5500E5FF);
         self.draw_rect(buffer, 0, band_h as isize, w as usize, 1, 0x33000000);
 
-        let p1 = match players.first() {
+        let p_local = match players.get(local_player_id).or_else(|| players.first()) {
             Some(p) => p,
             None => return,
         };
+        let op = story::operator_profile(p_local.id);
 
         // --- Vitalidad ---
         let max_hp_w = 150usize;
-        let hp_w = ((p1.health / p1.max_health).clamp(0.0, 1.0) * max_hp_w as f32) as usize;
-        let hp_col = if p1.health > 40.0 { ui::GREEN } else { ui::RED };
-        self.draw_simple_text(buffer, "HP", 22, 12, ui::TEXT_DIM, 1);
+        let hp_w = ((p_local.health / p_local.max_health.max(1.0)).clamp(0.0, 1.0) * max_hp_w as f32) as usize;
+        let hp_col = if p_local.health > 40.0 { ui::GREEN } else { ui::RED };
+        self.draw_simple_text(buffer, "HP", 22, 12, op.accent, 1);
         self.draw_rect(buffer, 40, 11, max_hp_w + 4, 12, 0xFF1B1B26);
         self.draw_rect(buffer, 42, 13, max_hp_w, 8, 0xFF3D3D4E);
         self.draw_rect(buffer, 42, 13, hp_w, 8, hp_col);
         self.draw_rect(buffer, 42, 13, hp_w, 2, Self::lerp_color(hp_col, 0xFFFFFFFF, 0.35));
 
         // --- Arma y potencia ---
-        let (w_name, w_col) = match p1.weapon {
+        let (w_name, w_col) = match p_local.weapon {
             WeaponType::Vulcan => ("VULCAN", ui::GOLD),
-            WeaponType::Laser => ("LASER", ui::CYAN),
+            WeaponType::Laser => ("LÁSER", ui::CYAN),
             WeaponType::Spread => ("SPREAD", ui::RED),
             WeaponType::Homing => ("MISILES", ui::GREEN),
         };
@@ -2175,21 +2486,25 @@ impl Renderer {
         self.draw_rect(buffer, w_box_x, 11, 104, 14, 0xDD111622);
         self.draw_rect(buffer, w_box_x, 11, 104, 1, w_col);
         self.draw_rect(buffer, w_box_x, 24, 104, 1, w_col);
-        let w_text = format!("{} L{}", w_name, p1.weapon_power);
+        let w_text = format!("{} L{}", w_name, p_local.weapon_power);
         self.draw_simple_text(buffer, &w_text, w_box_x + 6, 15, w_col, 1);
 
         // --- EMP y vidas ---
         self.draw_simple_text(buffer, "EMP", 22, 34, ui::TEXT_DIM, 1);
-        for b in 0..p1.bombs.min(5) {
+        for b in 0..p_local.bombs.min(5) {
             let bx = 48 + (b as isize * 15);
             self.draw_circle(buffer, bx, 38, 4, ui::CYAN);
             self.draw_circle(buffer, bx, 38, 1, 0xFFFFFFFF);
         }
         self.draw_simple_text(buffer, "V", 140, 34, ui::TEXT_DIM, 1);
-        for v in 0..p1.lives.max(0).min(6) {
+        for v in 0..p_local.lives.max(0).min(6) {
             let vx = 154 + (v as isize * 12);
-            self.draw_circle(buffer, vx, 38, 3, 0xFF00D2FF);
+            self.draw_circle(buffer, vx, 38, 3, op.accent);
         }
+
+        // Etiqueta del operador local
+        let op_tag = format!("P{} {}", p_local.id + 1, op.name);
+        self.draw_simple_text(buffer, &op_tag, 202, 34, op.accent, 1);
 
         // --- Sector y puntuación, centrados ---
         let short_name = stage_name
@@ -2201,7 +2516,6 @@ impl Renderer {
         self.draw_text_centered(buffer, &sector, w / 2, 10, ui::GOLD, 1);
         let score_txt = format!("PUNTOS {:06}", score);
         self.draw_text_centered(buffer, &score_txt, w / 2, 26, ui::TEXT, 1);
-        // Subrayado de sector.
         let sector_w = Self::text_width(&sector, 1);
         self.draw_rect(buffer, w / 2 - sector_w / 2, 20, sector_w.max(40) as usize, 1, 0x66FFD700);
 
@@ -2219,19 +2533,20 @@ impl Renderer {
             self.draw_circle(buffer, st_bar_x + (dot as isize * 12), 18, 3, dot_col);
         }
 
-        // --- Insignias del escuadrón (2P-4P) ---
-        if players.len() > 1 {
-            let mut bx = 202;
-            for (idx, p) in players.iter().enumerate().skip(1) {
-                let cols = [ui::CYAN, 0xFFFFB703, ui::GREEN, ui::GOLD];
-                let col = if p.active && p.lives > 0 { cols[idx.min(3)] } else { ui::TEXT_DARK };
-                let p_txt = format!("P{}x{}", idx + 1, p.lives.max(0));
-                let pw = Self::text_width(&p_txt, 1) as usize + 10;
-                self.draw_rect(buffer, bx, 32, pw, 13, 0xDD111622);
-                self.draw_rect(buffer, bx, 32, pw, 1, col);
-                self.draw_simple_text(buffer, &p_txt, bx + 5, 35, col, 1);
-                bx += pw as isize + 6;
+        // --- Insignias de otros miembros activos del escuadrón (2P-4P) ---
+        let mut badge_x = 202 + Self::text_width(&op_tag, 1) + 10;
+        for (idx, p) in players.iter().enumerate() {
+            if idx == local_player_id || !p.active {
+                continue;
             }
+            let p_op = story::operator_profile(p.id);
+            let col = if p.lives > 0 { p_op.accent } else { ui::TEXT_DARK };
+            let p_txt = format!("P{}x{}", p.id + 1, p.lives.max(0));
+            let pw = Self::text_width(&p_txt, 1) as usize + 10;
+            self.draw_rect(buffer, badge_x, 32, pw, 13, 0xDD111622);
+            self.draw_rect(buffer, badge_x, 32, pw, 1, col);
+            self.draw_simple_text(buffer, &p_txt, badge_x + 5, 35, col, 1);
+            badge_x += pw as isize + 6;
         }
 
         // --- Botón de pausa: mismo rectángulo que usa el toque (ui::pause_button) ---
@@ -2245,26 +2560,41 @@ impl Renderer {
         self.draw_rect(buffer, p_btn.ix() + 30, p_btn.iy() + 9, 6, 16, ui::GOLD);
     }
 
-    /// Aviso flotante de recogida: aparece bajo el HUD, nunca lo tapa.
-    fn render_hud_notice(&self, buffer: &mut [u32], text: &str, timer: f32, color: u32) {
-        let w = self.width as isize;
+    /// Aviso flotante de recogida usando ui::notice_bar_rect (nunca solapa HUD ni barra del Jefe).
+    fn render_hud_notice(&self, buffer: &mut [u32], text: &str, timer: f32, color: u32, has_boss: bool) {
         let fade = (timer / 0.45).clamp(0.0, 1.0);
         let alpha = (fade * 235.0) as u32;
+        if alpha == 0 {
+            return;
+        }
+        let base = ui::notice_bar_rect(self.width as f32, has_boss);
         let text_w = Self::text_width(text, 1);
-        let box_w = (text_w + 28).max(150);
-        let x = w / 2 - box_w / 2;
-        let y = 60;
+        let box_w = (text_w + 28).max(base.iw() as isize).min(self.width as isize - 32);
+        let x = (self.width as isize - box_w) / 2;
+        let y = base.iy();
+        let h = base.ih();
         let fill = 0x0005080F | (alpha << 24);
         let border = (color & 0x00FF_FFFF) | (alpha << 24);
 
-        self.draw_rect(buffer, x, y, box_w as usize, 20, fill);
+        self.draw_rect(buffer, x, y, box_w as usize, h, fill);
         self.draw_rect(buffer, x, y, box_w as usize, 1, border);
-        self.draw_rect(buffer, x, y + 19, box_w as usize, 1, border);
-        self.draw_rect(buffer, x, y, 3, 20, border);
-        self.draw_text_centered(buffer, text, w / 2, y + 7, border, 1);
+        self.draw_rect(buffer, x, y + h as isize - 1, box_w as usize, 1, border);
+        self.draw_rect(buffer, x, y, 3, h, border);
+        self.draw_text_centered(buffer, text, self.width as isize / 2, base.text_y(1), border, 1);
+    }
+
+    /// Franja táctica de radio en el borde inferior central (InGame mid-stage, BossIntro, BossDying, StageClear).
+    pub fn render_radio_overlay(&self, buffer: &mut [u32], beat: &DialogueBeat, elapsed: f32) {
+        let layout = ui::RadioCommsLayout::new(self.width as f32, self.height as f32);
+        self.draw_dialogue_box(buffer, layout.box_rect, layout.portrait, beat, elapsed);
     }
 
     pub fn draw_rect(&self, buffer: &mut [u32], x: isize, y: isize, rw: usize, rh: usize, color: u32) {
+        let alpha_u8 = (color >> 24) & 0xFF;
+        if alpha_u8 == 0 {
+            return;
+        }
+
         let w = self.width as isize;
         let h = self.height as isize;
         let x_start = x.max(0);
@@ -2276,8 +2606,8 @@ impl Renderer {
             return;
         }
 
-        let is_translucent = (color >> 24) != 0xFF && (color >> 24) != 0;
-        let alpha = ((color >> 24) & 0xFF) as f32 / 255.0;
+        let is_translucent = alpha_u8 != 0xFF;
+        let alpha = alpha_u8 as f32 / 255.0;
 
         for py in y_start..y_end {
             let row = py as usize * self.width;
@@ -2345,7 +2675,7 @@ impl Renderer {
     }
 
     /// Renderizador simple de texto en píxeles (fuente matricial 5x7)
-    fn draw_simple_text(&self, buffer: &mut [u32], text: &str, start_x: isize, start_y: isize, color: u32, scale: usize) {
+    pub fn draw_simple_text(&self, buffer: &mut [u32], text: &str, start_x: isize, start_y: isize, color: u32, scale: usize) {
         let mut cur_x = start_x;
         for ch in text.chars() {
             let glyph = Self::get_char_glyph(ch);
@@ -2367,16 +2697,14 @@ impl Renderer {
         }
     }
 
-    /// Banner cinemático de transición de sección estilo Final Mission
+    /// Banner cinemático de transición de sección usando ui::phase_banner_rect (y=60, nunca pisa el HUD).
     pub fn render_section_transition(&self, buffer: &mut [u32], timer: f32, text: &str) {
-        let w = self.width as isize;
-
-        // Banner compacto no intrusivo ubicado justo debajo del HUD (y=48)
-        // No cubre el centro de la pantalla, dejando visibilidad total para los jefes y combate
-        let banner_w = 420.min(w as usize - 40);
-        let banner_h = 24;
-        let bx = (w - banner_w as isize) / 2;
-        let by = 48;
+        let base = ui::phase_banner_rect(self.width as f32);
+        let text_w = Self::text_width(text, 1);
+        let banner_w = (text_w + 48).max(base.iw() as isize).min(self.width as isize - 24) as usize;
+        let banner_h = base.ih();
+        let bx = (self.width as isize - banner_w as isize) / 2;
+        let by = base.iy();
 
         let pulse = (timer * 6.0).sin().abs();
         let border_col = if pulse > 0.5 { 0xFFFF3300 } else { 0xFFFFCC00 };
@@ -2387,465 +2715,341 @@ impl Renderer {
         self.draw_rect(buffer, bx, by, 1, banner_h, border_col);
         self.draw_rect(buffer, bx + banner_w as isize - 1, by, 1, banner_h, border_col);
 
-        // Indicadores luminosos en extremos
-        self.draw_circle(buffer, bx + 12, by + 12, 3, border_col);
-        self.draw_circle(buffer, bx + banner_w as isize - 12, by + 12, 3, border_col);
-
-        // Texto compacto centrado
-        let text_w = (text.len() as isize * 8).min(banner_w as isize - 36);
-        let tx = bx + (banner_w as isize - text_w) / 2;
-        self.draw_simple_text(buffer, text, tx, by + 8, border_col, 1);
+        self.draw_circle(buffer, bx + 12, by + (banner_h as isize / 2), 3, border_col);
+        self.draw_circle(buffer, bx + banner_w as isize - 12, by + (banner_h as isize / 2), 3, border_col);
+        self.draw_text_centered(buffer, text, self.width as isize / 2, base.text_y(1), border_col, 1);
     }
 
-    /// Escena cinemática de briefing táctico y despliegue planetario (Estilo Final Mission & Sci-Fi Arcade)
+    /// Briefing táctico sin solapamientos en español (usa StageIntroLayout, story::stage_dossier y portraits.rs).
     pub fn render_stage_intro_scene(
         &self,
         buffer: &mut [u32],
         stage_num: u8,
-        stage_name: &str,
-        stage_subtitle: &str,
+        _stage_name: &str,
+        _stage_subtitle: &str,
         timer: f32,
         players: &[Player],
     ) {
-        let w = self.width as isize;
-        let h = self.height as isize;
+        let dossier = story::stage_dossier(stage_num);
+        let layout = ui::StageIntroLayout::new(self.width as f32, self.height as f32);
+        let accent = dossier.planet_color;
 
-        // 1. Fondo táctico espacial profundo con estrellas tenues
-        buffer.fill(0xFF060A14);
+        self.draw_menu_backdrop(buffer, timer, accent);
 
-        for s in self.stars.iter() {
-            let px = s.x as usize;
-            let py = s.y as usize;
-            if px < self.width && py < self.height {
-                let dim_val = ((s.brightness as u32 * 3) / 5).min(255);
-                let dim_col = 0xFF000000 | (dim_val << 16) | (dim_val << 8) | dim_val;
-                buffer[py * self.width + px] = dim_col;
-            }
-        }
-
-        // Rejilla de coordenadas tácticas semitransparente
-        for y in (30..h).step_by(50) {
-            self.draw_rect(buffer, 0, y, w as usize, 1, 0x1A142238);
-        }
-        for x in (30..w).step_by(60) {
-            self.draw_rect(buffer, x, 0, 1, h as usize, 0x1A142238);
-        }
-
-        // 2. Barra Superior de Estado y Enlace Orbital (Cinematic Black-Ops Header)
-        let top_h = 32usize;
-        self.draw_rect(buffer, 0, 0, w as usize, top_h, 0xEE0A0F1A);
-        self.draw_rect(buffer, 0, top_h as isize - 1, w as usize, 1, 0xFF00E5FF);
-
-        // Indicador de grabación militar parpadeante (REC)
+        // 1. Cabecera táctica (`layout.header`)
+        let hdr = layout.header;
+        self.draw_rect(buffer, hdr.ix(), hdr.iy(), hdr.iw(), hdr.ih(), 0xEE08101E);
+        self.draw_rect(buffer, hdr.ix(), hdr.iy() + hdr.ih() as isize - 2, hdr.iw(), 2, accent);
         let rec_blink = (timer * 3.5).sin() > -0.2;
-        let rec_col = if rec_blink { 0xFFFF0033 } else { 0xFF4A0012 };
-        self.draw_circle(buffer, 28, 16, 4, rec_col);
-        self.draw_point_light(buffer, 28, 16, 12, rec_col, 0.7);
-        self.draw_simple_text(buffer, "REC [●] SATELLITE FEED // 24-BIT ENCRYPTED // COSMIC DEFENSE CMD", 40, 11, 0xFF00E5FF, 1);
+        let rec_col = if rec_blink { ui::RED } else { 0xFF4A0012 };
+        self.draw_circle(buffer, hdr.ix() + 14, hdr.cy() as isize, 4, rec_col);
+        let hdr_left = format!("{} // {}", dossier.code_name, dossier.sector_name);
+        self.draw_simple_text(buffer, &hdr_left, hdr.ix() + 26, hdr.text_y(1), ui::GOLD, 1);
+        let hdr_right = format!("SECTOR 0{}/08 // ENLACE ACTIVO", dossier.stage_num);
+        self.draw_text_right(buffer, &hdr_right, hdr.right() as isize - 12, hdr.text_y(1), ui::GREEN, 1);
 
-        let uplink_pulse = (timer * 6.0).sin().abs() > 0.3;
-        let beacon_col = if uplink_pulse { 0xFF00FF77 } else { 0xFF008844 };
-        self.draw_circle(buffer, w - 240, 16, 4, beacon_col);
-        self.draw_point_light(buffer, w - 240, 16, 10, beacon_col, 0.6);
-        self.draw_simple_text(buffer, "ORBITAL UPLINK: LOCKED", w - 228, 11, 0xFF00FF77, 1);
+        // 2. Mapa de ruta por los 8 sectores del Sistema Solar (`layout.map_bar`)
+        self.draw_solar_route_map(buffer, stage_num, layout.map_bar, timer);
 
-        // 3. Panel de Datos de Misión (Dossier Táctico Izquierdo)
-        let card_x = 24isize;
-        let card_y = 44isize;
-        let scanner_w = 260isize;
-        let card_w = (w - card_x - scanner_w - 36).max(380);
-        let card_h = h - card_y - 66;
+        // 3. Panel de Dossier de Inteligencia (`layout.dossier`)
+        let dos = layout.dossier;
+        self.draw_menu_panel(buffer, dos, accent);
+        self.draw_simple_text(buffer, "DOSSIER DE MISIÓN // PROYECTO FINAL MISSION", dos.ix() + 14, dos.iy() + 12, ui::CYAN_SOFT, 1);
+        self.draw_simple_text(buffer, dossier.sector_name, dos.ix() + 14, dos.iy() + 28, ui::GOLD, 2);
+        self.draw_rect(buffer, dos.ix() + 14, dos.iy() + 48, dos.iw().saturating_sub(28), 1, 0xFF1E293B);
+        self.draw_rect(buffer, dos.ix() + 14, dos.iy() + 48, 84, 2, accent);
 
-        self.draw_rect(buffer, card_x, card_y, card_w as usize, card_h as usize, 0xEE0B1222);
-        self.draw_rect(buffer, card_x, card_y, card_w as usize, 2, 0xFF00E5FF);
-        self.draw_rect(buffer, card_x, card_y + card_h - 2, card_w as usize, 2, 0xFF00E5FF);
-        self.draw_rect(buffer, card_x, card_y, 2, card_h as usize, 0xFF00E5FF);
-        self.draw_rect(buffer, card_x + card_w - 2, card_y, 2, card_h as usize, 0xFF00E5FF);
+        let rows: [(&str, &str, u32); 5] = [
+            ("PLANETA:", dossier.planet_label, accent),
+            ("OBJETIVO:", dossier.boss_name, ui::RED),
+            ("CLASE:", dossier.threat_class, 0xFFFFB703),
+            ("DIRECTIVA:", dossier.directive, ui::GREEN),
+            ("ENTORNO:", dossier.environment, ui::TEXT_DIM),
+        ];
+        let mut ry = dos.iy() + 62;
+        for (label, val, col) in rows {
+            self.draw_rect(buffer, dos.ix() + 14, ry, 4, 8, col);
+            self.draw_simple_text(buffer, label, dos.ix() + 24, ry, ui::TEXT_DIM, 1);
+            let val_x = dos.ix() + 24 + Self::text_width(label, 1) + 8;
+            self.draw_simple_text(buffer, val, val_x, ry, col, 1);
+            ry += 24;
+        }
+        // Subtítulo del jefe objetivo en caja de alerta
+        let boss_box_y = dos.bottom() as isize - 46;
+        self.draw_rect(buffer, dos.ix() + 14, boss_box_y, dos.iw().saturating_sub(28), 32, 0xCC1C0810);
+        self.draw_rect(buffer, dos.ix() + 14, boss_box_y, 3, 32, ui::RED);
+        self.draw_simple_text(buffer, "FIRMA HOSTIL CONFIRMADA:", dos.ix() + 24, boss_box_y + 5, ui::RED, 1);
+        self.draw_simple_text(buffer, dossier.boss_subtitle, dos.ix() + 24, boss_box_y + 18, ui::TEXT, 1);
 
-        // Esquinas biseladas de la consola
-        self.draw_rect(buffer, card_x, card_y, 8, 8, 0xFFFFD700);
-        self.draw_rect(buffer, card_x + card_w - 8, card_y, 8, 8, 0xFFFFD700);
-        self.draw_rect(buffer, card_x, card_y + card_h - 8, 8, 8, 0xFFFFD700);
-        self.draw_rect(buffer, card_x + card_w - 8, card_y + card_h - 8, 8, 8, 0xFFFFD700);
+        // 4. Bahía de Lanzamiento y Radar Táctico (`layout.gantry`)
+        let gan = layout.gantry;
+        self.draw_menu_panel(buffer, gan, ui::CYAN);
+        self.draw_simple_text(buffer, "BAHÍA DE DESPLIEGUE // RADAR", gan.ix() + 12, gan.iy() + 10, ui::CYAN, 1);
 
-        // Cabecera del Nivel
-        let st_tag = format!("MISSION OBJECTIVE // SECTOR 0{}", stage_num);
-        self.draw_simple_text(buffer, &st_tag, card_x + 18, card_y + 14, 0xFF38BDF8, 1);
-        self.draw_simple_text(buffer, stage_name, card_x + 18, card_y + 28, 0xFFFFD700, 2);
-        self.draw_simple_text(buffer, stage_subtitle, card_x + 18, card_y + 48, 0xFFCBD5E1, 1);
+        // Radar holográfico translúcido en la mitad superior derecha de gantry
+        let radar_r = 46.0f32.min((gan.h * 0.24).max(32.0));
+        let radar_cx = gan.right() - radar_r - 22.0;
+        let radar_cy = gan.y + 30.0 + radar_r;
+        self.draw_aa_circle(buffer, radar_cx, radar_cy, radar_r, 0x2200E5FF, 0xFF00E5FF, 1.6);
+        self.draw_aa_circle(buffer, radar_cx, radar_cy, radar_r * 0.62, 0x00000000, 0x6600E5FF, 1.0);
+        self.draw_aa_circle(buffer, radar_cx, radar_cy, radar_r * 0.30, 0x00000000, 0x6600E5FF, 1.0);
+        self.draw_aa_capsule(buffer, radar_cx - radar_r, radar_cy, radar_cx + radar_r, radar_cy, 0.7, 0x5500E5FF);
+        self.draw_aa_capsule(buffer, radar_cx, radar_cy - radar_r, radar_cx, radar_cy + radar_r, 0.7, 0x5500E5FF);
+        let sweep = timer * 3.2;
+        self.draw_aa_capsule(buffer, radar_cx, radar_cy, radar_cx + sweep.cos() * (radar_r - 2.0), radar_cy + sweep.sin() * (radar_r - 2.0), 1.4, 0xFF00FFCC);
+        self.draw_aa_circle(buffer, radar_cx + radar_r * 0.48, radar_cy - radar_r * 0.35, 3.8 + (timer * 7.0).sin().abs() * 1.4, 0xFFFF2244, 0xFFFFFFFF, 0.9);
+        self.draw_aa_circle(buffer, radar_cx, radar_cy, 3.0, ui::GREEN, 0xFFFFFFFF, 0.8);
 
-        self.draw_rect(buffer, card_x + 18, card_y + 62, card_w as usize - 36, 1, 0xFF1E293B);
-        self.draw_rect(buffer, card_x + 18, card_y + 62, 72, 2, 0xFF00E5FF);
-
-        // Telemetría e información coherente para cada uno de los 8 niveles
-        let (sector_code, target_name, threat_type, mission_desc, env_hazard) = match stage_num {
-            1 => (
-                "SECTOR: EARTH-01 // MANHATTAN RUINS AIRSPACE",
-                "PRIMARY TARGET: TITAN-01 [COLOSSAL WARCRAWLER]",
-                "THREAT CLASS: TIER-1 HEAVY ARMORED MECH",
-                "DIRECTIVE: BREACH BROKEN SKYLINE & DESTROY ENGINE CORE",
-                "ENVIRONMENT: ACID RAIN // ELECTROMAGNETIC STORM",
-            ),
-            2 => (
-                "SECTOR: EARTH-02 // CORE DRONE FORGE",
-                "PRIMARY TARGET: SMELTING REACTOR MATRIX",
-                "THREAT CLASS: TIER-2 AUTOMATED COMBAT CRUCIBLE",
-                "DIRECTIVE: DESCEND INTO FOUNDRY & PURGE PRODUCTION",
-                "ENVIRONMENT: 1200 C MOLTEN SLAG // HIGH HEAT",
-            ),
-            3 => (
-                "SECTOR: MARS-03 // OLYMPUS CYBER-FOUNDRY",
-                "PRIMARY TARGET: HEAVY MINING EXCAVATOR",
-                "THREAT CLASS: TIER-3 INDUSTRIAL SUPER-MACHINE",
-                "DIRECTIVE: ASCEND DESERT CANYON & BREACH RIG CHIMNEY",
-                "ENVIRONMENT: IRON OXIDE WINDS // THIN ATMOSPHERE",
-            ),
-            4 => (
-                "SECTOR: EUROPA-04 // SUB-GLACIAL NETWORK",
-                "PRIMARY TARGET: ABADOX BIO-CYBERNETIC NODE",
-                "THREAT CLASS: TIER-4 PARASITIC SYNTHETIC LIVING CORE",
-                "DIRECTIVE: DIVE TO HYDROTHERMAL TRENCH & EXTERMINATE",
-                "ENVIRONMENT: CRYO SALINE OCEAN // 400 ATM PRESSURE",
-            ),
-            5 => (
-                "SECTOR: MERCURY-05 // HEPHAESTUS BASTION",
-                "PRIMARY TARGET: DYSON CORONA ABSORPTION ARRAY",
-                "THREAT CLASS: TIER-5 SOLAR RADIATION CONDUIT",
-                "DIRECTIVE: SLINGSHOT THROUGH SOLAR TOWER & OVERLOAD",
-                "ENVIRONMENT: EXTREME SOLAR PROMINENCE // 4500 C",
-            ),
-            6 => (
-                "SECTOR: TITAN-06 // METHANE REFINERY SPIRE",
-                "PRIMARY TARGET: SATURN ORBITAL DOCKING CITADEL",
-                "THREAT CLASS: TIER-6 MEGATALL SPACE ELEVATOR",
-                "DIRECTIVE: CLIMB ELEVATOR TRUSSES & DETONATE RIG",
-                "ENVIRONMENT: LIQUID METHANE OCEANS // DENSE SMOG",
-            ),
-            7 => (
-                "SECTOR: DEEP SPACE-07 // NEMESIS FLEET",
-                "PRIMARY TARGET: SUPREME FLAGSHIP DREADNOUGHT",
-                "THREAT CLASS: TIER-7 AI ARMADA COMMAND CITADEL",
-                "DIRECTIVE: DODGE FLAK SCREENS & INFILTRATE HANGAR",
-                "ENVIRONMENT: HARD VACUUM // DENSE ASTEROID BELT",
-            ),
-            _ => (
-                "SECTOR: UNKNOWN-08 // QUANTUM SINGULARITY",
-                "PRIMARY TARGET: NYX-OVERMIND MASTER ARTIFICIAL INTEL",
-                "THREAT CLASS: OMEGA-LEVEL QUANTUM CONSCIOUSNESS",
-                "DIRECTIVE: PENETRATE EVENT HORIZON & ZERO CORE LOGIC",
-                "ENVIRONMENT: REALITY DISTORTION // GRAVITATIONAL SINGULARITY",
-            ),
+        // Comandos del escuadrón activos sobre la pasarela gantry (SIEMPRE visibles con ignore_invuln = true)
+        let active_players: Vec<&Player> = players.iter().filter(|p| p.active).collect();
+        let shown: Vec<&Player> = if active_players.is_empty() {
+            players.iter().take(1).collect()
+        } else {
+            active_players
         };
-
-        // Filas informativas de la misión
-        self.draw_rect(buffer, card_x + 18, card_y + 74, 4, 8, 0xFF00F0FF);
-        self.draw_simple_text(buffer, sector_code, card_x + 28, card_y + 74, 0xFF00F0FF, 1);
-
-        self.draw_rect(buffer, card_x + 18, card_y + 92, 4, 8, 0xFFFF4500);
-        self.draw_simple_text(buffer, target_name, card_x + 28, card_y + 92, 0xFFFF4500, 1);
-
-        self.draw_rect(buffer, card_x + 18, card_y + 110, 4, 8, 0xFFFFB703);
-        self.draw_simple_text(buffer, threat_type, card_x + 28, card_y + 110, 0xFFFFB703, 1);
-
-        self.draw_rect(buffer, card_x + 18, card_y + 128, 4, 8, 0xFF00FF77);
-        self.draw_simple_text(buffer, mission_desc, card_x + 28, card_y + 128, 0xFF00FF77, 1);
-
-        self.draw_rect(buffer, card_x + 18, card_y + 146, 4, 8, 0xFF94A3B8);
-        self.draw_simple_text(buffer, env_hazard, card_x + 28, card_y + 146, 0xFF94A3B8, 1);
-
-        // Bahía de lanzamiento del escuadrón (Commandos en posición de despegue con plataforma gantry)
-        let bay_y = card_y + 168;
-        self.draw_rect(buffer, card_x + 18, bay_y, card_w as usize - 36, 1, 0xFF1E293B);
-        self.draw_simple_text(buffer, "SQUADRON DEPLOYMENT STATUS // GANTRY BAY:", card_x + 18, bay_y + 6, 0xFF38BDF8, 1);
-
-        let commando_y = (bay_y + 44) as f32;
-
-        // Plataforma gantry de acero con franjas de precaución amarillas y negras
-        let gantry_y = commando_y as isize + 26;
-        let gantry_w = card_w - 36;
-        self.draw_rect(buffer, card_x + 18, gantry_y, gantry_w as usize, 8, 0xFF1E293B);
-        self.draw_rect(buffer, card_x + 18, gantry_y, gantry_w as usize, 2, 0xFFFFD700);
-        for s in 0..(gantry_w / 16) {
-            let sx = card_x + 18 + s * 16;
-            self.draw_rect(buffer, sx, gantry_y + 2, 8, 6, 0xFFFFD700);
-            self.draw_rect(buffer, sx + 8, gantry_y + 2, 8, 6, 0xFF111111);
+        let gantry_floor_y = gan.bottom() as isize - 46;
+        self.draw_rect(buffer, gan.ix() + 12, gantry_floor_y, gan.iw().saturating_sub(24), 7, 0xFF1E293B);
+        self.draw_rect(buffer, gan.ix() + 12, gantry_floor_y, gan.iw().saturating_sub(24), 2, ui::GOLD);
+        let step_x = ((gan.iw().saturating_sub(64)) as f32 / shown.len().max(1) as f32).min(96.0);
+        for (idx, p) in shown.iter().enumerate() {
+            let op = story::operator_profile(p.id);
+            let px = gan.x + 56.0 + idx as f32 * step_x;
+            let py = gantry_floor_y as f32 - 30.0;
+            let mut preview = (*p).clone();
+            preview.x = px;
+            preview.y = py;
+            preview.jetpack_active = true;
+            preview.facing_right = true;
+            preview.anim_timer = timer + idx as f32 * 0.4;
+            self.draw_modern_commando_opts(buffer, &preview, 0.88, false, true);
+            self.draw_aa_capsule(buffer, px - 10.0, gantry_floor_y as f32 - 2.0, px + 10.0, gantry_floor_y as f32 - 2.0, 1.5, op.accent);
+            self.draw_text_centered(buffer, op.name, px as isize, gantry_floor_y + 12, op.accent, 1);
+            self.draw_text_centered(buffer, op.callsign, px as isize, gantry_floor_y + 24, ui::TEXT_DIM, 1);
         }
 
-        for (i, p) in players.iter().enumerate() {
-            let px = (card_x + 58 + (i as isize * 110)) as f32;
-            let mut clone_p = p.clone();
-            clone_p.x = px;
-            clone_p.y = commando_y;
-            clone_p.jetpack_active = true;
-            clone_p.facing_right = true;
-            clone_p.anim_timer = timer + (i as f32 * 0.5);
-            self.draw_modern_commando(buffer, &clone_p);
+        // 5. Radio táctica inferior (`layout.radio`) con retrato y briefing en español
+        let radio_pad = 8.0;
+        let p_sz = (layout.radio.h - radio_pad * 2.0).max(52.0);
+        let portrait_rect = Rect::new(layout.radio.x + radio_pad, layout.radio.y + radio_pad, p_sz, p_sz);
+        self.draw_dialogue_box(buffer, layout.radio, portrait_rect, &dossier.briefing_beat, timer);
 
-            // Bloqueo magnético de botas en la cubierta gantry
-            self.draw_aa_capsule(buffer, px - 8.0, commando_y + 25.0, px + 8.0, commando_y + 25.0, 1.8, 0xFF38BDF8);
-
-            let (name, role, col) = match p.id {
-                0 => ("P1: ARNOLD", "TITAN VULCAN", 0xFF00F0FF),
-                1 => ("P2: SIGOURNEY", "VALKYRIE LASER", 0xFFFFB703),
-                2 => ("P3: JAX", "ASSAULT EXO", 0xFF00FF77),
-                _ => ("P4: ORION", "SOLAR OPERATIVE", 0xFFFFD700),
-            };
-            self.draw_simple_text(buffer, name, (px - 26.0) as isize, (commando_y + 36.0) as isize, col, 1);
-            self.draw_simple_text(buffer, role, (px - 26.0) as isize, (commando_y + 47.0) as isize, 0xFF94A3B8, 1);
-        }
-
-        // 4. Holo-Escáner Táctico de Sector (El Radar completamente rediseñado y coherente)
-        let scanner_x = card_x + card_w + 14;
-        let scanner_y = card_y;
-        let scanner_actual_w = (w - scanner_x - 24).max(220);
-        let scanner_h = card_h;
-
-        self.draw_rect(buffer, scanner_x, scanner_y, scanner_actual_w as usize, scanner_h as usize, 0xEE0B1222);
-        self.draw_rect(buffer, scanner_x, scanner_y, scanner_actual_w as usize, 2, 0xFF00E5FF);
-        self.draw_rect(buffer, scanner_x, scanner_y + scanner_h - 2, scanner_actual_w as usize, 2, 0xFF00E5FF);
-        self.draw_rect(buffer, scanner_x, scanner_y, 2, scanner_h as usize, 0xFF00E5FF);
-        self.draw_rect(buffer, scanner_x + scanner_actual_w - 2, scanner_y, 2, scanner_h as usize, 0xFF00E5FF);
-
-        self.draw_simple_text(buffer, "TACTICAL RADAR", scanner_x + 14, scanner_y + 14, 0xFF00E5FF, 1);
-        self.draw_simple_text(buffer, "SCANNER RANGE: 250 KM", scanner_x + 14, scanner_y + 28, 0xFF38BDF8, 1);
-
-        // Centro y radio del radar
-        let radar_cx = scanner_x + (scanner_actual_w / 2);
-        let radar_cy = scanner_y + 130;
-        let radar_r = 74.0f32;
-
-        // Fondo y anillos circulares concéntricos SDF anti-aliased (holográficos)
-        self.draw_aa_circle(buffer, radar_cx as f32, radar_cy as f32, radar_r, 0x1A00E5FF, 0xFF00E5FF, 1.8);
-        self.draw_aa_circle(buffer, radar_cx as f32, radar_cy as f32, radar_r * 0.66, 0x00000000, 0x6600E5FF, 1.0);
-        self.draw_aa_circle(buffer, radar_cx as f32, radar_cy as f32, radar_r * 0.33, 0x00000000, 0x6600E5FF, 1.0);
-
-        // Marcas cardinales en el anillo exterior (0°, 90°, 180°, 270°)
-        self.draw_aa_capsule(buffer, radar_cx as f32, radar_cy as f32 - radar_r - 3.0, radar_cx as f32, radar_cy as f32 - radar_r + 3.0, 1.0, 0xFFFFD700);
-        self.draw_aa_capsule(buffer, radar_cx as f32, radar_cy as f32 + radar_r - 3.0, radar_cx as f32, radar_cy as f32 + radar_r + 3.0, 1.0, 0xFFFFD700);
-        self.draw_aa_capsule(buffer, radar_cx as f32 - radar_r - 3.0, radar_cy as f32, radar_cx as f32 - radar_r + 3.0, radar_cy as f32, 1.0, 0xFFFFD700);
-        self.draw_aa_capsule(buffer, radar_cx as f32 + radar_r - 3.0, radar_cy as f32, radar_cx as f32 + radar_r + 3.0, radar_cy as f32, 1.0, 0xFFFFD700);
-
-        // Retícula en cruz ortogonal
-        self.draw_aa_capsule(buffer, radar_cx as f32 - radar_r, radar_cy as f32, radar_cx as f32 + radar_r, radar_cy as f32, 0.7, 0x8800E5FF);
-        self.draw_aa_capsule(buffer, radar_cx as f32, radar_cy as f32 - radar_r, radar_cx as f32, radar_cy as f32 + radar_r, 0.7, 0x8800E5FF);
-
-        // Haz de barrido giratorio vectorial
-        let sweep_angle = timer * 3.4;
-        let sx = radar_cx as f32 + sweep_angle.cos() * (radar_r - 2.0);
-        let sy = radar_cy as f32 + sweep_angle.sin() * (radar_r - 2.0);
-        self.draw_aa_capsule(buffer, radar_cx as f32, radar_cy as f32, sx, sy, 1.5, 0xFF00FFCC);
-        self.draw_point_light(buffer, sx as isize, sy as isize, 20, 0xFF00FFCC, 0.6);
-
-        // Estela de barrido atenuada (trail)
-        for tr in 1..=3 {
-            let trail_a = sweep_angle - (tr as f32) * 0.14;
-            let tx = radar_cx as f32 + trail_a.cos() * (radar_r - 4.0);
-            let ty = radar_cy as f32 + trail_a.sin() * (radar_r - 4.0);
-            self.draw_aa_capsule(buffer, radar_cx as f32, radar_cy as f32, tx, ty, 0.9, 0x4400FFCC);
-        }
-
-        // Contactos tácticos de radar (Señales de IA enemiga)
-        // 1. Jefe de fase (Alerta roja pulsante)
-        let boss_bx = radar_cx as f32 + 36.0;
-        let boss_by = radar_cy as f32 - 32.0;
-        let pulse_r = 4.0 + (timer * 8.0).sin().abs() * 2.0;
-        self.draw_aa_circle(buffer, boss_bx, boss_by, pulse_r, 0xFFFF0033, 0xFFFFFFFF, 1.0);
-        self.draw_volumetric_light(buffer, boss_bx, boss_by, 16.0, 0xFFFF0033, 0.65);
-        self.draw_simple_text(buffer, "BOSS", (boss_bx - 12.0) as isize, (boss_by - 12.0) as isize, 0xFFFF3344, 1);
-
-        // 2. Enjambres hostiles detectados (Puntos ámbar que se iluminan al pasar el barrido)
-        let hostile_blips = [(-32.0, -18.0), (-16.0, 36.0), (42.0, 24.0), (12.0, -42.0)];
-        for (bx_rel, by_rel) in hostile_blips {
-            let h_blip_x = radar_cx as f32 + bx_rel;
-            let h_blip_y = radar_cy as f32 + by_rel;
-            let blip_angle = by_rel.atan2(bx_rel);
-            let angle_diff = (sweep_angle - blip_angle).sin().abs();
-            let is_illuminated = angle_diff < 0.35;
-            let b_col = if is_illuminated { 0xFFFFD700 } else { 0x66FF9900 };
-            self.draw_aa_circle(buffer, h_blip_x, h_blip_y, if is_illuminated { 3.0 } else { 2.0 }, b_col, 0xFFFFFFFF, 0.6);
-        }
-
-        // 3. Posición de inserción del escuadrón (Punto cian en el centro)
-        self.draw_aa_circle(buffer, radar_cx as f32, radar_cy as f32, 3.5, 0xFF00FF77, 0xFFFFFFFF, 0.8);
-
-        // Telemetría inferior del escáner con banner de alerta táctica
-        let telem_y = radar_cy + 84;
-        self.draw_rect(buffer, scanner_x + 14, telem_y, scanner_actual_w as usize - 28, 1, 0xFF1E293B);
-
-        let alert_blink = (timer * 5.0).sin() > 0.0;
-        let alert_col = if alert_blink { 0xFFFF0033 } else { 0xFF990022 };
-        self.draw_rect(buffer, scanner_x + 14, telem_y + 6, scanner_actual_w as usize - 28, 16, 0xEE1E0B14);
-        self.draw_rect(buffer, scanner_x + 14, telem_y + 6, scanner_actual_w as usize - 28, 1, alert_col);
-        self.draw_simple_text(buffer, "! ALERT: BOSS SIGNATURE LOCKED !", scanner_x + 18, telem_y + 10, alert_col, 1);
-
-        self.draw_simple_text(buffer, "HOSTILES: SWARM DETECTED", scanner_x + 16, telem_y + 26, 0xFFFFD700, 1);
-        self.draw_simple_text(buffer, "SATELLITES: ARMED & LOCKED", scanner_x + 16, telem_y + 38, 0xFF00FF77, 1);
-
-        // 5. Barra Inferior de Lanzamiento y Aviso de Toque Inmediato
-        let bot_y = h - 54;
-        let bot_w = (w - 48) as usize;
-        self.draw_rect(buffer, 24, bot_y, bot_w, 42, 0xEE0B1222);
-        self.draw_rect(buffer, 24, bot_y, bot_w, 2, 0xFF00FF77);
-
-        // Barra de progreso de carga de despliegue (auto-avance a los 3 s)
-        let progress = (timer / 3.0).clamp(0.0, 1.0);
-        let bar_fill = ((bot_w as f32 - 8.0) * progress) as usize;
-        self.draw_rect(buffer, 28, bot_y + 34, bar_fill, 4, 0xFF00FF77);
-
-        // Texto pulsante: el toque se habilita a los 0.6 s.
-        let pulse_val = ((timer * 6.0).sin().abs() * 160.0 + 95.0) as u32;
-        let prompt_col = 0xFF000000 | (pulse_val << 16) | (0xFF << 8) | (pulse_val >> 1);
-        self.draw_simple_text(buffer, "▶▶ TOCA PARA DESPLEGAR // INICIO AUTOMATICO EN 3 SEGUNDOS ▶▶", (w / 2 - 255).max(36), bot_y + 14, prompt_col, 1);
+        // 6. Barra de despliegue inferior (`layout.launch_hint`)
+        let hint = layout.launch_hint;
+        let progress = (timer / 3.8).clamp(0.0, 1.0);
+        self.draw_rect(buffer, hint.ix(), hint.iy() + hint.ih() as isize - 3, hint.iw(), 3, 0xFF1A2538);
+        self.draw_rect(buffer, hint.ix(), hint.iy() + hint.ih() as isize - 3, (hint.w * progress) as usize, 3, ui::GREEN);
+        let pulse = ((timer * 6.0).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
+        let hint_col = Self::lerp_color(ui::CYAN_SOFT, ui::GREEN, pulse);
+        self.draw_text_centered(buffer, "▶▶ TOCA PARA DESPLEGAR ESCUADRÓN // INICIO AUTOMÁTICO ▶▶", hint.cx() as isize, hint.iy() + 2, hint_col, 1);
     }
 
-    /// Escena cinemática de victoria de fase (Stage Clear) estilo Final Mission
+    /// Escena cinemática de victoria de fase (Stage Clear) en español con radio de cierre.
     pub fn render_stage_clear_scene(
         &self,
         buffer: &mut [u32],
         stage_num: u8,
-        stage_name: &str,
+        _stage_name: &str,
         timer: f32,
         score: u32,
         health: f32,
-        bombs: u8,
+        bombs: u32,
         players: &[Player],
     ) {
         let w = self.width as isize;
         let h = self.height as isize;
+        let dossier = story::stage_dossier(stage_num);
 
         buffer.fill(0xFF050811);
-        let warp_stretch = (timer * 80.0) as isize;
+        let warp_stretch = (timer * 90.0) as isize;
         for s in self.stars.iter() {
-            let sx = (s.x as isize + warp_stretch) % w;
+            let sx = (s.x as isize + warp_stretch).rem_euclid(w.max(1));
             let sy = s.y as isize;
             self.draw_rect(buffer, sx, sy, 22, 2, 0xFF00E5FF);
         }
 
-        let cx = w / 2;
-        let cy = h / 2;
-        let card_w = 580.min(w as usize - 40);
-        let card_h = 240;
-        let bx = cx - (card_w as isize) / 2;
-        let by = cy - (card_h as isize) / 2;
-
-        // Estela de warp del escuadrón: se dibuja ANTES de la tarjeta para que
-        // nunca tape los textos de bonus ni el prompt de continuación.
-        let warp_x = 160.0 + (timer * 350.0);
-        for p in players.iter() {
+        // Comandos acelerando al hiperespacio (visibles siempre con ignore_invuln = true)
+        let warp_x = 140.0 + (timer * 320.0);
+        for p in players.iter().filter(|p| p.active) {
             let mut clone_p = p.clone();
             clone_p.x = warp_x;
             clone_p.jetpack_active = true;
-            self.draw_modern_commando(buffer, &clone_p);
+            clone_p.facing_right = true;
+            self.draw_modern_commando_opts(buffer, &clone_p, 1.0, false, true);
             let px = warp_x as isize;
             let py = clone_p.y as isize;
             self.draw_rect(buffer, 0, py - 4, px.max(0) as usize, 8, 0x4400E5FF);
             self.draw_rect(buffer, 0, py - 1, px.max(0) as usize, 2, 0xAAFFFFFF);
         }
 
-        self.draw_rect(buffer, bx, by, card_w, card_h as usize, 0xDD0D1826);
-        self.draw_rect(buffer, bx, by, card_w, 3, 0xFFFFD700);
-        self.draw_rect(buffer, bx, by + card_h as isize - 3, card_w, 3, 0xFFFFD700);
+        let cx = w / 2;
+        let card_w = 600usize.min(self.width.saturating_sub(48));
+        let card_h = 250usize;
+        let bx = cx - (card_w as isize) / 2;
+        let by = ((h - 110 - card_h as isize) / 2).max(24);
 
-        self.draw_simple_text(buffer, "STAGE CLEAR!", cx - 130, by + 20, 0xFFFFD700, 4);
-        self.draw_simple_text(buffer, stage_name, cx - 150, by + 65, 0xFF00E5FF, 2);
+        self.draw_rect(buffer, bx, by, card_w, card_h, 0xE20B1524);
+        self.draw_rect(buffer, bx, by, card_w, 3, ui::GOLD);
+        self.draw_rect(buffer, bx, by + card_h as isize - 3, card_w, 3, ui::GOLD);
+
+        self.draw_text_centered(buffer, "¡SECTOR COMPLETADO!", cx, by + 16, ui::GOLD, 3);
+        let sector_hdr = format!("{} // {}", dossier.code_name, dossier.sector_name);
+        self.draw_text_centered(buffer, &sector_hdr, cx, by + 50, ui::CYAN, 1);
+        self.draw_rect(buffer, bx + 32, by + 66, card_w.saturating_sub(64), 1, 0x4400E5FF);
 
         let bonus_stage = 10000 * stage_num as u32;
-        let bonus_hp = (health as u32) * 50;
-        let bonus_bombs = (bombs as u32) * 2000;
-        let score_str = format!("TOTAL SCORE: {}", score);
-        let bonus_str = format!("CLEAR BONUS: +{} PTS", bonus_stage);
-        let armor_str = format!("ARMOR INTEGRITY BONUS: +{} PTS", bonus_hp);
-        let bombs_str = format!("EMP BOMBS SAVED BONUS: +{} PTS", bonus_bombs);
+        let bonus_hp = (health.max(0.0) as u32) * 50;
+        let bonus_bombs = bombs * 1000;
+        let bonus_str = format!("BONO DE SECTOR: +{} PTS", bonus_stage);
+        let armor_str = format!("INTEGRIDAD DE ARMADURA: +{} PTS", bonus_hp);
+        let bombs_str = format!("BOMBAS EMP PRESERVADAS: +{} PTS", bonus_bombs);
+        let score_str = format!("PUNTUACIÓN TOTAL: {}", score);
 
-        self.draw_simple_text(buffer, &bonus_str, bx + 40, by + 105, 0xFF00FF77, 2);
-        self.draw_simple_text(buffer, &armor_str, bx + 40, by + 130, 0xFFE2E8F0, 1);
-        self.draw_simple_text(buffer, &bombs_str, bx + 40, by + 150, 0xFFE2E8F0, 1);
-        self.draw_simple_text(buffer, &score_str, bx + 40, by + 180, 0xFFFFD700, 2);
+        self.draw_simple_text(buffer, &bonus_str, bx + 38, by + 82, ui::GREEN, 2);
+        self.draw_simple_text(buffer, &armor_str, bx + 38, by + 112, ui::TEXT, 1);
+        self.draw_simple_text(buffer, &bombs_str, bx + 38, by + 130, ui::TEXT, 1);
+        self.draw_simple_text(buffer, &score_str, bx + 38, by + 158, ui::GOLD, 2);
 
-        // Prompt de continuación (el toque se habilita a los 0.7 s; auto a los 3.5 s).
         let prompt_pulse = ((timer * 5.0).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
         let prompt_col = Self::lerp_color(ui::TEXT_DIM, ui::GOLD, prompt_pulse);
-        self.draw_rect(buffer, bx + 38, by + 208, card_w.saturating_sub(76), 1, 0x332A3A52);
-        self.draw_text_centered(buffer, "TOCA PARA CONTINUAR // SIGUIENTE SECTOR", cx, by + 216, prompt_col, 1);
+        self.draw_rect(buffer, bx + 32, by + 198, card_w.saturating_sub(64), 1, 0x332A3A52);
+        self.draw_text_centered(buffer, "TOCA PARA CONTINUAR // SIGUIENTE SECTOR", cx, by + 212, prompt_col, 1);
+
+        // Radio de victoria del escuadrón en la franja inferior
+        self.render_radio_overlay(buffer, &dossier.clear_beat, timer);
     }
 
-    /// Escena de Game Over estilo arcade (regresa al Menú Principal al tocar)
-    pub fn render_game_over_scene(&self, buffer: &mut [u32], timer: f32, score: u32) {
-        let w = self.width as isize;
-        let h = self.height as isize;
+    /// Tarjeta táctica de Game Over con ui::GameOverLayout (CONTINUAR FASE y MENÚ PRINCIPAL).
+    pub fn render_game_over_scene(&self, buffer: &mut [u32], timer: f32, score: u32, stage_num: u8) {
+        let dossier = story::stage_dossier(stage_num);
+        let layout = ui::GameOverLayout::new(self.width as f32, self.height as f32);
+        let panel = layout.panel;
 
-        buffer.fill(0xFF140505);
+        self.draw_menu_backdrop(buffer, timer, ui::RED);
+        self.draw_menu_panel(buffer, panel, ui::RED);
 
-        let cx = w / 2;
-        let cy = h / 2;
+        let cx = panel.cx() as isize;
+        self.draw_text_centered(buffer, "MISIÓN FALLIDA", cx, panel.iy() + 20, ui::RED, 3);
+        let sec = format!("{} // {}", dossier.code_name, dossier.sector_name);
+        self.draw_text_centered(buffer, &sec, cx, panel.iy() + 58, ui::TEXT, 1);
+        self.draw_text_centered(buffer, "SISTEMA EXOTRAJE DESCONECTADO", cx, panel.iy() + 76, ui::TEXT_DIM, 1);
 
-        self.draw_rect(buffer, 0, cy - 80, w as usize, 160, 0xEE1C0707);
-        self.draw_rect(buffer, 0, cy - 80, w as usize, 3, 0xFFFF0033);
-        self.draw_rect(buffer, 0, cy + 80, w as usize, 3, 0xFFFF0033);
+        self.draw_rect(buffer, panel.ix() + 26, panel.iy() + 98, panel.iw().saturating_sub(52), 1, 0x55FF3344);
+        let score_str = format!("PUNTUACIÓN FINAL: {:06}", score);
+        self.draw_text_centered(buffer, &score_str, cx, panel.iy() + 114, ui::GOLD, 2);
 
-        self.draw_simple_text(buffer, "GAME OVER", cx - 130, cy - 50, 0xFFFF0033, 4);
-        self.draw_simple_text(buffer, "CYBER-COMMANDO SYSTEM DESTROYED", cx - 160, cy + 5, 0xFFA0AEC0, 1);
-        let score_str = format!("FINAL SCORE: {}", score);
-        self.draw_simple_text(buffer, &score_str, cx - 100, cy + 25, 0xFFFFD700, 2);
+        let pulse = ((timer * 4.5).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
+        self.draw_menu_button(buffer, layout.retry_stage, "CONTINUAR FASE", Some("REINTENTAR SECTOR"), ui::GREEN, ui::GREEN, pulse);
+        self.draw_menu_button(buffer, layout.main_menu, "MENÚ PRINCIPAL", Some("VOLVER AL INICIO"), ui::RED, ui::GOLD, 0.0);
 
-        let pulse = ((timer * 4.0).sin().abs() * 255.0) as u32;
-        let col = 0xFF000000 | (pulse << 16) | (pulse << 8) | pulse;
-        self.draw_simple_text(buffer, "TOCA PARA IR AL MENU PRINCIPAL", cx - 180, cy + 55, col, 2);
+        self.draw_text_centered(buffer, "REINTENTA EL SECTOR ACTUAL O REGRESA AL MENÚ PRINCIPAL", cx, layout.hint.iy(), ui::TEXT_DIM, 1);
     }
 
-    /// Escena de Victoria Final tras vencer al Jefe 8 (regresa al Menú Principal al tocar)
-    pub fn render_victory_scene(&self, buffer: &mut [u32], timer: f32, score: u32) {
-        let w = self.width as isize;
-        let h = self.height as isize;
+    /// Pantalla de Victoria Final con ui::VictoryLayout (3 diapositivas del epílogo + créditos desplazables).
+    pub fn render_victory_scene(
+        &self,
+        buffer: &mut [u32],
+        slide_idx: usize,
+        slide_elapsed: f32,
+        showing_credits: bool,
+        timer: f32,
+        score: u32,
+    ) {
+        let layout = ui::VictoryLayout::new(self.width as f32, self.height as f32);
+        let slides = &story::ENDING_SLIDES;
+        let idx = slide_idx.min(slides.len() - 1);
+        let accent = if showing_credits { ui::GOLD } else { slides[idx].accent };
 
-        buffer.fill(0xFF05111A);
+        self.draw_menu_backdrop(buffer, timer, accent);
 
-        let cx = w / 2;
-        let cy = h / 2;
+        // Banner superior
+        let top = layout.top_banner;
+        self.draw_menu_panel(buffer, top, ui::GOLD);
+        self.draw_text_centered(buffer, "OPERACIÓN FINAL MISSION COMPLETADA", top.cx() as isize, top.iy() + 9, ui::GOLD, 2);
+        let score_str = format!("PUNTUACIÓN LEGENDARIA: {:06}", score);
+        self.draw_text_centered(buffer, &score_str, top.cx() as isize, top.iy() + 33, ui::CYAN, 1);
 
-        self.draw_rect(buffer, 0, cy - 90, w as usize, 180, 0xEE092033);
-        self.draw_rect(buffer, 0, cy - 90, w as usize, 3, 0xFF00FFCC);
-        self.draw_rect(buffer, 0, cy + 90, w as usize, 3, 0xFF00FFCC);
+        if !showing_credits {
+            let slide = &slides[idx];
+            self.draw_ending_art(buffer, idx, layout.art_box, slide_elapsed);
+            self.draw_rect(buffer, layout.art_box.ix(), layout.art_box.iy(), layout.art_box.iw(), 2, slide.accent);
+            self.draw_rect(buffer, layout.art_box.ix(), layout.art_box.iy() + layout.art_box.ih() as isize - 2, layout.art_box.iw(), 2, slide.accent);
 
-        self.draw_simple_text(buffer, "VICTORY!", cx - 100, cy - 65, 0xFFFFD700, 4);
-        self.draw_simple_text(buffer, "THE ROGUE AI HAS BEEN NEUTRALIZED", cx - 170, cy - 15, 0xFF00FFCC, 2);
-        self.draw_simple_text(buffer, "EARTH AND THE SOLAR SYSTEM ARE SAVED", cx - 160, cy + 10, 0xFFE2E8F0, 1);
-        let score_str = format!("LEGENDARY SCORE: {}", score);
-        self.draw_simple_text(buffer, &score_str, cx - 130, cy + 30, 0xFFFFD700, 2);
+            // Etiqueta de escena arriba izquierda sobre el arte
+            self.draw_rect(buffer, layout.art_box.ix() + 8, layout.art_box.iy() + 8, 340.min(layout.art_box.iw().saturating_sub(16)), 26, 0xCC060C18);
+            self.draw_simple_text(buffer, slide.title, layout.art_box.ix() + 16, layout.art_box.iy() + 12, slide.accent, 1);
+            self.draw_simple_text(buffer, slide.subtitle, layout.art_box.ix() + 16, layout.art_box.iy() + 23, ui::TEXT_DIM, 1);
 
-        let pulse = ((timer * 4.0).sin().abs() * 255.0) as u32;
-        let col = 0xFF000000 | (pulse << 16) | (pulse << 8) | pulse;
-        self.draw_simple_text(buffer, "TOCA PARA IR AL MENU PRINCIPAL", cx - 180, cy + 65, col, 2);
+            self.draw_dialogue_box(buffer, layout.dialogue_box, layout.portrait_box, &slide.beat, slide_elapsed);
+        } else {
+            // Vista de créditos finales y rango
+            let cbox = layout.credits_box;
+            self.draw_menu_panel(buffer, cbox, ui::CYAN);
+            let cx = cbox.cx() as isize;
+            let rank = if score >= 250_000 {
+                "RANGO S // LEYENDA DEL SISTEMA SOLAR"
+            } else if score >= 120_000 {
+                "RANGO A // COMANDO DE ÉLITE EXO"
+            } else {
+                "RANGO B // DEFENSOR DE LA TIERRA"
+            };
+            self.draw_text_centered(buffer, rank, cx, cbox.iy() + 14, ui::GOLD, 2);
+            self.draw_rect(buffer, cbox.ix() + 28, cbox.iy() + 38, cbox.iw().saturating_sub(56), 1, 0x4400E5FF);
+
+            // Créditos con desplazamiento suave dentro de credits_box
+            let min_y = cbox.iy() + 48;
+            let max_y = cbox.bottom() as isize - 22;
+            let span = (story::CREDITS_LINES.len() as f32) * 34.0 + (max_y - min_y).max(60) as f32;
+            let scroll = (slide_elapsed * 26.0) % span.max(1.0);
+            for (i, &(role, name)) in story::CREDITS_LINES.iter().enumerate() {
+                let ry = (cbox.bottom() as f32 - 26.0) + (i as f32) * 34.0 - scroll;
+                let ry_i = ry as isize;
+                if ry_i >= min_y && ry_i + 18 <= max_y {
+                    self.draw_text_centered(buffer, role, cx, ry_i, ui::CYAN_SOFT, 1);
+                    self.draw_text_centered(buffer, name, cx, ry_i + 11, 0xFFFFFFFF, 1);
+                }
+            }
+        }
+
+        let pulse = ((timer * 4.5).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
+        let btn_sub = if showing_credits { "VOLVER AL TÍTULO" } else { "OMITIR EPÍLOGO" };
+        self.draw_menu_button(buffer, layout.menu_btn, "MENÚ PRINCIPAL", Some(btn_sub), ui::GOLD, ui::GOLD, pulse);
     }
 
-    fn get_char_glyph(ch: char) -> [u8; 7] {
-        match ch.to_ascii_uppercase() {
-            'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-            'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
-            'C' => [0b01111, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b01111],
-            'D' => [0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110],
-            'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
-            'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
-            'G' => [0b01111, 0b10000, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110],
-            'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-            'I' => [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-            'J' => [0b00001, 0b00001, 0b00001, 0b00001, 0b10001, 0b10001, 0b01110],
-            'K' => [0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001],
-            'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
-            'M' => [0b10001, 0b11011, 0b10101, 0b10001, 0b10001, 0b10001, 0b10001],
-            'N' => [0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001],
-            'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-            'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
-            'Q' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101],
-            'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
-            'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
-            'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
-            'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-            'V' => [0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b01010, 0b00100],
-            'W' => [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001],
-            'X' => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
-            'Y' => [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100],
-            'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
+    pub fn get_char_glyph(ch: char) -> [u8; 7] {
+        match ch {
+            'a' | 'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+            'á' | 'Á' => [0b00110, 0b01110, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+            'b' | 'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
+            'c' | 'C' => [0b01111, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b01111],
+            'd' | 'D' => [0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110],
+            'e' | 'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
+            'é' | 'É' => [0b00110, 0b11111, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
+            'f' | 'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
+            'g' | 'G' => [0b01111, 0b10000, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110],
+            'h' | 'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+            'i' | 'I' => [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+            'í' | 'Í' => [0b00110, 0b00000, 0b01110, 0b00100, 0b00100, 0b00100, 0b01110],
+            'j' | 'J' => [0b00001, 0b00001, 0b00001, 0b00001, 0b10001, 0b10001, 0b01110],
+            'k' | 'K' => [0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001],
+            'l' | 'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
+            'm' | 'M' => [0b10001, 0b11011, 0b10101, 0b10001, 0b10001, 0b10001, 0b10001],
+            'n' | 'N' => [0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001],
+            'ñ' | 'Ñ' => [0b01110, 0b00000, 0b10001, 0b11001, 0b10101, 0b10011, 0b10001],
+            'o' | 'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+            'ó' | 'Ó' => [0b00110, 0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+            'p' | 'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
+            'q' | 'Q' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101],
+            'r' | 'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
+            's' | 'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
+            't' | 'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
+            'u' | 'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+            'ú' | 'Ú' => [0b00110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+            'ü' | 'Ü' => [0b01010, 0b00000, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+            'v' | 'V' => [0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b01010, 0b00100],
+            'w' | 'W' => [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001],
+            'x' | 'X' => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
+            'y' | 'Y' => [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100],
+            'z' | 'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
             '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
             '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
             '2' => [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111],
@@ -2857,7 +3061,19 @@ impl Renderer {
             '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
             '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110],
             ':' => [0b00000, 0b01100, 0b01100, 0b00000, 0b01100, 0b01100, 0b00000],
+            ';' => [0b00000, 0b01100, 0b01100, 0b00000, 0b01100, 0b00100, 0b01000],
+            ',' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00110, 0b00100, 0b01000],
             '!' => [0b00100, 0b00100, 0b00100, 0b00100, 0b00000, 0b00100, 0b00000],
+            '¡' => [0b00100, 0b00000, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
+            '?' => [0b01110, 0b10001, 0b00010, 0b00100, 0b00100, 0b00000, 0b00100],
+            '¿' => [0b00100, 0b00000, 0b00100, 0b00100, 0b01000, 0b10001, 0b01110],
+            '\'' => [0b00100, 0b00100, 0b01000, 0b00000, 0b00000, 0b00000, 0b00000],
+            '°' => [0b01100, 0b10010, 0b01100, 0b00000, 0b00000, 0b00000, 0b00000],
+            '&' => [0b01100, 0b10010, 0b10100, 0b01000, 0b10101, 0b10010, 0b01101],
+            '●' => [0b00000, 0b01110, 0b11111, 0b11111, 0b11111, 0b01110, 0b00000],
+            '▶' => [0b10000, 0b11000, 0b11100, 0b11110, 0b11100, 0b11000, 0b10000],
+            '▲' => [0b00100, 0b01110, 0b01110, 0b11111, 0b11111, 0b00000, 0b00000],
+            '▼' => [0b00000, 0b00000, 0b11111, 0b11111, 0b01110, 0b01110, 0b00100],
             '>' => [0b10000, 0b01000, 0b00100, 0b00010, 0b00100, 0b01000, 0b10000],
             '<' => [0b00001, 0b00010, 0b00100, 0b01000, 0b00100, 0b00010, 0b00001],
             '[' => [0b01110, 0b01000, 0b01000, 0b01000, 0b01000, 0b01000, 0b01110],
@@ -2868,6 +3084,8 @@ impl Renderer {
             '/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
             '+' => [0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000],
             '-' => [0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000],
+            '=' => [0b00000, 0b00000, 0b11111, 0b00000, 0b11111, 0b00000, 0b00000],
+            '_' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111],
             '.' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b01100, 0b01100],
             '%' => [0b11001, 0b11010, 0b00100, 0b01000, 0b01011, 0b10011, 0b00000],
             _ => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000],

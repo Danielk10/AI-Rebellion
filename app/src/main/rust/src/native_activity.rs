@@ -35,6 +35,10 @@ pub const WINDOW_FORMAT_RGB_565: i32 = 4;
 pub const AINPUT_EVENT_TYPE_KEY: i32 = 1;
 pub const AINPUT_EVENT_TYPE_MOTION: i32 = 2;
 
+pub const AKEY_EVENT_ACTION_DOWN: i32 = 0;
+pub const AKEY_EVENT_ACTION_UP: i32 = 1;
+pub const AKEYCODE_BACK: i32 = 4;
+
 pub const AMOTION_EVENT_ACTION_MASK: i32 = 0x00ff;
 pub const AMOTION_EVENT_ACTION_POINTER_INDEX_MASK: i32 = 0xff00;
 pub const AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT: i32 = 8;
@@ -160,6 +164,10 @@ extern "C" {
     pub fn AInputEvent_getDeviceId(event: *const AInputEvent) -> i32;
     pub fn AInputEvent_getSource(event: *const AInputEvent) -> i32;
 
+    pub fn AKeyEvent_getAction(key_event: *const AInputEvent) -> i32;
+    pub fn AKeyEvent_getKeyCode(key_event: *const AInputEvent) -> i32;
+    pub fn AKeyEvent_getRepeatCount(key_event: *const AInputEvent) -> i32;
+
     pub fn AMotionEvent_getAction(event: *const AInputEvent) -> i32;
     pub fn AMotionEvent_getFlags(event: *const AInputEvent) -> i32;
     pub fn AMotionEvent_getPointerCount(event: *const AInputEvent) -> usize;
@@ -216,6 +224,14 @@ impl<T> Clone for SendPtr<T> {
 unsafe impl<T> Send for SendPtr<T> {}
 unsafe impl<T> Sync for SendPtr<T> {}
 
+#[inline]
+fn compute_virtual_dims(phys_w: f32, phys_h: f32) -> (usize, usize) {
+    let aspect = phys_w.max(1.0) / phys_h.max(1.0);
+    let virt_h = VIRTUAL_HEIGHT;
+    let virt_w = ((virt_h as f32 * aspect).round() as usize).max(VIRTUAL_WIDTH);
+    (virt_w, virt_h)
+}
+
 // ==============================================================================
 // Motor Nativo: Estado y Sincronización de Hilos
 // ==============================================================================
@@ -223,8 +239,13 @@ pub struct NativeEngine {
     pub running: Arc<AtomicBool>,
     pub has_focus: Arc<AtomicBool>,
     pub is_paused: Arc<AtomicBool>,
+    pub audio_paused: Arc<AtomicBool>,
     pub window: Arc<Mutex<Option<SendPtr<ANativeWindow>>>>,
+    /// Dimensiones físicas reales de la pantalla para escalar `AMotionEvent`.
     pub window_dims: Arc<Mutex<(f32, f32)>>,
+    /// Geometría virtual aplicada al buffer mediante `ANativeWindow_setBuffersGeometry`,
+    /// usada para detectar ecos de `on_native_window_resized` y no corromper `window_dims`.
+    pub virt_dims: Arc<Mutex<Option<(i32, i32)>>>,
     pub input_queue: Arc<Mutex<Option<SendPtr<AInputQueue>>>>,
     thread_handle: Mutex<Option<JoinHandle<()>>>,
     audio_thread_handle: Mutex<Option<JoinHandle<()>>>,
@@ -238,8 +259,10 @@ impl NativeEngine {
         let running = Arc::new(AtomicBool::new(true));
         let has_focus = Arc::new(AtomicBool::new(true));
         let is_paused = Arc::new(AtomicBool::new(false));
+        let audio_paused = Arc::new(AtomicBool::new(false));
         let window = Arc::new(Mutex::new(None));
         let window_dims = Arc::new(Mutex::new((VIRTUAL_WIDTH as f32, VIRTUAL_HEIGHT as f32)));
+        let virt_dims = Arc::new(Mutex::new(None));
         let input_queue = Arc::new(Mutex::new(None));
 
         let audio_engine = Arc::new(Mutex::new(crate::audio::AudioEngine::new()));
@@ -260,13 +283,13 @@ impl NativeEngine {
             .ok();
 
         let a_running = Arc::clone(&running);
-        let a_paused = Arc::clone(&is_paused);
+        let a_audio_paused = Arc::clone(&audio_paused);
         let a_audio = Arc::clone(&audio_engine);
 
         let audio_thread_handle = thread::Builder::new()
             .name("NativeAudioThread".to_string())
             .spawn(move || {
-                crate::audio::native_playback_loop(a_running, a_paused, a_audio);
+                crate::audio::native_playback_loop(a_running, a_audio_paused, a_audio);
             })
             .ok();
 
@@ -274,12 +297,22 @@ impl NativeEngine {
             running,
             has_focus,
             is_paused,
+            audio_paused,
             window,
             window_dims,
+            virt_dims,
             input_queue,
             thread_handle: Mutex::new(thread_handle),
             audio_thread_handle: Mutex::new(audio_thread_handle),
         }
+    }
+
+    /// Mantiene el hilo de audio silenciado/pausado tanto en `onPause` como al perder foco
+    /// (panel de notificaciones, selector de apps o diálogos del sistema).
+    pub fn sync_audio_pause(&self) {
+        let should_pause =
+            self.is_paused.load(Ordering::SeqCst) || !self.has_focus.load(Ordering::SeqCst);
+        self.audio_paused.store(should_pause, Ordering::SeqCst);
     }
 
     pub fn set_window(&self, window: *mut ANativeWindow) {
@@ -287,18 +320,31 @@ impl NativeEngine {
             return;
         }
         unsafe {
-            let phys_w = ANativeWindow_getWidth(window) as f32;
-            let phys_h = ANativeWindow_getHeight(window) as f32;
+            let raw_w = ANativeWindow_getWidth(window);
+            let raw_h = ANativeWindow_getHeight(window);
+            let applied_virt = self.virt_dims.lock().ok().and_then(|g| *g);
 
-            if let Ok(mut dims) = self.window_dims.lock() {
-                *dims = (phys_w.max(1.0), phys_h.max(1.0));
+            // Solo actualizar window_dims con dimensiones físicas reales (nunca con el eco
+            // del buffer virtual ya configurado por ANativeWindow_setBuffersGeometry).
+            if raw_w > 0 && raw_h > 0 && applied_virt != Some((raw_w, raw_h)) {
+                if let Ok(mut dims) = self.window_dims.lock() {
+                    *dims = (raw_w as f32, raw_h as f32);
+                }
             }
+
+            let (phys_w, phys_h) = self
+                .window_dims
+                .lock()
+                .ok()
+                .map(|d| *d)
+                .unwrap_or((VIRTUAL_WIDTH as f32, VIRTUAL_HEIGHT as f32));
 
             // Calcular resolución virtual proporcional al aspect ratio real del dispositivo
             // para cubrir el 100% de la pantalla sin franjas negras laterales ni superiores
-            let aspect = phys_w / phys_h.max(1.0);
-            let virt_h = VIRTUAL_HEIGHT;
-            let virt_w = ((virt_h as f32 * aspect).round() as usize).max(VIRTUAL_WIDTH);
+            let (virt_w, virt_h) = compute_virtual_dims(phys_w, phys_h);
+            if let Ok(mut vd) = self.virt_dims.lock() {
+                *vd = Some((virt_w as i32, virt_h as i32));
+            }
 
             ANativeWindow_setBuffersGeometry(
                 window,
@@ -324,12 +370,55 @@ impl NativeEngine {
         }
     }
 
+    pub fn resize_window(&self, window: *mut ANativeWindow) {
+        if window.is_null() {
+            return;
+        }
+        unsafe {
+            let w = ANativeWindow_getWidth(window);
+            let h = ANativeWindow_getHeight(window);
+            if w <= 0 || h <= 0 {
+                return;
+            }
+
+            // Tras ANativeWindow_setBuffersGeometry(window, virt_w, virt_h, ...), Android dispara
+            // onNativeWindowResized reportando (virt_w, virt_h) en getWidth/getHeight mientras que
+            // AMotionEvent sigue llegando en píxeles físicos reales. Ignoramos ese eco para
+            // preservar siempre el escalado táctil 1:1 exacto.
+            let applied_virt = self.virt_dims.lock().ok().and_then(|g| *g);
+            if applied_virt == Some((w, h)) {
+                return;
+            }
+
+            let phys_w = w as f32;
+            let phys_h = h as f32;
+            if let Ok(mut dims) = self.window_dims.lock() {
+                *dims = (phys_w, phys_h);
+            }
+
+            let (virt_w, virt_h) = compute_virtual_dims(phys_w, phys_h);
+            if let Ok(mut vd) = self.virt_dims.lock() {
+                *vd = Some((virt_w as i32, virt_h as i32));
+            }
+
+            ANativeWindow_setBuffersGeometry(
+                window,
+                virt_w as i32,
+                virt_h as i32,
+                WINDOW_FORMAT_RGBA_8888,
+            );
+        }
+    }
+
     pub fn destroy_window(&self, window: *mut ANativeWindow) {
         // Al bloquear self.window garantizamos que el hilo de render no esté activo en lockCanvas
         if let Ok(mut win_lock) = self.window.lock() {
             if let Some(curr_win) = *win_lock {
                 if curr_win.0 == window || window.is_null() {
                     *win_lock = None;
+                    if let Ok(mut vd) = self.virt_dims.lock() {
+                        *vd = None;
+                    }
                     unsafe {
                         ANativeWindow_release(curr_win.0);
                     }
@@ -404,6 +493,7 @@ fn render_loop(
 
     let target_frame_duration = Duration::from_nanos(TARGET_FRAME_DURATION_NS);
     let mut last_frame_instant = Instant::now();
+    let mut back_down_consumed = false;
 
     while running.load(Ordering::SeqCst) {
         let frame_start = Instant::now();
@@ -427,7 +517,7 @@ fn render_loop(
 
         let win = active_window.unwrap().0;
 
-        // 2. Procesar eventos táctiles nativos de AInputQueue sin bloqueo
+        // 2. Procesar eventos táctiles y de teclado (Botón/gesto Atrás) de AInputQueue sin bloqueo
         {
             let (win_w, win_h) = dims_arc
                 .lock()
@@ -436,9 +526,7 @@ fn render_loop(
                 .unwrap_or((VIRTUAL_WIDTH as f32, VIRTUAL_HEIGHT as f32));
 
             // Adaptar resolución interna del juego al aspecto físico del dispositivo (100% de pantalla)
-            let aspect = win_w / win_h.max(1.0);
-            let target_virt_h = VIRTUAL_HEIGHT;
-            let target_virt_w = ((target_virt_h as f32 * aspect).round() as usize).max(VIRTUAL_WIDTH);
+            let (target_virt_w, target_virt_h) = compute_virtual_dims(win_w, win_h);
 
             if game.width != target_virt_w || game.height != target_virt_h {
                 game.resize(target_virt_w, target_virt_h);
@@ -470,8 +558,32 @@ fn render_loop(
                                         gh,
                                     );
                                     1
+                                } else if event_type == AINPUT_EVENT_TYPE_KEY {
+                                    let keycode = AKeyEvent_getKeyCode(event);
+                                    let action = AKeyEvent_getAction(event);
+                                    if keycode == AKEYCODE_BACK {
+                                        if action == AKEY_EVENT_ACTION_DOWN {
+                                            if AKeyEvent_getRepeatCount(event) == 0 {
+                                                let consumed = game.on_back_pressed();
+                                                back_down_consumed = consumed;
+                                                if consumed { 1 } else { 0 }
+                                            } else if back_down_consumed {
+                                                1
+                                            } else {
+                                                0
+                                            }
+                                        } else if action == AKEY_EVENT_ACTION_UP {
+                                            let res = if back_down_consumed { 1 } else { 0 };
+                                            back_down_consumed = false;
+                                            res
+                                        } else {
+                                            0
+                                        }
+                                    } else {
+                                        // Permitir que Android procese teclas de sistema (Volumen, etc.)
+                                        0
+                                    }
                                 } else {
-                                    // Permitir que Android procese teclas de sistema (Volumen, Atrás)
                                     0
                                 };
 
@@ -485,17 +597,22 @@ fn render_loop(
             }
         }
 
-        // 3. Actualizar simulación física y lógica de juego
+        // 3. Si la ventana perdió el foco (notificaciones, selector de apps, diálogos),
+        //    evitar rasterizar y postear 60 FPS inútiles a SurfaceFlinger.
+        if !has_focus.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(33));
+            last_frame_instant = Instant::now();
+            continue;
+        }
+
+        // 4. Actualizar simulación física y lógica de juego
         let now = Instant::now();
         let dt = now.duration_since(last_frame_instant).as_secs_f32().clamp(0.0001, 0.1);
         last_frame_instant = now;
 
-        let focused = has_focus.load(Ordering::SeqCst);
-        if focused {
-            game.update(dt);
-        }
+        game.update(dt);
 
-        // 4. Rasterizar el fotograma completo a pixel_buffer ARGB8888
+        // 5. Rasterizar el fotograma completo a pixel_buffer ARGB8888
         let required_len = game.width * game.height;
         if pixel_buffer.len() != required_len {
             pixel_buffer.resize(required_len, 0);
@@ -612,16 +729,7 @@ unsafe fn handle_input_event(
         }
 
         AMOTION_EVENT_ACTION_CANCEL => {
-            let count = AMotionEvent_getPointerCount(event);
-            for i in 0..count {
-                let pointer_id = AMotionEvent_getPointerId(event, i);
-                let raw_x = AMotionEvent_getX(event, i);
-                let raw_y = AMotionEvent_getY(event, i);
-                let x = (raw_x * scale_x).clamp(0.0, virt_w as f32);
-                let y = (raw_y * scale_y).clamp(0.0, virt_h as f32);
-
-                game.on_touch_up(pointer_id, x, y);
-            }
+            game.touch_controls.reset();
         }
 
         _ => {}
@@ -789,6 +897,7 @@ unsafe extern "C" fn on_resume(activity: *mut ANativeActivity) {
     apply_immersive_fullscreen(activity);
     if let Some(engine) = get_engine(activity) {
         engine.is_paused.store(false, Ordering::SeqCst);
+        engine.sync_audio_pause();
     }
 }
 
@@ -807,11 +916,16 @@ unsafe extern "C" fn on_pause(activity: *mut ANativeActivity) {
     log_info!("ANativeActivity::onPause");
     if let Some(engine) = get_engine(activity) {
         engine.is_paused.store(true, Ordering::SeqCst);
+        engine.sync_audio_pause();
     }
 }
 
-unsafe extern "C" fn on_stop(_activity: *mut ANativeActivity) {
+unsafe extern "C" fn on_stop(activity: *mut ANativeActivity) {
     log_info!("ANativeActivity::onStop");
+    if let Some(engine) = get_engine(activity) {
+        engine.is_paused.store(true, Ordering::SeqCst);
+        engine.sync_audio_pause();
+    }
 }
 
 unsafe extern "C" fn on_destroy(activity: *mut ANativeActivity) {
@@ -831,6 +945,7 @@ unsafe extern "C" fn on_window_focus_changed(activity: *mut ANativeActivity, has
     }
     if let Some(engine) = get_engine(activity) {
         engine.has_focus.store(has_focus != 0, Ordering::SeqCst);
+        engine.sync_audio_pause();
     }
 }
 
@@ -850,21 +965,7 @@ unsafe extern "C" fn on_native_window_resized(
 ) {
     log_info!("ANativeActivity::onNativeWindowResized({:p})", window);
     if let Some(engine) = get_engine(activity) {
-        let w = ANativeWindow_getWidth(window) as f32;
-        let h = ANativeWindow_getHeight(window) as f32;
-        if let Ok(mut dims) = engine.window_dims.lock() {
-            *dims = (w.max(1.0), h.max(1.0));
-        }
-
-        let aspect = w / h.max(1.0);
-        let virt_h = VIRTUAL_HEIGHT;
-        let virt_w = ((virt_h as f32 * aspect).round() as usize).max(VIRTUAL_WIDTH);
-        ANativeWindow_setBuffersGeometry(
-            window,
-            virt_w as i32,
-            virt_h as i32,
-            WINDOW_FORMAT_RGBA_8888,
-        );
+        engine.resize_window(window);
     }
 }
 
