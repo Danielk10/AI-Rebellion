@@ -1,5 +1,7 @@
 # 🤖 Directiva Operativa de IA Rebellion para Agentes Antigravity / Gemini
 
+> Consulta primero [PLAN.md](PLAN.md) para conocer la versión, los cambios, las pruebas realizadas y los pendientes de la RC2.
+
 > **Destinatario:** Este documento es el manual de procedimiento estándar para cualquier Agente de IA (Antigravity CLI, Gemini CLI) que trabaje en el repositorio `AI-Rebellion`.
 > **Filosofía del Proyecto:** IA Rebellion es un arcade shmup espacial con **arquitectura 100% nativa en Rust** (`android.app.NativeActivity` estilo Whisk3D), eliminando capas intermedias de Java/JNI en el bucle caliente para lograr latencia cero, 60 FPS estables y renderizado directo sobre `ANativeWindow`.
 
@@ -105,9 +107,8 @@ El empaquetado del APK se realiza con Gradle Wrapper aislando cachés (`/tmp/.gr
 # 1. Instalar APK en el dispositivo (si hay error de firma previa, desinstalar primero)
 adb -s localhost:5555 install -r /tmp/ai_rebellion/outputs/apk/debug/app-debug.apk
 
-# En caso de error "INSTALL_FAILED_UPDATE_INCOMPATIBLE":
-adb -s localhost:5555 uninstall com.diamon.iarebellion
-adb -s localhost:5555 install /tmp/ai_rebellion/outputs/apk/debug/app-debug.apk
+# INSTALL_FAILED_UPDATE_INCOMPATIBLE indica una firma distinta.
+# Conservar la app y sus datos hasta conseguir un APK firmado con la clave anterior.
 
 # 2. Iniciar la actividad nativa
 adb -s localhost:5555 shell monkey -p com.diamon.iarebellion -c android.intent.category.LAUNCHER 1
@@ -126,10 +127,10 @@ adb-phone screenshot /tmp/captura_gameplay.png
 apksigner verify --verbose --print-certs /tmp/ai_rebellion/outputs/apk/release/app-release.apk
 
 # Publicar pre-release adjuntando el APK desde /tmp
-gh release create v1.0.0-rc1 \
+gh release create v1.0.0-rc2 \
   /tmp/ai_rebellion/outputs/apk/release/app-release.apk \
   --prerelease \
-  --title "AI Rebellion v1.0.0-rc1" \
+  --title "AI Rebellion v1.0.0-rc2" \
   --generate-notes
 ```
 
@@ -137,11 +138,11 @@ gh release create v1.0.0-rc1 \
 
 ## 🏛️ 6. Arquitectura del Proyecto (Estilo Whisk3D / NativeActivity)
 
-* **17 Módulos Rust (`app/src/main/rust/src/`):** `lib`, `native_activity`, `game` (13 estados `GameState`), `renderer`, `portraits`, `story`, `ui`, `level`, `player`, `commando`, `enemy` (17 arquetipos), `enemy_render`, `boss` (8 jefes multi-parte), `bullet` (10 tipos), `audio` (2A03+ Natsume, 16 pistas, 25 SFX, AAudio), `touch` (exclusión mutua estricta) y `multiplayer`.
+* **22 Módulos Rust (`app/src/main/rust/src/`):** `lib`, `armor`, `menu`, `bluetooth`, `campaign`, `scenery`, `native_activity`, `game` (15 estados `GameState`), `renderer`, `portraits`, `story`, `ui`, `level`, `player`, `commando`, `enemy` (17 arquetipos), `enemy_render`, `boss` (8 jefes multi-parte), `bullet` (10 tipos), `audio` (2A03+ Natsume, 16 pistas, 25 SFX, AAudio), `touch` (exclusión mutua estricta) y `multiplayer`.
 * **Punto de Entrada:** `ANativeActivity_onCreate` exportado en `native_activity.rs` y re-exportado en `lib.rs`.
 * **Superficie de Render:** Volcado directo a `ANativeWindow_Buffer` respetando `stride`, con resolución virtual dinámica (`max(960, round(540 * aspect)) × 540`) y protección de `window_dims`/`virt_dims` frente a ecos de `on_native_window_resized`.
 * **Entrada y Ciclo de Vida:** Lectura directa de `AInputQueue` (`AMotionEvent` + `AKEYCODE_BACK`) y pausa automática de render/audio al perder foco (`has_focus`).
-* **Cero Java en Caliente:** `java.srcDirs = []` en `app/build.gradle`; la única invocación JNI puntual ocurre en el ciclo de vida dentro de `apply_immersive_fullscreen()` (`setSystemUiVisibility` / `WindowInsetsController` en API ≥ 30).
+* El motor Rust usa JNI para pantalla inmersiva, autorización de dispositivos cercanos y acceso a Bluetooth. Los sockets funcionan fuera del bucle de simulación.
 
 ---
 
@@ -149,7 +150,7 @@ gh release create v1.0.0-rc1 \
 
 Antes de introducir cambios estructurales importantes, consulta:
 - [`GUIA_DESARROLLO_CLOUD_SHELL_TMP.md`](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md): Provisionamiento en `/tmp`, stack verificado, firma Release, mapa de scripts, `cargo test` con `.stubs/` y troubleshooting.
-- [`GUIA_DESARROLLO_RUST_ANDROID.md`](GUIA_DESARROLLO_RUST_ANDROID.md): Especificaciones completas de los 17 módulos, fórmulas táctiles, cámara, jefes multi-parte, narrativa/retratos, sintetizador 2A03+ y protocolo multijugador.
+- [`GUIA_DESARROLLO_RUST_ANDROID.md`](GUIA_DESARROLLO_RUST_ANDROID.md): Especificaciones completas de los 22 módulos, fórmulas táctiles, cámara, jefes multi-parte, narrativa/retratos, sintetizador 2A03+ y protocolo multijugador.
 - [`README.md`](README.md): Resumen público del proyecto, campaña, controles y capturas.
 - `GUIA_AGENTE_ANTIGRAVITY_ADB.md` (en `$HOME`): Manual operativo de ADB y túnel Termux.
 

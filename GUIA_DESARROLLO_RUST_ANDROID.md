@@ -1,7 +1,7 @@
 # Guía de Desarrollo, Compilación y Especificaciones Técnicas: AI Rebellion (Rust + Android)
 
 > **IA Rebellion: Final Mission Cyber Assault** es un arcade shmup espacial con arquitectura **100% nativa en Rust** (`android.app.NativeActivity`), inspirado en las mecánicas de combate, narrativa Famicom y satélites orbitales de **Final Mission / S.C.A.T.** (Natsume Japón, 1990) y el horror biomecánico de **Abadox** (1989).
-> Este documento reúne la especificación técnica completa del motor implementado: arquitectura de los **17 módulos Rust**, los **13 estados de `GameState`**, la máquina de estados táctil con exclusión mutua estricta, el rasterizador vectorial SDF y cámara lineal pura, la campaña de 8 fases y jefes multi-parte, el sistema compartido de interfaz/narrativa/retratos (`ui.rs`, `story.rs`, `portraits.rs`), el sintetizador híbrido 2A03+ sobre AAudio, el estado real del protocolo multijugador y los flujos de compilación ARM64 con alineación de 16 KB.
+> Este documento reúne la especificación técnica completa del motor implementado: arquitectura de los **22 módulos Rust**, los **15 estados de `GameState`**, la máquina de estados táctil con exclusión mutua estricta, el rasterizador vectorial SDF y cámara lineal pura, la campaña de 8 fases y jefes multi-parte, el sistema compartido de interfaz/narrativa/retratos (`ui.rs`, `story.rs`, `portraits.rs`), el sintetizador híbrido 2A03+ sobre AAudio, el estado real del protocolo multijugador y los flujos de compilación ARM64 con alineación de 16 KB.
 
 ![Captura de Gameplay en Dispositivo Real (TECNO BF7)](docs_gameplay_screenshot.png)
 
@@ -24,13 +24,13 @@ El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física 
                    │ Lectura Directa  │ Volcado Stride │ Streaming PCM
                    ▼                  │ ARGB -> RGBA   │ 44.1 kHz Stereo
  ┌────────────────────────────────────┴────────────────┴─────────────────┐
- │          MOTOR NATIVO EN RUST — 17 MÓDULOS (libai_rebellion.so)       │
+ │          MOTOR NATIVO EN RUST — 22 MÓDULOS (libai_rebellion.so)       │
  │                                                                       │
  │  Entrada C ABI y Ciclo de Vida:                                       │
  │  • lib.rs + native_activity.rs (ANativeActivity_onCreate, foco, BACK) │
  │                                                                       │
  │  Simulación, Nivel, Entidades y Control (NativeRenderThread, 60 FPS): │
- │  • game.rs (13 GameState) • touch.rs (Exclusión Mutua) • level.rs     │
+ │  • game.rs (15 GameState) • touch.rs (Exclusión Mutua) • level.rs     │
  │  • player.rs • enemy.rs (17 tipos) • boss.rs (8 jefes) • bullet.rs    │
  │  • multiplayer.rs (Serialización binaria PlayerInput / PlayerSync)    │
  │                                                                       │
@@ -43,27 +43,32 @@ El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física 
  └───────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1.1 Mapa Completo de los 17 Módulos Rust (`app/src/main/rust/src/`)
+### 1.1 Mapa Completo de los 22 Módulos Rust (`app/src/main/rust/src/`)
 
 | # | Módulo | Responsabilidad en el motor |
 | :-: | :--- | :--- |
-| **1** | `lib.rs` | Declara los 16 submódulos públicos y re-exporta `ANativeActivity_onCreate`. |
+| **1** | `lib.rs` | Declara los 21 submódulos y re-exporta `ANativeActivity_onCreate`. |
 | **2** | `native_activity.rs` | Punto de entrada C ABI, `NativeEngine`, hilos `NativeRenderThread` y `NativeAudioThread`, `ANativeWindow` con corrección de stride, `AInputQueue` (táctil + `AKEYCODE_BACK`), protección de dimensiones físicas (`window_dims`/`virt_dims`), pausa por pérdida de foco y `apply_immersive_fullscreen()`. |
-| **3** | `game.rs` | Bucle maestro de los 13 estados `GameState`, colisiones físicas/proyectiles, auto-aim satelital prioritario (`0.45x`), radio beats con *typewriter*, flujo de campaña/reintento, pausa y puente con audio/multijugador. |
+| **3** | `game.rs` | Bucle maestro de los 15 estados `GameState`, colisiones físicas/proyectiles, auto-aim satelital prioritario (`0.45x`), radio beats con *typewriter*, flujo de campaña/reintento, pausa y puente con audio/multijugador. |
 | **4** | `renderer.rs` | Rasterizador vectorial SDF por software, resolución virtual dinámica (`virt_w × 540`), 8 biomas + cámaras interiores, fuente bitmap 5×7 con español completo (`ÁÉÍÓÚÜÑ¡¿`), menús, HUD y sistema de partículas/estrellas. |
-| **5** | `portraits.rs` | Motor de arte vectorial recortado (`Clip` estricto sin heap): 8 retratos tácticos con animación de habla, 4 ilustraciones de prólogo, 3 del epílogo, mapa interactivo del Sistema Solar y caja de diálogo *typewriter*. |
+| **5** | `portraits.rs` | Motor de arte vectorial recortado (`Clip` estricto sin heap): 10 retratos tácticos con animación de habla, 4 ilustraciones de prólogo, 3 del epílogo, mapa interactivo del Sistema Solar y caja de diálogo *typewriter*. |
 | **6** | `story.rs` | Narrativa `'static` en español (cero heap): lore del año 2099, 4 perfiles `OPERATORS`, 4 `PROLOGUE_SLIDES`, 8 `STAGE_DOSSIERS`, alertas `mid_stage_alert`, 3 `ENDING_SLIDES` y `CREDITS_LINES`. |
 | **7** | `ui.rs` | Fuente única de verdad geométrica (`Rect`): paleta táctica, 4 layouts de menús, 5 layouts cinemáticos y geometría del HUD (barra del jefe, avisos, banners y botón único de Pausa). |
-| **8** | `level.rs` | Cámara lineal pura estilo Final Mission (`turn_timer = 0.35s`), 4 `StagePhase`, 8 `ObstacleStyle`, transiciones suaves (`horiz_scroll_x`, `shaft_scroll_y`, `shaft_blend`, `chamber_blend`, `turn_hint`), pulsos `event_*`, cámara interior `inside_chamber`, `get_player_bounds` y oleadas por bioma. |
+| **8** | `level.rs` | Cámara lineal pura estilo Final Mission (`turn_timer = 0.72s`), 4 `StagePhase`, 8 `ObstacleStyle`, transiciones suaves (`horiz_scroll_x`, `shaft_scroll_y`, `shaft_blend`, `chamber_blend`, `turn_hint`), pulsos `event_*`, cámara interior `inside_chamber`, `get_player_bounds` y oleadas por bioma. |
 | **9** | `player.rs` | Exosuit del jugador, 4 armas × 3 niveles (`WeaponType`), loadouts del Escuadrón EXO (`Arnold`, `Sigourney`, `Jax`, `Orion`), 2 satélites bivalvos (interpolación `16.0 * dt`), giro 3D `facing_scale`, `flight_pitch`, `is_backpedaling` y `recoil_anim`. |
 | **10** | `commando.rs` | Renderizado vectorial SDF del Exosuit con giro 3D continuo, toberas vectoriales con plumas de plasma, pose de contra-empuje, retroceso reactivo, 4 paletas de escuadrón y modo compacto `draw_modern_commando_opts`. |
 | **11** | `enemy.rs` | 17 `EnemyType`, 5 `EnemyAnchor`, 7 `ItemType` con magnetismo de cápsulas, escudo frontal bloqueador `is_hit_blocked_by_front_shield` (±70°), 3 variantes de `CyberFlyingFish` y explosión final de 4 esporas en `AbadoxOrbitalCell`. |
 | **12** | `enemy_render.rs` | Renderizador SDF especializado para los 17 arquetipos con rotación continua por `heading`, luces volumétricas cuadráticas y telégrafos visuales. |
 | **13** | `boss.rs` | 8 `BossId` multi-fase (3 fases por jefe) y multi-parte (`BossPart` destructibles), `damage_part_or_core` (25% vibración + 12% bonus ruptura), telégrafos `telegraph_kind 1..4`, `pending_minions`, `cloak_alpha` y `dash_offset_x`. |
 | **14** | `bullet.rs` | 4 `BulletOwner`, 10 `BulletType`, perforación láser `pierce_count`, ondulación sinusoidal `new_wavy`, guiado de `HomingMissile`/`EnemyHoming`/`GravityOrb` y culling acotado `update_bounded`. |
-| **15** | `audio.rs` | Sintetizador Híbrido 2A03+ estilo Natsume (5 canales + eco estéreo, 16 pistas `MusicTrack`, 25 `SoundEffect` paneados, *pause ducking* LPF, bloqueador DC, soft limiter `x / sqrt(1 + x^2)`) y carga dinámica `dlopen("libaaudio.so")` con recuperación de stream. |
+| **15** | `audio.rs` | Sintetizador Híbrido 2A03+ estilo Natsume (5 canales + eco estéreo, 16 pistas `MusicTrack`, 25 `SoundEffect` paneados, silencio en pausa, bloqueador DC, soft limiter `x / sqrt(1 + x^2)`) y carga dinámica `dlopen("libaaudio.so")` con recuperación de stream. |
 | **16** | `touch.rs` | Máquina de estados multitáctil pura sin botones de combate: dedo 1 arrastre 1:1 + auto-disparo; dedo 2 exclusión mutua estricta (satélites 360°, flick 180°, doble toque EMP); relevo automático y `reset()`. |
-| **17** | `multiplayer.rs` | Gestor Host/Client de hasta 4 jugadores y codificación binaria compacta de `PacketType::PlayerInput` (`3`) y `PacketType::PlayerSync` (`4`). |
+| **17** | `multiplayer.rs` | Sala, validación de paquetes y simulación cooperativa sincronizada. |
+| **18** | `bluetooth.rs` | Permisos de Android, dispositivos vinculados y canales RFCOMM por JNI. |
+| **19** | `campaign.rs` | Perfil, guardado, objetivos y ocho logros locales. |
+| **20** | `menu.rs` | Portada, selección de operador y logros. |
+| **21** | `scenery.rs` | Transiciones, tormenta, invasión y ventanales de la cámara del jefe. |
+| **22** | `armor.rs` | Blindaje de cada jefe y guía de las salvas de fase. |
 
 ### 1.2 Pipeline Directo de Volcado a `ANativeWindow` con Corrección de Stride
 Rust interactúa directamente con el búfer de píxeles asignado por `SurfaceFlinger` en formato `WINDOW_FORMAT_RGBA_8888`. Para adaptarse a los requerimientos de alineación de GPU ARM64 ($stride \ge width$), cada fotograma se bloquea, permuta canales ARGB (`0xAARRGGBB`) a RGBA little-endian (`0xAABBGGRR`) y se publica sin copias intermedias:
@@ -129,23 +134,25 @@ En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloquean
 4. **Pausa térmica por pérdida de foco (`has_focus` + `sync_audio_pause()`):**
    Cuando el usuario abre el panel de notificaciones, el selector de apps o un diálogo del sistema (`on_window_focus_changed(0)`), `sync_audio_pause()` silencia/pausa el stream AAudio (`is_paused || !has_focus`) y `render_loop` entra en reposo térmico de `33 ms` evitando rasterizar y postear fotogramas inútiles a SurfaceFlinger (en `onPause`/`onStop` el reposo es de `50 ms`, y sin ventana activa de `100 ms`).
 
-### 1.5 Los 13 Estados Reales de `GameState` (`game.rs`)
+### 1.5 Los 15 Estados Reales de `GameState` (`game.rs`)
 
 | # | Estado `GameState` | Comportamiento, duración y pista musical asociada |
 | :-: | :--- | :--- |
-| **1** | `TitleMenu` | Menú principal táctico (*DIAMON BLACK PRESENTS — IA REBELLION*) con acceso a Campaña (vía Prólogo), Multijugador y Ajustes. Pista: `TitleTheme`. |
+| **1** | `TitleMenu` | Continuar, nueva partida, cooperativo, logros y ajustes. |
 | **2** | `Prologue` | Intro cinematográfica estilo Famicom de **4 actos** en español con ilustración panorámica, retrato animado y texto *typewriter* (`OMITIR` / `SIGUIENTE` o avance automático). Pista: `PrologueTheme`. |
-| **3** | `MultiplayerMenu` | Selección de rol (`HOST` / `CLIENT`) y de operador del Escuadrón EXO (`1P–4P`) con vista previa del Exosuit y stats. |
+| **3** | `MultiplayerMenu` | Creación de sala y selección de teléfono vinculado y plaza. |
 | **4** | `SettingsMenu` | Interruptores instantáneos de **Música** y **SFX** (retorna a `TitleMenu` o `Paused` según `settings_from_pause`). |
-| **5** | `StageIntro` | Briefing táctico (`3.8 s` o toque tras `0.4 s`): mapa del Sistema Solar, dossier del sector, bahía de lanzamiento del comando y transmisión de radio. Pista: `StageIntroFanfare`. |
+| **5** | `StageIntro` | Briefing táctico (`3.8 s` o toque tras `0.6 s`): mapa del Sistema Solar, dossier del sector, bahía de lanzamiento del comando y transmisión de radio. Pista: `StageIntroFanfare`. |
 | **6** | `InGame` | Desplazamiento multidireccional, combate, alertas de radio a mitad de fase (`mid_stage_alert`) y transición a cámara interior. Pista: `Stage(1..=8)`. |
 | **7** | `BossIntro` | Presentación del jefe (`3.2 s`): entra a su posición de anclaje sin disparar ni invocar esbirros, se muestra su barra de vida y transmisión de alerta; el jugador puede posicionarse. Pista: `BossTheme` o `FinalBossTheme` (Fase 8). |
 | **8** | `BossBattle` | Combate multi-fase y multi-parte contra el jefe del sector con telégrafos, esbirros y colisiones físicas. |
 | **9** | `BossDying` | Secuencia de colapso (`2.6 s`): cadena de explosiones cada `0.18 s` sobre partes y núcleo, explosión final y bonificación `10000 * stage + HP * 50 + EMP * 1000`. |
-| **10** | `Paused` | Menú superpuesto con *pause ducking* musical (LPF suave), `REANUDAR`, `AUDIO`, `MENÚ PRINCIPAL` y botón `[X]`; recuerda `paused_return_state` (`InGame`, `BossIntro` o `BossBattle`). |
-| **11** | `StageClear` | Celebración de sector liberado (`4.2 s` o toque tras `0.5 s`) con radio de cierre y avance al siguiente planeta. Pista: `StageClear`. |
+| **10** | `Paused` | Congela la simulación y silencia el audio. Conserva el estado y el tiempo de la escena. |
+| **11** | `StageClear` | Celebración de sector liberado (`4.2 s` o toque tras `0.7 s`) con radio de cierre y avance al siguiente planeta. Pista: `StageClear`. |
 | **12** | `GameOver` | Tarjeta táctica con dos botones grandes: **`CONTINUAR FASE`** (reintento inmediato del sector actual, estilo Final Mission) y **`MENÚ PRINCIPAL`**. Pista: `GameOver`. |
 | **13** | `Victory` | Epílogo heroico de **3 diapositivas ilustradas** (`ENDING_SLIDES`) seguido por la pantalla final de créditos (`CREDITS_LINES`) y rango alcanzado. Pista: `VictoryEnding`. |
+| **14** | `Operators` | Elige piloto para la campaña individual. |
+| **15** | `Awards` | Consulta los logros locales. |
 
 ---
 
@@ -274,8 +281,7 @@ $$(x_{sat,k}, y_{sat,k}) = (P_x + \cos\theta_{orb,k} \cdot 46.0,\; P_y + \sin\th
 - **Retroceso reactivo (`recoil_anim`):** Desplaza fusil y hombro en cada disparo con decaimiento `14.0 * dt`, acompañado por toberas vectoriales basculantes y plumas de plasma reactivas al `flight_thrust`.
 
 ### 3.3 Cámara Lineal Pura y Transiciones Suaves (`level.rs`)
-Siguiendo el diseño exacto de *Final Mission* en NES, la cámara nunca mezcla ejes diagonales:
-- **Giro ortogonal en dos tiempos (`turn_timer = 0.35 s`):** Al cruzar un hito de `phase_transitions()`, la cámara frena a velocidad `(0, 0)`, espera `0.35 s` con `pending_phase` y arranca limpiamente en el nuevo eje (`HorizontalRight`, `AscendUp`, `DescendDown` o `BossEncounter`), eliminando cualquier deriva residual.
+El eje de marcha cambia en el mismo paso de simulación que el hito de `phase_transitions()`. El barrido visual en `scenery.rs` dura 0,72 s. La distancia sigue aumentando a la velocidad configurada para el sector.
 - **Variables de transición suave compartidas con `renderer.rs`:**
   - `horiz_scroll_x`: scroll acumulado únicamente en tramos horizontales (mantiene inmune el paralaje exterior durante ascensos/descensos en pozos).
   - `shaft_scroll_y`: scroll vertical dentro del pozo activo.
@@ -378,7 +384,7 @@ Todos los textos y perfiles viven en constantes `'static` con **cero asignacione
 
 ### 5.3 Motor Vectorial Recortado `Clip` (`portraits.rs`)
 `portraits.rs` implementa primitivas vectoriales recortadas estrictamente al rectángulo destino y a los límites del framebuffer (`Clip`), garantizando cero pánicos incluso con rectángulos degenerados o fuera de pantalla. Expone **5 métodos públicos inmutables en `impl Renderer`**:
-1. `draw_portrait`: 8 retratos vectoriales (`Arnold`, `Sigourney`, `Jax`, `Orion`, `CmdrVance`, `DrKros`, `NyxOvermind`, `BossAlert`) con visor, marco táctico y animación reactiva `speaking`.
+1. `draw_portrait`: 10 retratos vectoriales (`Arnold`, `Sigourney`, `Jax`, `Orion`, `CmdrVance`, `DrKros`, `NyxOvermind`, `BossAlert`) con visor, marco táctico y animación reactiva `speaking`.
 2. `draw_prologue_art`: 4 escenas panorámicas del prólogo (`EarthOrbitFall`, `RuinedCityAttack`, `NyxAwakening`, `ExoSquadLaunch`).
 3. `draw_ending_art`: 3 escenas panorámicas del epílogo (colapso de la singularidad, regreso del escuadrón, amanecer sobre la Tierra).
 4. `draw_solar_route_map`: mapa táctico de los 8 sectores con órbita, tramos completados animados con pulso, planeta activo resaltado en oro y etiquetas antisolapamiento.
@@ -410,33 +416,22 @@ Inspirado en el chip Ricoh 2A03 de Famicom y las composiciones de Natsume (*Fina
   - *Estado, táctica y alertas (6):* `PlayerHit`, `PlayerDeath`, `BossAlarm`, `SatelliteLock`, `ThrusterBurst`, `PhaseWarning`.
   - *Interfaz y radio (4):* `DialogueBlip`, `UiMove`, `UiConfirm`, `UiBack`.
 
-### 6.3 Procesado Maestro, *Pause Ducking* y Enlace Dinámico AAudio
+### 6.3 Procesado Maestro, pausa y Enlace Dinámico AAudio
 - **Sin `powf` ni `libm` en caliente:** Búsqueda O(1) en `MIDI_FREQ_TABLE[128]` y aproximación parabólica `fast_sin` (error $< 0.001$).
-- **Transiciones sin clics y *Pause Ducking*:** Los cambios de pista aplican *fade-out / switch / fade-in* suave. Al pausar (`set_paused_duck(true)`), el bus musical reduce su ganancia y atraviesa un filtro LPF suave mientras los SFX de interfaz permanecen completamente nítidos.
+- Al pausar, `set_paused(true)` vacía los efectos y el mezclador genera silencio sin avanzar la síntesis. Al perder el foco también se suspende el flujo de AAudio.
 - **Bloqueador de DC y Soft Limiter:**
   $$y_{dc}[n] = x[n] - x[n-1] + 0.995 \cdot y_{dc}[n-1], \qquad y_{out} = \frac{x}{\sqrt{1 + x^2}}$$
 - **Enlace dinámico `dlopen("libaaudio.so")` sin crate `libc`:** `audio.rs` declara `extern "C" { fn dlopen/dlsym/dlclose }` directamente, abre un stream `AAUDIO_FORMAT_PCM_I16` estéreo en modo `AAUDIO_PERFORMANCE_MODE_LOW_LATENCY` (`BUFFER_FRAMES = 512`, `~11.6 ms` a 44.1 kHz), consulta la tasa real de hardware con `AAudioStream_getSampleRate` y **reabre automáticamente el stream** si `AAudioStream_write < 0` (por ejemplo, al conectar o desconectar auriculares cableados o Bluetooth).
 
 ---
 
-## 7. Protocolo Multijugador (`multiplayer.rs`)
+## 7. Cooperativo Bluetooth
 
-Es importante distinguir claramente entre la implementación actual en `multiplayer.rs` / `game.rs` y la arquitectura objetivo de red inalámbrica:
+La partida en estrella admite a P1 y tres invitados. Cada invitado se vincula a P1 en Android y usa un UUID RFCOMM distinto según la plaza. El permiso `BLUETOOTH_CONNECT` en Android 12 y posteriores se solicita desde el hilo principal. La lista muestra solo dispositivos ya vinculados. Los hilos de lectura y escritura de cada socket utilizan colas acotadas.
 
-### 7.1 Implementado Actualmente en el Motor
-- **`MultiplayerManager` (`multiplayer.rs`):** Gestiona el rol (`is_host`), el identificador local (`0..=3`), la máscara `connected_players: [bool; 4]` y el búfer binario `outgoing_buffer` (512 bytes) con 2 paquetes serializados activamente:
+Cada paquete tiene 40 bytes. La cabecera contiene la marca X, la versión 2, el tipo, la máscara de plazas y un contador de 32 bits en orden little endian. Los 32 bytes restantes admiten cuatro mandos de 8 bytes con coordenadas, ángulo, banderas y reserva. El anfitrión recibe `HELLO` y distribuye `LOBBY`. Recoge `INPUT` y transmite `TICK`, `PAUSE`, `RESUME` o `RETRY` a 30 Hz. Cada máquina simula dos pasos de 1/60 s por paquete con un área común de 960 × 540. En solitario la anchura se adapta al teléfono.
 
-| Byte 0 (`PacketType`) | Nombre | Carga útil serializada | Notas de implementación |
-| :---: | :--- | :--- | :--- |
-| `0x03` | `PlayerInput` | `pid (u8), mx (i8), my (i8), flags (u8)`<br>*bit 0: fuego, bit 1: bomba EMP, bit 2: `sat_lock`* | Ejes normalizados `[-1.0, 1.0]` escalados a `[-127, 127]`. |
-| `0x04` | `PlayerSync` | `pid (u8), x (u16 LE), y (u16 LE), hp (u8), weapon (u8), score (u32 LE)` | `x` acotado a `0..3000`, `y` a `0..2000`, `hp` con **clamp `0.0..120.0`** (soporta los 110 HP de Arnold). |
-
-- En partida, `game.rs` permite elegir operador y rol desde `MultiplayerMenu`, despliega formación táctica de compañeros de escuadrón y alimenta `encode_input_packet` / `encode_player_sync`.
-
-### 7.2 Arquitectura Objetivo / Hoja de Ruta Futura
-Para completar el juego cooperativo/versus en dispositivos físicos separados queda pendiente conectar `outgoing_buffer` a sockets **Bluetooth RFCOMM** (perfil SPP `00001101-0000-1000-8000-00805F9B34FB`) y ampliar `PacketType` al protocolo completo de 8 paquetes añadiendo `0x00 Ping`, `0x01 JoinRequest`, `0x02 JoinAccept`, `0x05 FireEvent`, `0x06 BombEvent` y `0x07 StageSync`.
-
----
+La pérdida de enlace, la saturación de una cola de salida o un paquete de juego fuera de secuencia cierran la sesión. No hay reconexión en caliente. Las pruebas con canales en memoria cubren la sala, los cuatro jugadores, la pausa y el cierre. Consulta [PLAN.md](PLAN.md) para la cobertura de hardware.
 
 ## 8. Procedimientos de Compilación y Despliegue
 
@@ -515,5 +510,5 @@ adb-phone screenshot /tmp/captura_gameplay.png
 * **Dispositivo de Prueba:** TECNO BF7 / SPARK Go 2023 (Android 12, 4 núcleos ARM64 Cortex-A53, pantalla `1612×720` con cutout).
 * **Stack Verificado:** AGP `9.5.1`, Gradle `9.9.1`, `compileSdk`/`targetSdk` `37`, `minSdk` `23`, Build-Tools `37.0.0`, NDK `30.0.14904198`, Java `11`, Rust `stable` Edition `2021`.
 * **Binario:** `libai_rebellion.so` (`AArch64`, `Type: DYN`, todos los segmentos `LOAD` en `Align 0x4000`).
-* **Rendimiento:** 60 FPS estables, respuesta táctil `< 16 ms` y latencia AAudio `~11.6 ms` (`512` frames estéreo).
+* El motor tiene un objetivo de 60 FPS. La RC2 requiere mediciones sostenidas de rendimiento y latencia en hardware.
 * **Directiva Operativa:** Los agentes Antigravity / Gemini deben seguir el flujo documentado en [`GEMINI.md`](GEMINI.md) y [`GUIA_DESARROLLO_CLOUD_SHELL_TMP.md`](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md), respetando siempre la arquitectura `NativeActivity` y la alineación de 16 KB.

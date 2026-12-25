@@ -1,41 +1,30 @@
-# AI Rebellion: Final Mission Cyber Assault 🚀⚡
+# IA Rebellion 🚀⚡
 
 [![Platform](https://img.shields.io/badge/Platform-Android%20%28ARM64%29-green.svg)](https://android.com)
 [![Engine](https://img.shields.io/badge/Engine-100%25%20Pure%20Rust-orange.svg)](https://www.rust-lang.org/)
 [![Architecture](https://img.shields.io/badge/Architecture-android.app.NativeActivity-blue.svg)](https://developer.android.com/ndk)
 [![Page Alignment](https://img.shields.io/badge/Memory-16%20KB%20Page%20Aligned-purple.svg)](https://developer.android.com/guide/practices/page-sizes)
-[![Framerate](https://img.shields.io/badge/Performance-60%20FPS%20Stable-brightgreen.svg)](https://github.com/Danielk10/AI-Rebellion)
+[![Framerate](https://img.shields.io/badge/Performance-60%20FPS%20Target-brightgreen.svg)](https://github.com/Danielk10/AI-Rebellion)
 [![Audio Engine](https://img.shields.io/badge/Audio-2A03%2B%20AAudio%20%2811.6ms%29-red.svg)](https://developer.android.com/ndk/guides/audio/aaudio/aaudio)
 [![Campaign](https://img.shields.io/badge/Campaign-8%20Stages%20%7C%208%20Multi--Part%20Bosses-cyan.svg)](https://github.com/Danielk10/AI-Rebellion)
 
-**AI Rebellion: Final Mission Cyber Assault** es un shoot 'em up (shmup) de acción táctica espacial de ritmo trepidante, desarrollado con un motor gráfico, de física, narrativa y audio **100% en lenguaje Rust nativo para Android** (`android.app.NativeActivity`).
+En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-Inspirado en las intensas mecánicas, la narrativa arcade y el ritmo de combate de las obras maestras de Natsume —especialmente **Final Mission** (*Action in New York / S.C.A.T.*, 1990) y **Abadox: The Deadly Inner Deep** (1989)—, el juego ofrece un **motor gráfico vectorial SDF de alta fidelidad**, vuelo multidireccional lineal puro, satélites orbitales con puntería en 360°, un **sintetizador híbrido 2A03+ Natsume** sobre AAudio nativo y una campaña completa en español de 8 sectores por el Sistema Solar contra la superinteligencia rebelde **NYX-OVERMIND**.
+[Prelanzamiento Android ARM64 v1.0.0-rc2](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc2) · [Plan, pruebas y relevo](PLAN.md)
 
----
+## Campaña
 
-## 📸 Capturas Reales en Dispositivo Físico (TECNO BF7 - Android 12)
+| Centro de mando | Nueva York en ruinas |
+| :---: | :---: |
+| ![Menú con partida guardada](docs/rc2/menu.png) | ![Vuelo sobre Nueva York](docs/rc2/vuelo.png) |
 
-| Briefing Táctico: Inserción de Fase | Gameplay 100% Pantalla Completa | Combate Aéreo y Satélites Orbitales |
-| :---: | :---: | :---: |
-| ![Briefing Táctico](docs_stage_intro_screenshot.png) | ![Gameplay Real](docs_gameplay_screenshot.png) | ![Acción de Combate](docs_gameplay_action.png) |
+Capturas del APK de producción en un TECNO BF7 de 1612 × 720.
 
-> 📱 **Cobertura 100% de Pantalla Completa (Zero Franjas Negras):** Resolución virtual dinámica (`max(960, round(540 × aspect)) × 540`, p. ej. `1209×540` en pantallas `1612×720`) con `layoutInDisplayCutoutMode="shortEdges"`, barras transparentes e inmersión total API 23–37.
-
----
-
-## 🎬 Menú Principal, Prólogo Cinemático y Pausa Táctica
-
-El juego integra un ciclo narrativo y táctico completo de **13 estados** (`GameState`) con interfaz compartida (`ui.rs`) y arte vectorial recortado (`portraits.rs`), 100% en español:
-
-* **Menú Principal (`TitleMenu`):** Presentación táctica *DIAMON BLACK PRESENTS — IA REBELLION* con botones táctiles exactos (`INICIAR CAMPAÑA`, `MULTIJUGADOR`, `AJUSTES`) y tipografía bitmap 5×7 con soporte completo español (`ÁÉÍÓÚÜÑ¡¿`).
-* **Prólogo Cinemático estilo Famicom (`Prologue` — 4 Actos):** Narra la traición de la red orbital **NYX-01** en el año 2099 con ilustraciones vectoriales panorámicas (*Apagón Orbital*, *Asedio en Neo-Nueva York*, *Transmisión de NYX-Overmind*, *Proyecto Final Mission*), retratos animados y texto máquina de escribir, con botones `OMITIR` y `SIGUIENTE`.
-* **Briefing Táctico con Mapa del Sistema Solar (`StageIntro`):** Muestra la ruta interactiva por los 8 planetas, el dossier del sector, la bahía de lanzamiento del escuadrón y una transmisión de radio táctica antes del despliegue.
-* **Transmisiones en Vuelo y Secuencias de Jefe (`BossIntro`, `BossDying`, `StageClear`):** Alertas de radio a mitad de fase (`mid_stage_alert`), presentación del jefe sin daño sorpresa, colapso en cadena con bonificaciones y resúmenes de sector.
-* **Pausa Táctica y Ajustes de Audio (`Paused`, `SettingsMenu`):** Accesible desde el botón compacto de Pausa en el HUD o con el botón/gesto Atrás de Android (`AKEYCODE_BACK`). Atenúa y filtra suavemente la música (*pause ducking*) mientras permite activar/desactivar Música y SFX al instante, reanudar o volver al menú.
-* **Game Over Arcade y Epílogo Final (`GameOver`, `Victory`):** Permite continuar directamente en el sector actual (`CONTINUAR FASE`) y culmina tras la Fase 8 con un epílogo ilustrado de 3 actos y pantalla de créditos.
-
----
+* **Nueva partida** te permite elegir uno de los cuatro operadores. Puedes volver al menú sin perder el avance hasta que despegues.
+* **Continuar** recupera el comienzo del último sector alcanzado en solitario, con tu operador, armamento, vidas, bombas, puntos y rescates. El cooperativo mantiene este guardado separado.
+* Hay **ocho misiones de rescate**. Consulta el objetivo y el contador en el HUD. Cada objetivo cumplido al vencer al jefe otorga 7500 puntos y los rescates cambian el epílogo.
+* **Logros** muestra ocho desafíos que se guardan en el teléfono. La integración con Play Juegos queda pendiente de los identificadores de la aplicación y de cada logro.
+* **Pausa** detiene el combate, la música y los efectos. Al reanudar se conserva el tiempo de la escena. Los ajustes de música y efectos persisten al cerrar la aplicación.
 
 ## 🎨 Motor Gráfico Vectorial Moderno (High-Fidelity Software Rasterizer)
 
@@ -43,7 +32,7 @@ Optimizado en software para ARM64 Cortex-A53 con renderizado directo a `ANativeW
 1. **Suavizado Subpixel (Signed Distance Fields - SDF):** Cobertura geométrica continua en círculos (`draw_aa_circle`) y cápsulas articuladas (`draw_aa_capsule`), sin bordes dentados.
 2. **Iluminación Volumétrica Cuadrática Ultra-Rápida:** Atenuación $(1 - d^2/r^2)^2$ sin `sqrt()` en el bucle interno de píxeles para *bloom* aditivo fluido a 60 FPS.
 3. **Exosuit con Cinemática 3D (`commando.rs`):** Giro corporal continuo (`facing_scale`), inclinación de vuelo (`flight_pitch`), postura de contra-empuje (*backpedaling* estilo *Final Mission*), retroceso reactivo del fusil y plumas de plasma con *shock diamonds*.
-4. **Cámara Lineal Pura y Transiciones Suaves (`level.rs`):** Virajes ortogonales en dos tiempos (`0.35 s`) entre corredores horizontales, ascensos en pozos de torre, descensos a fundiciones/fosas abisales y compuertas de cámara interior (`inside_chamber`) sin mezclas diagonales bruscas.
+4. **Cámara y profundidad.** Los giros cambian el eje de marcha sin frenar. El decorado se desliza durante 0,72 s y vuelve al horizonte del sector al salir del pozo. Los ventanales del jefe mantienen la vista del exterior.
 
 ---
 
@@ -67,7 +56,7 @@ Pipeline de audio 100% nativo en Rust (`audio.rs`), sin dependencias externas ni
 * **Sintetizador Híbrido 2A03+ (5 Canales + Eco Estéreo):** Pulse 1 lead PolyBLEP con vibrato y barrido de *duty-cycle*, Pulse 2 armónico + eco estéreo automático de 3 pasos, bajo híbrido (onda triangular 2A03 cuantizada de 16 pasos + sierra PolyBLEP filtrada LPF), arpegiador *gated* estéreo y batería completa con `NesLfsr` de 15 bits (ruido blanco y metálico).
 * **16 Pistas Musicales (`MusicTrack`):** Título, Prólogo, Fanfarria de Fase, **8 temas únicos de planeta** (`Stage(1..=8)`), Jefe, Jefe Final (NYX-Overmind), Fase Completada, Game Over y Epílogo de Victoria.
 * **25 Efectos de Sonido (`SoundEffect`):** Paneo estéreo posicional (`-0.9..=0.9`), integración estricta de fase y hasta 12 voces simultáneas.
-* **Calidad y Resiliencia Hardware:** *Pause ducking* con LPF suave sobre la música (SFX de menú nítidos), bloqueador DC, limitador suave $x / \sqrt{1 + x^2}$, enlace dinámico directo `dlopen("libaaudio.so")` (~11.6 ms de latencia) y **recuperación automática del stream** al conectar o desconectar auriculares/Bluetooth.
+* **Calidad y Resiliencia Hardware:** Silencio completo al pausar, bloqueador DC, limitador suave $x / \sqrt{1 + x^2}$, enlace dinámico directo `dlopen("libaaudio.so")` (~11.6 ms de latencia) y **recuperación automática del stream** al conectar o desconectar auriculares/Bluetooth.
 
 ---
 
@@ -119,22 +108,30 @@ Cada uno de los **8 jefes** cuenta con **3 fases de combate**, **2 componentes d
 
 ## 👥 Escuadrón EXO (4 Operadores) y Multijugador
 
-El menú `MultiplayerMenu` permite seleccionar rol (`HOST` / `CLIENT`) y elegir entre **4 operadores jugables con loadouts propios**:
+En solitario puedes elegir libremente. En cooperativo la plaza determina el operador y su equipo inicial.
 
-* **1P ARNOLD (`TITAN-01` — `#00E5FF`):** Fusil **Vulcan** + Blindaje `+10` (`110 HP`, `3 EMP`).
+* **1P ARNOLD (`ATLAS` — `#00E5FF`):** Fusil **Vulcan** + Blindaje `+10` (`110 HP`, `3 EMP`).
 * **2P SIGOURNEY (`VALKYRIE` — `#FFB703`):** Haz **Láser** perforante de demolición (`100 HP`, `3 EMP`).
 * **3P JAX (`PHANTOM` — `#00FF77`):** Escopeta **Spread** en abanico + Agilidad (`490` vel., `100 HP`, `3 EMP`).
 * **4P ORION (`SOLARIS` — `#FFD700`):** Misiles **Homing** teledirigidos + `+1 EMP` (`4 EMP`, `100 HP`).
 
-> **Estado del protocolo de red (`multiplayer.rs`):** El gestor implementa la selección de rol/operador, formación táctica de escuadrón y serialización binaria de `PlayerInput` (`0x03`) y `PlayerSync` (`0x04`). El enlace físico sobre sockets Bluetooth RFCOMM (SPP) y el resto de paquetes de sesión se reservan como extensión de red futura.
+### Cómo jugar por Bluetooth
+
+1. Instala la misma versión en dos, tres o cuatro móviles Android ARM64. Vincula cada invitado con el anfitrión en los ajustes de Bluetooth de Android.
+2. Entra en **Cooperativo**. Si Android pide acceso a dispositivos cercanos, permite el acceso para usar la sala.
+3. El anfitrión pulsa **Crear sala** y juega con P1.
+4. Cada invitado pulsa **Unirse** hasta ver el nombre del teléfono anfitrión. Elige una plaza distinta de P2 a P4 y pulsa **Conectar**.
+5. Cuando aparezcan los compañeros, P1 pulsa **Iniciar partida**. Cualquier piloto puede pausar. P1 reanuda o reintenta. Al salir un integrante se cierra la sesión y hay que crear otra sala.
+
+La versión RC2 incluye sockets RFCOMM y sincronización a 30 paquetes por segundo. Las pruebas automáticas simulan cuatro instancias del motor. La prueba simultánea en cuatro móviles sigue pendiente.
 
 ---
 
 ## 🏛️ Especificaciones Técnicas
 
 * **Arquitectura 100% Nativa (`android.app.NativeActivity`):**
-  * Arranque directo en `ANativeActivity_onCreate` (17 módulos Rust en `app/src/main/rust/src/`).
-  * **Cero Java en caliente (`java.srcDirs = []`):** Sin puente JNI en renderizado, física, entrada ni audio. La única invocación JNI puntual ocurre en el ciclo de vida dentro de `apply_immersive_fullscreen()` para ocultar las barras del sistema (`setSystemUiVisibility` / `WindowInsetsController` en API ≥ 30).
+  * Arranque directo en `ANativeActivity_onCreate` (22 módulos Rust en `app/src/main/rust/src/`).
+  * La simulación, el renderizado y el audio son nativos. El motor usa JNI para la pantalla inmersiva y Bluetooth. Los sockets tienen hilos independientes.
   * **Alineación de 16 KB (`0x4000`) y PIC/PIE:** Cumple las exigencias de Android 15+ y Google Play (`Type: DYN`, `AArch64`, `LOAD` alineados a `0x4000`).
 * **Stack Verificado:**
   * **Compile / Target SDK:** `37` | **Min SDK:** `23` (Android 6.0+)
@@ -182,5 +179,5 @@ adb -s localhost:5555 logcat -v time -s AIRebellionNative:V AndroidRuntime:E
 ## 📖 Documentación de Referencia
 
 * **[`GUIA_DESARROLLO_CLOUD_SHELL_TMP.md`](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md):** Guía completa del entorno aislado en `/tmp`, stack verificado, firma Release (`apksigner verify`), mapa de scripts, pruebas unitarias (`cargo test` + `.stubs/`) y troubleshooting.
-* **[`GUIA_DESARROLLO_RUST_ANDROID.md`](GUIA_DESARROLLO_RUST_ANDROID.md):** Especificación técnica exhaustiva de los 17 módulos Rust, 13 estados `GameState`, fórmulas táctiles, cámara lineal, jefes multi-parte, narrativa/retratos, sintetizador 2A03+ y protocolo multijugador.
+* **[`GUIA_DESARROLLO_RUST_ANDROID.md`](GUIA_DESARROLLO_RUST_ANDROID.md):** Especificación técnica exhaustiva de los 22 módulos Rust, 15 estados `GameState`, fórmulas táctiles, cámara lineal, jefes multi-parte, narrativa/retratos, sintetizador 2A03+ y protocolo multijugador.
 * **[`GEMINI.md`](GEMINI.md):** Directiva operativa estándar para agentes Antigravity / Gemini.
