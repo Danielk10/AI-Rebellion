@@ -1,77 +1,590 @@
-//! Módulo de Multijugador Bluetooth para hasta 4 Jugadores
-//! Protocolo binario compacto para sincronización en tiempo real vía RFCOMM
+//! Cooperativo en estrella. El anfitrión ordena los mandos a 30 Hz por RFCOMM
+//! fiable. Todos simulan los mismos dos pasos de 1/60 s por paquete en 960×540.
+use crate::{
+    bluetooth::{Frame, Link, Radio, Status},
+    game::{Game, GameState},
+    ui,
+};
+use std::sync::mpsc::TryRecvError;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-#[repr(u8)]
-pub enum PacketType {
-    PlayerInput = 3,
-    PlayerSync = 4,
+const HELLO: u8 = 1;
+const LOBBY: u8 = 2;
+const INPUT: u8 = 3;
+const TICK: u8 = 4;
+const PAUSE: u8 = 5;
+const RESUME: u8 = 6;
+const RETRY: u8 = 7;
+const PERIOD: f32 = 1. / 30.;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Command {
+    pub x: u16,
+    pub y: u16,
+    pub angle: i16,
+    pub fire: bool,
+    pub bomb: bool,
+    pub lock: bool,
+    pub right: bool,
+    pub moved: bool,
+}
+impl Command {
+    fn write(self, f: &mut Frame, slot: usize) {
+        let i = 8 + slot * 8;
+        f[i..i + 2].copy_from_slice(&self.x.to_le_bytes());
+        f[i + 2..i + 4].copy_from_slice(&self.y.to_le_bytes());
+        f[i + 4..i + 6].copy_from_slice(&self.angle.to_le_bytes());
+        f[i + 6] = self.fire as u8
+            | (self.bomb as u8) << 1
+            | (self.lock as u8) << 2
+            | (self.right as u8) << 3
+            | (self.moved as u8) << 4;
+    }
+    fn read(f: &Frame, slot: usize) -> Self {
+        let i = 8 + slot * 8;
+        let flags = f[i + 6];
+        Self {
+            x: u16::from_le_bytes([f[i], f[i + 1]]).min(960),
+            y: u16::from_le_bytes([f[i + 2], f[i + 3]]).min(540),
+            angle: i16::from_le_bytes([f[i + 4], f[i + 5]]),
+            fire: flags & 1 != 0,
+            bomb: flags & 2 != 0,
+            lock: flags & 4 != 0,
+            right: flags & 8 != 0,
+            moved: flags & 16 != 0,
+        }
+    }
+}
+fn packet(kind: u8, mask: u8, tick: u32) -> Frame {
+    let mut f = [0; 40];
+    f[..4].copy_from_slice(&[b'X', 2, kind, mask]);
+    f[4..8].copy_from_slice(&tick.to_le_bytes());
+    f
 }
 
-#[derive(Clone, Debug)]
 pub struct MultiplayerManager {
     pub is_host: bool,
     pub local_player_id: u8,
     pub connected_players: [bool; 4],
-    pub outgoing_buffer: Vec<u8>,
-    pub sync_timer: f32,
+    pub radio: Option<Radio>,
+    links: [Option<Link>; 4],
+    pub playing: bool,
+    pub status: &'static str,
+    pub commands: [Command; 4],
+    pub pending: Command,
+    pub waiting: bool,
+    timer: f32,
+    tick: u32,
+    action: u8,
+    idle: [f32; 4],
 }
 
 impl MultiplayerManager {
-    pub fn new(is_host: bool, local_id: u8) -> Self {
-        let mut connected = [false; 4];
-        if (local_id as usize) < 4 {
-            connected[local_id as usize] = true;
-        }
-        Self {
+    pub fn new(is_host: bool, id: u8) -> Self {
+        let mut m = Self {
             is_host,
-            local_player_id: local_id.min(3),
-            connected_players: connected,
-            outgoing_buffer: Vec::with_capacity(512),
-            sync_timer: 0.0,
-        }
+            local_player_id: id,
+            connected_players: [false; 4],
+            radio: None,
+            links: Default::default(),
+            playing: false,
+            status: "",
+            commands: Default::default(),
+            pending: Default::default(),
+            waiting: false,
+            timer: 0.,
+            tick: 0,
+            action: 0,
+            idle: [0.; 4],
+        };
+        m.set_mode(is_host, id);
+        m
     }
-
-    /// Configura el rol y el ID del jugador
-    pub fn set_mode(&mut self, is_host: bool, local_id: u8) {
-        self.is_host = is_host;
-        self.local_player_id = local_id.min(3);
+    pub fn set_mode(&mut self, host: bool, id: u8) {
+        self.is_host = host;
+        self.local_player_id = id.min(3);
         self.connected_players = [false; 4];
         self.connected_players[self.local_player_id as usize] = true;
     }
-
-    /// Codifica el estado de entrada del jugador local para enviarlo por Bluetooth
-    pub fn encode_input_packet(&mut self, move_x: f32, move_y: f32, fire: bool, bomb: bool, sat_lock: bool) {
-        if self.outgoing_buffer.len() > 256 {
-            self.outgoing_buffer.clear();
-        }
-        let flags: u8 = (if fire { 1 } else { 0 })
-            | (if bomb { 2 } else { 0 })
-            | (if sat_lock { 4 } else { 0 });
-
-        let mx = (move_x.clamp(-1.0, 1.0) * 127.0) as i8;
-        let my = (move_y.clamp(-1.0, 1.0) * 127.0) as i8;
-
-        self.outgoing_buffer.push(PacketType::PlayerInput as u8);
-        self.outgoing_buffer.push(self.local_player_id);
-        self.outgoing_buffer.push(mx as u8);
-        self.outgoing_buffer.push(my as u8);
-        self.outgoing_buffer.push(flags);
+    pub fn reset(&mut self) {
+        let radio = self.radio.take();
+        *self = Self::new(true, 0);
+        self.radio = radio;
+    }
+    pub fn refresh(&mut self) -> bool {
+        self.check_permission(true)
     }
 
-    /// Codifica la sincronización de estado de un jugador (posición, HP, puntaje)
-    pub fn encode_player_sync(&mut self, id: u8, x: f32, y: f32, hp: f32, score: u32, weapon: u8) {
-        if self.outgoing_buffer.len() > 256 {
-            self.outgoing_buffer.clear();
+    pub fn check_permission(&mut self, ask: bool) -> bool {
+        let mut ready = false;
+        self.status = match self.radio.as_mut().and_then(|r| r.refresh(ask).ok()) {
+            Some(Status::Ready) => {
+                ready = true;
+                "ELIGE CREAR O UNIRTE CON UN TELÉFONO VINCULADO"
+            }
+            Some(Status::Permission) => "AUTORIZA DISPOSITIVOS CERCANOS Y VUELVE A TOCAR",
+            Some(Status::Off) => "ACTIVA BLUETOOTH EN ANDROID",
+            None => "BLUETOOTH NO DISPONIBLE",
+        };
+        ready
+    }
+    fn mask(&self) -> u8 {
+        self.connected_players
+            .iter()
+            .enumerate()
+            .fold(0, |m, (i, &c)| m | ((c as u8) << i))
+    }
+    fn roster(&mut self, mask: u8) {
+        self.connected_players = std::array::from_fn(|i| mask & (1 << i) != 0);
+    }
+    fn broadcast(&self, f: Frame) -> bool {
+        (1..4)
+            .filter(|&i| self.connected_players[i])
+            .all(|i| self.links[i].as_ref().is_some_and(|l| l.send(f)))
+    }
+    fn listen(&mut self) {
+        self.reset();
+        if !self.refresh() {
+            return;
         }
-        self.outgoing_buffer.push(PacketType::PlayerSync as u8);
-        self.outgoing_buffer.push(id);
-        let x_u16 = (x.clamp(0.0, 3000.0) as u16).to_le_bytes();
-        let y_u16 = (y.clamp(0.0, 2000.0) as u16).to_le_bytes();
-        self.outgoing_buffer.extend_from_slice(&x_u16);
-        self.outgoing_buffer.extend_from_slice(&y_u16);
-        self.outgoing_buffer.push(hp.clamp(0.0, 120.0) as u8);
-        self.outgoing_buffer.push(weapon);
-        self.outgoing_buffer.extend_from_slice(&score.to_le_bytes());
+        for i in 1..4 {
+            self.links[i] = self.radio.as_ref().and_then(|r| r.open(i, true));
+        }
+        self.waiting = true;
+        self.status = "SALA ABIERTA  //  ESPERANDO COMPAÑEROS";
+    }
+    fn join(&mut self) {
+        let slot = self.local_player_id as usize;
+        self.links[0] = self.radio.as_ref().and_then(|r| r.open(slot, false));
+        if let Some(l) = &self.links[0] {
+            self.waiting = l.send(packet(HELLO, 1 << slot, 0));
+            self.status = "CONECTANDO CON EL ANFITRIÓN...";
+        } else {
+            self.status = "VINCULA PRIMERO LOS TELÉFONOS EN ANDROID";
+        }
+    }
+    pub fn retry(&mut self) {
+        if self.is_host {
+            self.action = RETRY;
+        }
+    }
+    pub fn pause(&mut self) {
+        if self.action == 0 {
+            self.action = PAUSE;
+        }
+    }
+    pub fn resume(&mut self) {
+        if self.is_host {
+            self.action = RESUME;
+        }
+    }
+    pub fn device(&self) -> &str {
+        self.radio
+            .as_ref()
+            .and_then(|r| r.device())
+            .unwrap_or("SIN DISPOSITIVOS")
+    }
+}
+
+impl Game {
+    pub fn lobby_touch(&mut self, x: f32, y: f32) {
+        let l = ui::MultiplayerLayout::new(self.width as f32, self.height as f32);
+        if l.back.contains(x, y) {
+            self.on_back_pressed();
+            return;
+        }
+        let m = &mut self.multiplayer;
+        if l.host.contains(x, y) {
+            m.listen();
+        } else if l.client.contains(x, y) {
+            if !m.is_host && !m.waiting && m.radio.as_ref().is_some_and(|r| r.device().is_some()) {
+                if let Some(r) = &mut m.radio {
+                    r.next();
+                }
+            } else {
+                m.reset();
+                if m.refresh() {
+                    m.set_mode(false, 1);
+                    m.status = "TOCA UNIRSE PARA CAMBIAR DE TELÉFONO Y ELIGE UNA PLAZA";
+                }
+            }
+        } else if !m.waiting && !m.is_host {
+            for i in 1..4 {
+                if l.slots[i].contains(x, y) {
+                    m.set_mode(false, i as u8);
+                }
+            }
+            if l.start.contains(x, y) {
+                m.join();
+            }
+        } else if m.waiting && m.is_host && l.start.contains(x, y) && m.mask().count_ones() > 1 {
+            for i in 1..4 {
+                if !m.connected_players[i] {
+                    m.links[i] = None;
+                }
+            }
+            self.launch_team();
+        }
+    }
+    fn launch_team(&mut self) {
+        self.multiplayer.playing = true;
+        self.multiplayer.timer = 0.;
+        self.multiplayer.tick = 0;
+        self.multiplayer.idle = [0.; 4];
+        self.resize(960, 540);
+        self.start_new_campaign();
+    }
+    fn end_link(&mut self) {
+        self.return_to_title_menu();
+        self.state = GameState::MultiplayerMenu;
+        self.multiplayer.status = "ENLACE CERRADO. VERIFICA LA PLAZA Y VUELVE A CONECTAR";
+    }
+    fn receive(&mut self, slot: usize, f: Frame) -> bool {
+        if f[..2] != [b'X', 2] {
+            return false;
+        }
+        let m = &mut self.multiplayer;
+        if m.is_host {
+            if f[2] == HELLO && !m.playing && f[3] == 1 << slot {
+                m.connected_players[slot] = true;
+                m.status = "EQUIPO LISTO  //  EL ANFITRIÓN PUEDE INICIAR";
+                return m.broadcast(packet(LOBBY, m.mask(), 0));
+            }
+            if !m.connected_players[slot] {
+                return false;
+            }
+            if f[2] == PAUSE {
+                m.pause();
+                return true;
+            }
+            if f[2] != INPUT {
+                return false;
+            }
+            let old = m.commands[slot];
+            let mut c = Command::read(&f, slot);
+            c.bomb |= old.bomb;
+            if old.moved && !c.moved {
+                c.x = old.x;
+                c.y = old.y;
+                c.moved = true;
+            }
+            m.commands[slot] = c;
+            true
+        } else {
+            let mask = f[3];
+            if mask > 15 || mask & 1 == 0 || mask & (1 << m.local_player_id) == 0 {
+                return false;
+            }
+            if f[2] == LOBBY && !m.playing {
+                m.roster(mask);
+                m.status = "EN SALA  //  ESPERANDO AL ANFITRIÓN";
+                return true;
+            }
+            if mask != m.mask() || !matches!(f[2], TICK | PAUSE | RESUME | RETRY) {
+                return false;
+            }
+            if !m.playing {
+                self.launch_team();
+            }
+            self.simulate_packet(f)
+        }
+    }
+    fn simulate_packet(&mut self, f: Frame) -> bool {
+        let tick = u32::from_le_bytes(f[4..8].try_into().unwrap());
+        if tick != self.multiplayer.tick {
+            return false;
+        }
+        self.multiplayer.tick = self.multiplayer.tick.wrapping_add(1);
+        match f[2] {
+            PAUSE => self.pause_game(),
+            RESUME if self.state == GameState::Paused => self.resume_game(),
+            RETRY if self.state == GameState::GameOver => self.retry_current_stage(),
+            _ => {}
+        }
+        if matches!(
+            self.state,
+            GameState::InGame | GameState::BossBattle | GameState::BossIntro
+        ) {
+            let bounds = self.level_manager.get_player_bounds(960., 540.);
+            for i in 0..self.players.len() {
+                let c = Command::read(&f, i);
+                self.multiplayer.commands[i] = c;
+                let p = &mut self.players[i];
+                if !p.active {
+                    continue;
+                }
+                if c.moved {
+                    p.x = (c.x as f32).clamp(bounds.0, bounds.1);
+                    p.y = (c.y as f32).clamp(bounds.2, bounds.3);
+                }
+                p.facing_right = c.right;
+                if c.bomb
+                    && p.bombs > 0
+                    && matches!(self.state, GameState::InGame | GameState::BossBattle)
+                {
+                    p.bombs -= 1;
+                    let (x, y) = (p.x, p.y);
+                    self.trigger_bomb(i, x, y);
+                }
+            }
+        }
+        for _ in 0..2 {
+            self.step(1. / 60.);
+        }
+        true
+    }
+    pub fn update(&mut self, dt: f32) {
+        if self.state != GameState::MultiplayerMenu && !self.multiplayer.playing {
+            self.step(dt);
+            return;
+        }
+        if !self.multiplayer.playing {
+            self.step(dt);
+        }
+        if !self.multiplayer.waiting {
+            return;
+        }
+        // Limitar el trabajo por fotograma aunque un compañero envíe datos continuamente.
+        for i in 0..4 {
+            if self.multiplayer.links[i].is_none() {
+                continue;
+            }
+            self.multiplayer.idle[i] += dt;
+            for _ in 0..12 {
+                let Some(link) = &self.multiplayer.links[i] else {
+                    break;
+                };
+                match link.recv() {
+                    Ok(f) => {
+                        self.multiplayer.idle[i] = 0.;
+                        if !self.receive(i, f) {
+                            self.end_link();
+                            return;
+                        }
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        if self.multiplayer.is_host && !self.multiplayer.connected_players[i] {
+                            self.multiplayer.links[i] = None;
+                            self.multiplayer.status =
+                                "PLAZA NO DISPONIBLE  //  TOCA CREAR PARA REINTENTAR";
+                            break;
+                        }
+                        self.end_link();
+                        return;
+                    }
+                }
+            }
+            if self.multiplayer.playing && self.multiplayer.idle[i] > 10. {
+                self.end_link();
+                return;
+            }
+        }
+        if !self.multiplayer.playing {
+            return;
+        }
+        self.multiplayer.timer += dt;
+        while self.multiplayer.timer >= PERIOD {
+            let m = &mut self.multiplayer;
+            m.timer -= PERIOD;
+            let local = m.local_player_id as usize;
+            m.pending.fire = self.touch_controls.is_firing;
+            m.pending.lock = self.touch_controls.satellite_lock;
+            m.pending.angle = (self
+                .touch_controls
+                .satellite_target_angle
+                .unwrap_or(0.)
+                .sin()
+                .atan2(
+                    self.touch_controls
+                        .satellite_target_angle
+                        .unwrap_or(0.)
+                        .cos(),
+                )
+                * 10000.) as i16;
+            let c = m.pending;
+            m.pending.moved = false;
+            m.pending.bomb = false;
+            let action = std::mem::take(&mut m.action);
+            if m.is_host {
+                m.commands[0] = c;
+                let mut f = packet(if action == 0 { TICK } else { action }, m.mask(), m.tick);
+                for i in 0..4 {
+                    m.commands[i].write(&mut f, i);
+                }
+                if !m.broadcast(f) || !self.simulate_packet(f) {
+                    self.end_link();
+                    return;
+                }
+                for cmd in &mut self.multiplayer.commands {
+                    cmd.moved = false;
+                    cmd.bomb = false;
+                }
+            } else {
+                let mut f = packet(if action == PAUSE { PAUSE } else { INPUT }, m.mask(), 0);
+                c.write(&mut f, local);
+                if !m.links[0].as_ref().is_some_and(|l| l.send(f)) {
+                    self.end_link();
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::AudioEngine;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn three_clients_join_send_input_pause_retry_and_leave() {
+        let mut host = Game::new_with_audio(1209, 540, Arc::new(Mutex::new(AudioEngine::new())));
+        host.state = GameState::MultiplayerMenu;
+        host.multiplayer.waiting = true;
+        let mut clients: Vec<_> = (1..4)
+            .map(|i| {
+                let mut c = Game::new_with_audio(
+                    960 + i * 55,
+                    540,
+                    Arc::new(Mutex::new(AudioEngine::new())),
+                );
+                c.state = GameState::MultiplayerMenu;
+                let (a, b) = Link::pair();
+                host.multiplayer.links[i] = Some(a);
+                c.multiplayer.set_mode(false, i as u8);
+                c.multiplayer.waiting = true;
+                assert!(b.send(packet(HELLO, 1 << i, 0)));
+                c.multiplayer.links[0] = Some(b);
+                c
+            })
+            .collect();
+        host.update(PERIOD);
+        assert_eq!(host.multiplayer.mask(), 15);
+        for c in &mut clients {
+            c.update(PERIOD);
+            assert_eq!(c.multiplayer.mask(), 15);
+            assert!(!c.multiplayer.playing);
+        }
+        host.launch_team();
+        let step = |h: &mut Game, cs: &mut [Game]| {
+            h.update(PERIOD);
+            for c in cs {
+                c.update(PERIOD);
+                assert_eq!(h.state, c.state);
+            }
+        };
+        for _ in 0..118 {
+            step(&mut host, &mut clients);
+        }
+        assert_eq!(host.state, GameState::InGame);
+        clients[1].multiplayer.pending = Command {
+            moved: true,
+            x: 270,
+            y: 209,
+            right: true,
+            ..Default::default()
+        };
+        for _ in 0..2 {
+            step(&mut host, &mut clients);
+        }
+        assert_eq!(host.players[2].x, 270.);
+        clients[2].multiplayer.pause();
+        for _ in 0..2 {
+            step(&mut host, &mut clients);
+        }
+        assert_eq!(host.state, GameState::Paused);
+        host.multiplayer.resume();
+        step(&mut host, &mut clients);
+        assert_eq!(host.state, GameState::InGame);
+        host.state = GameState::GameOver;
+        for c in &mut clients {
+            c.state = GameState::GameOver;
+        }
+        host.multiplayer.retry();
+        step(&mut host, &mut clients);
+        assert_eq!(host.state, GameState::StageIntro);
+        drop(clients.pop());
+        host.update(PERIOD);
+        assert_eq!(host.state, GameState::MultiplayerMenu);
+        for c in &mut clients {
+            c.update(PERIOD);
+            assert_eq!(c.state, GameState::MultiplayerMenu);
+            assert!(!c.multiplayer.playing);
+        }
+    }
+
+    #[test]
+    fn four_independent_pilots_share_one_simulation() {
+        let mut games: Vec<_> = (0..4)
+            .map(|i| {
+                let mut g = Game::new_with_audio(
+                    960 + i * 55,
+                    540,
+                    Arc::new(Mutex::new(AudioEngine::new())),
+                );
+                g.set_multiplayer(i == 0, i as u8);
+                g.multiplayer.roster(15);
+                g.launch_team();
+                g
+            })
+            .collect();
+        for tick in 0..750 {
+            let mut frame = packet(
+                match tick {
+                    224 => PAUSE,
+                    250 => RESUME,
+                    _ => TICK,
+                },
+                15,
+                tick,
+            );
+            for i in 0..4 {
+                let cmd = Command {
+                    x: 90 + i as u16 * 62,
+                    y: 120 + i as u16 * 82,
+                    angle: -5500,
+                    fire: i != 2,
+                    lock: i == 1,
+                    bomb: tick == 190 && i == 3,
+                    right: i != 2,
+                    moved: true,
+                };
+                cmd.write(&mut frame, i);
+                assert_eq!(Command::read(&frame, i), cmd);
+            }
+            assert!(games[0].simulate_packet(frame));
+            for i in 1..4 {
+                assert!(games[i].receive(0, frame));
+                assert_eq!(games[i].state, games[0].state);
+                assert_eq!(games[i].total_score, games[0].total_score);
+                assert_eq!(games[i].bullets.len(), games[0].bullets.len());
+                assert_eq!(games[i].enemies.len(), games[0].enemies.len());
+                assert_eq!(
+                    games[i].level_manager.distance_traveled,
+                    games[0].level_manager.distance_traveled
+                );
+                for (p, q) in games[0].players.iter().zip(&games[i].players) {
+                    assert_eq!(
+                        (p.x, p.y, p.health, p.weapon, p.bombs, p.score),
+                        (q.x, q.y, q.health, q.weapon, q.bombs, q.score)
+                    );
+                }
+            }
+            if tick == 200 {
+                assert_eq!(games[0].players[3].bombs, 3);
+                assert!(!games[1].players[2].facing_right);
+                assert!(games[1].players[1].satellites[0].is_locked);
+            }
+            if tick == 240 {
+                assert_eq!(games[0].state, GameState::Paused);
+            }
+            if tick == 255 {
+                assert_eq!(games[3].state, GameState::InGame);
+            }
+        }
+        assert!(games.iter().all(|g| g.profile.checkpoint.is_none()));
+        assert!(!games[1].receive(0, packet(TICK, 15, 0)));
+        assert!(!games[0].receive(3, packet(RETRY, 15, 0)));
     }
 }

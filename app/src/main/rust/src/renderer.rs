@@ -40,6 +40,10 @@ pub struct Star {
 
 #[derive(Clone, Debug)]
 pub struct Renderer {
+    pub mission: crate::campaign::Mission,
+    pub rescues: u8,
+    pub team_host: Option<bool>,
+    pub(crate) transition_buffer: Vec<u32>,
     pub stars: Vec<Star>,
     pub particles: Vec<Particle>,
     pub width: usize,
@@ -85,6 +89,10 @@ impl Renderer {
         let stars = Self::build_stars(w, h);
 
         Self {
+            mission: Default::default(),
+            rescues: 0,
+            team_host: None,
+            transition_buffer: Vec::new(),
             stars,
             particles: Vec::with_capacity(384),
             width: w,
@@ -114,7 +122,7 @@ impl Renderer {
 
     /// Hash entero rápido (determinista) para detalles procedimentales estables
     #[inline(always)]
-    fn hash(x: usize) -> usize {
+    pub(crate) fn hash(x: usize) -> usize {
         let mut v = (x as u32).wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
         v ^= v >> 15;
         v = v.wrapping_mul(0x2C1B_3C6D);
@@ -143,12 +151,11 @@ impl Renderer {
 
     pub fn update_fx(&mut self, dt: f32) {
         self.anim_time += dt;
-        self.scroll_x += self.scroll_vx * dt;
-        self.scroll_y += self.scroll_vy * dt;
+
         let w_f = self.width as f32;
         let h_f = self.height as f32;
 
-        let rel_vx = if self.scroll_vx.abs() > 10.0 { -self.scroll_vx / 160.0 } else { -0.15 };
+        let rel_vx = -self.scroll_vx / 160.0;
         let rel_vy = if self.scroll_vy.abs() > 10.0 { -self.scroll_vy / 160.0 } else { 0.0 };
 
         for s in self.stars.iter_mut() {
@@ -232,7 +239,7 @@ impl Renderer {
         self.draw_simple_text(buffer, subtitle, 38, 24, ui::TEXT_DIM, 1);
 
         self.draw_circle(buffer, w - 176, 22, 3, ui::GREEN);
-        self.draw_simple_text(buffer, "SYS ONLINE", w - 166, 18, ui::GREEN, 1);
+        self.draw_simple_text(buffer, "SISTEMA ACTIVO", w - 166, 18, ui::GREEN, 1);
     }
 
     fn draw_menu_footer(&self, buffer: &mut [u32], text: &str, accent: u32) {
@@ -277,36 +284,6 @@ impl Renderer {
         } else {
             self.draw_text_centered(buffer, label, r.ix() + (r.iw() as isize) / 2, r.text_y(2), text_color, 2);
         }
-    }
-
-    /// Renderiza el Menú Principal con el layout compartido.
-    pub fn render_title_menu(&self, buffer: &mut [u32], timer: f32) {
-        let layout = ui::TitleLayout::new(self.width as f32, self.height as f32);
-
-        self.draw_menu_backdrop(buffer, timer, ui::CYAN);
-        self.draw_menu_header(
-            buffer,
-            timer,
-            "DIAMON BLACK // TACTICAL COMMAND",
-            "IA REBELLION - CYBERNETIC ARCADE",
-            ui::CYAN,
-        );
-
-        // Emblema central.
-        let logo = layout.logo;
-        self.draw_menu_panel(buffer, logo, ui::CYAN);
-        self.draw_text_centered(buffer, "DIAMON BLACK PRESENTS", logo.ix() + (logo.iw() as isize) / 2, logo.iy() + 10, ui::TEXT_DIM, 1);
-        self.draw_text_centered(buffer, "IA REBELLION", logo.ix() + (logo.iw() as isize) / 2, logo.iy() + 28, 0xFF003D4D, 4);
-        self.draw_text_centered(buffer, "IA REBELLION", logo.ix() + (logo.iw() as isize) / 2 - 1, logo.iy() + 27, 0xFFFFFFFF, 4);
-        self.draw_text_centered(buffer, "CYBERNETIC ARCADE // 100% NATIVE RUST", logo.ix() + (logo.iw() as isize) / 2, logo.iy() + 78, ui::GOLD, 1);
-        self.draw_text_centered(buffer, "8 SECTORES - 8 JEFES - ESCUADRON 1-4P", logo.ix() + (logo.iw() as isize) / 2, logo.iy() + 92, ui::CYAN_SOFT, 1);
-
-        let pulse = ((timer * 4.5).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        self.draw_menu_button(buffer, layout.start, "INICIAR JUEGO", Some("NUEVA CAMPAÑA"), ui::CYAN, 0xFFFFFFFF, pulse);
-        self.draw_menu_button(buffer, layout.multiplayer, "MULTIJUGADOR", Some("BLUETOOTH RFCOMM // 4 OPERADORES"), ui::CYAN_SOFT, ui::CYAN_SOFT, 0.0);
-        self.draw_menu_button(buffer, layout.settings, "CONFIGURACIONES", Some("AUDIO Y SISTEMA"), ui::GOLD, ui::GOLD, 0.0);
-
-        self.draw_menu_footer(buffer, "TOCA UNA OPCIÓN // FINAL MISSION STYLE // v1.0", ui::CYAN);
     }
 
     /// Prólogo cinematográfico estilo Famicom (4 actos con arte vectorial y diálogo en español).
@@ -379,10 +356,10 @@ impl Renderer {
         &self,
         buffer: &mut [u32],
         timer: f32,
-        is_host: bool,
-        local_player_id: u8,
-        _connected_peers: u8,
+        m:&crate::multiplayer::MultiplayerManager,
     ) {
+        let is_host=m.is_host;
+        let local_player_id=m.local_player_id;
         let layout = ui::MultiplayerLayout::new(self.width as f32, self.height as f32);
         let panel = layout.panel;
 
@@ -391,19 +368,19 @@ impl Renderer {
             buffer,
             timer,
             "ENLACE MULTIJUGADOR",
-            "BLUETOOTH RFCOMM // ESCUADRÓN 1-4",
+            "BLUETOOTH // 2 A 4 JUGADORES",
             ui::CYAN_SOFT,
         );
         self.draw_menu_panel(buffer, panel, ui::CYAN_SOFT);
 
         self.draw_text_centered(buffer, "ESCUADRÓN DE ASALTO", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 12, ui::TEXT, 2);
-        self.draw_text_centered(buffer, "ELIGE ROL Y OPERADOR ANTES DE DESPLEGAR", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 34, ui::TEXT_DIM, 1);
+        self.draw_text_centered(buffer, m.status, panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 34, ui::TEXT_DIM, 1);
 
         let host_accent = if is_host { ui::GREEN } else { ui::TEXT_DARK };
         let client_accent = if !is_host { ui::CYAN } else { ui::TEXT_DARK };
         let pulse = ((timer * 4.0).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        self.draw_menu_button(buffer, layout.host, "CREAR SALA", Some("HOST / OPERADOR P1"), host_accent, if is_host { 0xFFFFFFFF } else { ui::TEXT_DIM }, if is_host { pulse } else { 0.0 });
-        self.draw_menu_button(buffer, layout.client, "UNIRSE", Some("CLIENTE BLUETOOTH"), client_accent, if !is_host { 0xFFFFFFFF } else { ui::TEXT_DIM }, 0.0);
+        self.draw_menu_button(buffer, layout.host, "CREAR SALA", Some("ANFITRIÓN  //  ARNOLD"), host_accent, if is_host { 0xFFFFFFFF } else { ui::TEXT_DIM }, if is_host { pulse } else { 0.0 });
+        self.draw_menu_button(buffer, layout.client, "UNIRSE", Some(if is_host {"BUSCAR TELÉFONO VINCULADO"} else {m.device()}), client_accent, if !is_host { 0xFFFFFFFF } else { ui::TEXT_DIM }, 0.0);
 
         for (i, slot) in layout.slots.iter().enumerate() {
             let op = story::operator_profile(i as u8);
@@ -419,7 +396,7 @@ impl Renderer {
             let tag = format!("P{} // {}", i + 1, op.callsign);
             self.draw_simple_text(buffer, &tag, slot.ix() + 8, slot.iy() + 6, col, 1);
             self.draw_simple_text(buffer, op.name, slot.ix() + 8, slot.iy() + 18, if selected { 0xFFFFFFFF } else { ui::TEXT }, 1);
-            let status = if selected { "SELECCIONADO" } else { "DISPONIBLE" };
+            let status = if selected { "TU OPERADOR" } else if m.connected_players[i] { "CONECTADO" } else { "DISPONIBLE" };
             self.draw_simple_text(buffer, status, slot.ix() + 8, slot.iy() + 30, if selected { ui::GREEN } else { ui::TEXT_DIM }, 1);
 
             // Especialidad compacta en la parte inferior de la tarjeta (sin salirse del recuadro)
@@ -435,11 +412,11 @@ impl Renderer {
             self.draw_modern_commando_opts(buffer, &prev_p, 0.62, false, true);
         }
 
-        self.draw_menu_button(buffer, layout.start, "INICIAR PARTIDA", Some("DESPLEGAR ESCUADRÓN"), ui::GREEN, ui::GREEN, pulse);
+        self.draw_menu_button(buffer, layout.start, if is_host {"INICIAR PARTIDA"} else if m.waiting {"ESPERANDO"} else {"CONECTAR"}, Some(if is_host {"MÍNIMO DOS JUGADORES"} else {"INICIA EL ANFITRIÓN"}), ui::GREEN, ui::GREEN, pulse);
         self.draw_menu_button(buffer, layout.back, "VOLVER", Some("MENÚ PRINCIPAL"), ui::RED, ui::GOLD, 0.0);
 
-        self.draw_text_centered(buffer, "TOCA UN ROL, UN OPERADOR Y LUEGO INICIAR PARTIDA", panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
-        self.draw_menu_footer(buffer, "RFCOMM 4P // LATENCIA CERO // NATIVE ACTIVITY", ui::CYAN_SOFT);
+        self.draw_text_centered(buffer, "P1 CREA LA SALA. LOS DEMÁS ELIGEN EL TELÉFONO DE P1 Y PLAZAS DISTINTAS.", panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
+        self.draw_menu_footer(buffer, "VINCULA LOS TELÉFONOS EN LOS AJUSTES DE ANDROID ANTES DE JUGAR", ui::CYAN_SOFT);
     }
 
     /// Pantalla de Configuraciones (Música y Sonidos SFX) con el mismo lenguaje visual.
@@ -454,22 +431,22 @@ impl Renderer {
         let panel = layout.panel;
 
         self.draw_menu_backdrop(buffer, timer, ui::GOLD);
-        self.draw_menu_header(buffer, timer, "CONFIGURACIONES", "AUDIO DEL SISTEMA", ui::GOLD);
+        self.draw_menu_header(buffer, timer, "AJUSTES", "AUDIO", ui::GOLD);
         self.draw_menu_panel(buffer, panel, ui::GOLD);
 
-        self.draw_text_centered(buffer, "AUDIO DEL SISTEMA", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 16, ui::TEXT, 2);
+        self.draw_text_centered(buffer, "AUDIO", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 16, ui::TEXT, 2);
         self.draw_text_centered(buffer, "LOS CAMBIOS SE APLICAN AL INSTANTE", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 38, ui::TEXT_DIM, 1);
 
         let music_col = if music_on { ui::GREEN } else { ui::RED };
         let sfx_col = if sfx_on { ui::CYAN } else { ui::RED };
         let music_sub = if music_on { "ENCENDIDA" } else { "APAGADA" };
         let sfx_sub = if sfx_on { "ENCENDIDOS" } else { "APAGADOS" };
-        self.draw_menu_button(buffer, layout.music, "MUSICA", Some(music_sub), music_col, music_col, 0.0);
-        self.draw_menu_button(buffer, layout.sfx, "SONIDOS SFX", Some(sfx_sub), sfx_col, sfx_col, 0.0);
+        self.draw_menu_button(buffer, layout.music, "MÚSICA", Some(music_sub), music_col, music_col, 0.0);
+        self.draw_menu_button(buffer, layout.sfx, "EFECTOS", Some(sfx_sub), sfx_col, sfx_col, 0.0);
         self.draw_menu_button(buffer, layout.back, "VOLVER", Some("GUARDAR Y SALIR"), ui::GOLD, ui::GOLD, 0.0);
 
         self.draw_text_centered(buffer, "TOCA UN INTERRUPTOR PARA CAMBIAR SU ESTADO", panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
-        self.draw_menu_footer(buffer, "AUDIO NATIVO RUST // SIN LATENCIA", ui::GOLD);
+        self.draw_menu_footer(buffer, "MÚSICA Y EFECTOS", ui::GOLD);
     }
 
     /// Menú de pausa superpuesto, con el mismo sistema de botones que el resto.
@@ -492,11 +469,14 @@ impl Renderer {
         self.draw_text_centered(buffer, "DEDO 2: FLICK 180° // ARRASTRE SAT // 2X EMP", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 74, ui::GOLD, 1);
 
         let pulse = ((timer * 4.0).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        self.draw_menu_button(buffer, layout.resume, "CONTINUAR", Some("VOLVER A LA MISIÓN"), ui::GREEN, ui::GREEN, pulse);
-        self.draw_menu_button(buffer, layout.settings, "CONFIGURACIONES", Some("AUDIO DEL SISTEMA"), ui::CYAN, ui::CYAN, 0.0);
-        self.draw_menu_button(buffer, layout.menu, "ABANDONAR MISIÓN", Some("MENÚ PRINCIPAL"), ui::RED, ui::GOLD, 0.0);
+        self.draw_menu_button(buffer, layout.resume, if self.team_host==Some(false) {"ESPERANDO A P1"} else {"CONTINUAR"}, Some("VOLVER A LA MISIÓN"), ui::GREEN, ui::GREEN, pulse);
+        if self.team_host.is_none() { self.draw_menu_button(buffer, layout.settings, "AJUSTES", Some("AUDIO"), ui::CYAN, ui::CYAN, 0.0);
+        } else {
+            self.draw_text_centered(buffer,"EL ANFITRIÓN REANUDA LA PARTIDA",panel.cx() as isize,layout.settings.text_y(1),ui::GOLD,1);
+        }
+        self.draw_menu_button(buffer, layout.menu, "MENÚ PRINCIPAL", Some("SALIR DEL COMBATE"), ui::RED, ui::GOLD, 0.0);
 
-        self.draw_text_centered(buffer, "TOCA [X] O ATRÁS PARA REANUDAR", panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
+        self.draw_text_centered(buffer, if self.team_host.is_some() {"SALIR CIERRA LA SALA PARA TODOS"} else {"TOCA [X] O ATRÁS PARA REANUDAR"}, panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
 
         // Mismo botón que el HUD, ahora como cierre rápido [X].
         let close = ui::pause_button(self.width as f32);
@@ -631,7 +611,7 @@ impl Renderer {
         let t = item.time_alive;
 
         let (letter, caption, core_col, border_col) = match item.item_type {
-            ItemType::WeaponLaser => ("L", "LASER", 0xFF00E5FF, 0xFF38BDF8),
+            ItemType::WeaponLaser => ("L", "LÁSER", 0xFF00E5FF, 0xFF38BDF8),
             ItemType::WeaponSpread => ("S", "SPREAD", 0xFFFF0055, 0xFFFB7185),
             ItemType::WeaponHoming => ("M", "MISILES", 0xFF39FF14, 0xFF86EFAC),
             ItemType::WeaponVulcan => ("P", "VULCAN", 0xFFFFD700, 0xFFFDE047),
@@ -644,9 +624,15 @@ impl Renderer {
         let pulse = (t * 5.0).sin().abs();
         self.draw_volumetric_light(buffer, ix, iy, r * 2.4, core_col, 0.5 + pulse * 0.3);
 
-        // Cápsula circular exterior con doble borde brillante
-        self.draw_aa_circle(buffer, ix, iy, r, 0xFF0F172A, border_col, 2.5);
-        self.draw_aa_circle(buffer, ix, iy, r - 3.0, 0xFF1E293B, core_col, 1.5);
+        // Carcasa abierta en dos mitades. La letra queda suspendida en el campo.
+        for sign in [-1.,1.] {
+            let offset=sign*(r+2.+pulse*2.);
+            self.draw_aa_capsule(buffer,ix+offset,iy-7.,ix+offset,iy+7.,3.,0xff19253e);
+            self.draw_aa_capsule(buffer,ix+offset,iy-5.,ix+offset,iy+5.,1.2,core_col);
+        }
+        // Cristal de la cápsula
+        self.draw_aa_circle(buffer, ix, iy, r, 0x550F172A, border_col, 1.8);
+        self.draw_aa_circle(buffer, ix, iy, r - 3.0, 0x601E293B, core_col, 0.8);
 
         // Anillo de brillo giratorio alrededor de la cápsula
         let spin = t * 3.5;
@@ -668,13 +654,10 @@ impl Renderer {
             self.draw_simple_text(buffer, letter, text_x, text_y, 0xFFFFFFFF, 2);
         }
 
-        // Etiqueta legible: el jugador sabe qué recoge antes de tocarlo.
-        let cap_w = Self::text_width(caption, 1) as usize + 10;
-        let cap_x = ix as isize - (cap_w as isize) / 2;
-        let cap_y = (iy + r + 5.0) as isize;
-        self.draw_rect(buffer, cap_x, cap_y - 2, cap_w, 11, 0xCC05080F);
-        self.draw_rect(buffer, cap_x, cap_y - 2, cap_w, 1, border_col);
-        self.draw_text_centered(buffer, caption, ix as isize, cap_y, core_col, 1);
+        // Texto flotante sin placa opaca.
+        let y=(iy+r+6.) as isize;
+        self.draw_text_centered(buffer,caption,ix as isize+1,y+1,ui::BG_DEEP,1);
+        self.draw_text_centered(buffer,caption,ix as isize,y,core_col,1);
     }
 
     pub fn render_frame(
@@ -702,12 +685,12 @@ impl Renderer {
         let h = self.height;
 
         // 1. Escenario multidireccional lineal continuo (Tierra, Planetas, Lunas y Espacio)
-        self.render_stage_environment(buffer, stage_num, inside_chamber);
+        self.render_route(buffer, stage_num, inside_chamber);
 
         // 2. Campo de estrellas reactivo al desplazamiento lineal 2D
         // Solo visible en el espacio o en atmósfera diáfana exterior (nunca en fundiciones subterráneas ni dentro de cámaras)
         let show_stars = !inside_chamber
-            && !matches!(self.stage_phase, StagePhase::AscendUp | StagePhase::DescendDown)
+            && self.shaft_blend == 0.0
             && stage_num != 2
             && !(stage_num == 4 && self.stage_progress > 0.45);
 
@@ -914,23 +897,14 @@ impl Renderer {
     }
 
     /// Renderiza escenarios del Sistema Solar con transición lineal continua (scroll 2D X/Y) y cámaras interiores
-    fn render_stage_environment(&self, buffer: &mut [u32], stage: u8, inside_chamber: bool) {
+    pub(crate) fn render_stage_environment(&self, buffer: &mut [u32], stage: u8) {
         let w = self.width;
         let h = self.height;
         // Parallax exterior inmune a pozos verticales usando horiz_scroll_x (o scroll_x si es el primero)
         let s_x = if self.horiz_scroll_x > 0.0 { self.horiz_scroll_x } else { self.scroll_x };
-        let s_y = self.scroll_y;
+        // La altitud acumulada de un pozo no desplaza el siguiente horizonte.
         let t = self.anim_time;
         let _progress = self.stage_progress.clamp(0.0, 1.0);
-        // Desplazamiento vertical continuo para dar sensación lineal de ascenso/descenso estilo Final Mission
-        let y_shift = (s_y * 0.35) as isize;
-
-        // Los tramos verticales tienen un escenario propio de pozo/conducto:
-        // muros, vigas, tuberías y luces de servicio en parallax.
-        if matches!(self.stage_phase, StagePhase::AscendUp | StagePhase::DescendDown) {
-            self.render_vertical_shaft(buffer, stage, inside_chamber);
-            return;
-        }
 
         match stage {
             1 => {
@@ -945,165 +919,158 @@ impl Renderer {
                 }
 
                 // Luna terrestre fracturada con red de defensa orbital de la IA
-                let moon_y = (78 - (y_shift / 8)).clamp(26, h as isize - 120);
-                let moon_x = (w as isize - 160) as f32;
-                self.draw_aa_circle(buffer, moon_x, moon_y as f32, 34.0, 0xFFCBD5E1, 0xFF00E5FF, 1.8);
+                let moon_y = 104isize;
+                let moon_x = w as f32 - 140. - s_x*0.005;
+                self.draw_aa_circle(buffer, moon_x, moon_y as f32, 34.0, 0xffa9bbd3, 0xffc0eaff, 1.8);
+                self.draw_aa_circle(buffer, moon_x+6., moon_y as f32+2., 28., 0xff516284, 0xff6584a7, 1.);
+                for (dx,dy,r) in [(-19.,-9.,6.),(9.,7.,8.),(16.,-14.,4.),(-13.,17.,3.)] {
+                    self.draw_aa_circle(buffer, moon_x+dx, moon_y as f32+dy, r, 0x66303d57, 0x888ca1ba, 1.);
+                }
                 // Grieta tectónica de energía en la luna
                 self.draw_aa_capsule(buffer, moon_x - 12.0, moon_y as f32 - 18.0, moon_x + 8.0, moon_y as f32 + 20.0, 1.4, 0xFF00F0FF);
-                self.draw_volumetric_light(buffer, moon_x, moon_y as f32, 65.0, 0xFF00E5FF, 0.40);
+                self.draw_volumetric_light(buffer, moon_x, moon_y as f32, 58.0, 0xFF00E5FF, 0.14);
 
-                if !inside_chamber {
-                    // 1. Cielo electromagnético limpio con nubes volumétricas y relámpagos distantes
-                    let storm_flash = (t * 1.8).sin().abs() > 0.94;
-                    for nx in 0..(w / 36 + 2) {
-                        let rx = (nx * 36) as isize;
-                        let cloud_wave = ((nx as f32 * 0.35 + t * 0.6).sin() * 9.0) as usize;
-                        let cloud_h = 24 + cloud_wave;
-                        let c_col1 = if storm_flash && nx % 3 == 0 { 0xFF6B21A8 } else { 0xFF1C0A33 };
-                        let c_col2 = if storm_flash && nx % 3 == 0 { 0xFF9333EA } else { 0xFF2E1065 };
-                        self.draw_rect(buffer, rx, 0, 36, cloud_h, c_col1);
-                        self.draw_rect(buffer, rx, 0, 36, cloud_h.saturating_sub(6), c_col2);
+                // 1. Cielo electromagnético limpio con nubes volumétricas y relámpagos distantes
+                let storm_flash = t % 5.7 < 0.24;
+                self.lightning(buffer,t,s_x);
+                for nx in 0..(w / 36 + 2) {
+                    let rx = (nx * 36) as isize;
+                    let cloud_wave = ((nx as f32 * 0.35 + t * 0.6).sin() * 9.0) as usize;
+                    let cloud_h = 24 + cloud_wave;
+                    let c_col1 = if storm_flash && nx % 3 == 0 { 0xFF6B21A8 } else { 0xFF1C0A33 };
+                    let c_col2 = if storm_flash && nx % 3 == 0 { 0xFF9333EA } else { 0xFF2E1065 };
+                    self.draw_rect(buffer, rx, 0, 36, cloud_h, c_col1);
+                    self.draw_rect(buffer, rx, 0, 36, cloud_h.saturating_sub(6), c_col2);
+                }
+
+                // 2. Parallax Lejano (Capa 1 - Mega-Estructuras y agujas de telecomunicación en el horizonte)
+                let bld_offset0 = (s_x * 0.14) as usize % 140;
+                for i in 0..(w / 140 + 2) {
+                    let bx = (i * 140) as isize - bld_offset0 as isize;
+                    let tower=i+(s_x*0.14) as usize/140;
+                    let bld_h = 205 + ((tower * 59) % 135);
+                    let by = h as isize - 40 - bld_h as isize;
+                    self.draw_rect(buffer, bx, by, 85, (bld_h + 160) as usize, 0xFF0B1422);
+                    // Baliza de advertencia aeronáutica en la cúspide
+                    self.draw_circle(buffer, bx + 42, by - 4, 3, 0xFFFF2020);
+                    self.draw_point_light(buffer, bx + 42, by - 4, 12, 0xFFFF2020, 0.5);
+                }
+
+                self.distant_battle(buffer,stage,s_x,t);
+                // 3. Parallax Medio: Rascacielos derruidos con vigas de acero expuestas y ventanas rotas
+                let bld_offset1 = (s_x * 0.32) as usize % 110;
+                for i in 0..(w / 110 + 2) {
+                    let bx = (i * 110) as isize - bld_offset1 as isize;
+                    let i=i+(s_x*0.32) as usize/110;
+                    let bld_h = 164 + ((i * 47) % 130);
+                    let by = h as isize - 48 - bld_h as isize;
+
+                    // Cuerpo principal del rascacielos derruido
+                    self.draw_rect(buffer, bx, by, 88, (bld_h + 140) as usize, 0xFF101B2E);
+                    self.draw_rect(buffer, bx, by, 88, 2, 0xFF38BDF8);
+
+                    // Vigas de acero expuestas (esqueleto metálico sobresaliendo del techo roto)
+                    self.draw_aa_capsule(buffer, (bx + 12) as f32, by as f32, (bx + 8) as f32, (by - 18) as f32, 1.4, 0xFF475569);
+                    self.draw_aa_capsule(buffer, (bx + 30) as f32, by as f32, (bx + 36) as f32, (by - 24) as f32, 1.4, 0xFF64748B);
+                    self.draw_aa_capsule(buffer, (bx + 54) as f32, by as f32, (bx + 50) as f32, (by - 16) as f32, 1.4, 0xFF475569);
+                    self.draw_aa_capsule(buffer, (bx + 8) as f32, (by - 12) as f32, (bx + 36) as f32, (by - 12) as f32, 1.0, 0xFF334155);
+
+                    // Patrón de ventanas: algunas iluminadas con cian/ámbar y otras destruidas/oscuras
+                    for wy in 0..((bld_h + 80) / 24) {
+                        let win_y = by + 16 + (wy * 24) as isize;
+                        let is_broken = (i * 7 + wy * 13) % 4 == 0;
+                        let win_col = if is_broken {
+                            0xFF080D18 // Ventana rota oscura
+                        } else if (i + wy) % 3 == 0 {
+                            0xFF00E5FF // Terminal activa IA
+                        } else {
+                            0xFF334155
+                        };
+                        self.draw_rect(buffer, bx + 14, win_y, 8, 10, win_col);
+                        self.draw_rect(buffer, bx + 40, win_y, 8, 10, win_col);
+                        self.draw_rect(buffer, bx + 66, win_y, 8, 10, win_col);
                     }
 
-                    // 2. Parallax Lejano (Capa 1 - Mega-Estructuras y agujas de telecomunicación en el horizonte)
-                    let bld_offset0 = (s_x * 0.14) as usize % 140;
-                    for i in 0..(w / 140 + 2) {
-                        let bx = (i * 140) as isize - bld_offset0 as isize;
-                        let bld_h = 240 + ((i * 59) % 140);
-                        let by = h as isize - 40 - bld_h as isize - (y_shift / 6);
-                        self.draw_rect(buffer, bx, by, 85, (bld_h + 160) as usize, 0xFF0B1422);
-                        // Baliza de advertencia aeronáutica en la cúspide
-                        self.draw_circle(buffer, bx + 42, by - 4, 3, 0xFFFF2020);
-                        self.draw_point_light(buffer, bx + 42, by - 4, 12, 0xFFFF2020, 0.5);
-                    }
-
-                    // 3. Parallax Medio: Rascacielos derruidos con vigas de acero expuestas y ventanas rotas
-                    let bld_offset1 = (s_x * 0.32) as usize % 110;
-                    for i in 0..(w / 110 + 2) {
-                        let bx = (i * 110) as isize - bld_offset1 as isize;
-                        let bld_h = 200 + ((i * 47) % 130);
-                        let by = h as isize - 48 - bld_h as isize - (y_shift / 4);
-
-                        // Cuerpo principal del rascacielos derruido
-                        self.draw_rect(buffer, bx, by, 88, (bld_h + 140) as usize, 0xFF101B2E);
-                        self.draw_rect(buffer, bx, by, 88, 2, 0xFF38BDF8);
-
-                        // Vigas de acero expuestas (esqueleto metálico sobresaliendo del techo roto)
-                        self.draw_aa_capsule(buffer, (bx + 12) as f32, by as f32, (bx + 8) as f32, (by - 18) as f32, 1.4, 0xFF475569);
-                        self.draw_aa_capsule(buffer, (bx + 30) as f32, by as f32, (bx + 36) as f32, (by - 24) as f32, 1.4, 0xFF64748B);
-                        self.draw_aa_capsule(buffer, (bx + 54) as f32, by as f32, (bx + 50) as f32, (by - 16) as f32, 1.4, 0xFF475569);
-                        self.draw_aa_capsule(buffer, (bx + 8) as f32, (by - 12) as f32, (bx + 36) as f32, (by - 12) as f32, 1.0, 0xFF334155);
-
-                        // Patrón de ventanas: algunas iluminadas con cian/ámbar y otras destruidas/oscuras
-                        for wy in 0..((bld_h + 80) / 24) {
-                            let win_y = by + 16 + (wy * 24) as isize;
-                            let is_broken = (i * 7 + wy * 13) % 4 == 0;
-                            let win_col = if is_broken {
-                                0xFF080D18 // Ventana rota oscura
-                            } else if (i + wy) % 3 == 0 {
-                                0xFF00E5FF // Terminal activa IA
-                            } else {
-                                0xFF334155
-                            };
-                            self.draw_rect(buffer, bx + 14, win_y, 8, 10, win_col);
-                            self.draw_rect(buffer, bx + 40, win_y, 8, 10, win_col);
-                            self.draw_rect(buffer, bx + 66, win_y, 8, 10, win_col);
-                        }
-
-                        // Letreros neón cyberpunk parpadeantes en fachadas
-                        if i % 2 == 0 {
-                            let neon_flicker = (t * 14.0 + i as f32 * 5.2).sin() > -0.25;
-                            let (neon_text, neon_col) = match i % 6 {
-                                0 => ("NEO-NY", if neon_flicker { 0xFFFF007F } else { 0xFF4A0028 }),
-                                2 => ("CYBERDYNE", if neon_flicker { 0xFF00F0FF } else { 0xFF003844 }),
-                                4 => ("OFFLINE", if neon_flicker { 0xFFFFD700 } else { 0xFF473300 }),
-                                _ => ("AI CORE", if neon_flicker { 0xFF00FF77 } else { 0xFF003D1A }),
-                            };
-                            let sign_y = by + 45;
-                            self.draw_rect(buffer, bx + 10, sign_y - 2, 68, 14, 0xEE090E17);
-                            self.draw_rect(buffer, bx + 10, sign_y - 2, 68, 1, neon_col);
-                            self.draw_simple_text(buffer, neon_text, bx + 14, sign_y + 2, neon_col, 1);
-                            if neon_flicker {
-                                self.draw_point_light(buffer, bx + 44, sign_y + 5, 24, neon_col, 0.45);
-                            }
-                        }
-                    }
-
-                    // 4. Parallax Próximo: Rascacielos pesados en primer término
-                    let bld_offset2 = (s_x * 0.58) as usize % 140;
-                    for i in 0..(w / 140 + 2) {
-                        let bx = (i * 140) as isize - bld_offset2 as isize;
-                        let bld_h = 230 + ((i * 37) % 110);
-                        let by = h as isize - 42 - bld_h as isize - (y_shift / 2);
-                        self.draw_rect(buffer, bx, by, 105, (bld_h + 160) as usize, 0xFF171336);
-                        self.draw_rect(buffer, bx, by, 105, 3, 0xFF38BDF8);
-
-                        // Celosía y columnas verticales de soporte
-                        for wx in 0..7 {
-                            self.draw_rect(buffer, bx + 10 + (wx * 14) as isize, by + 12, 5, bld_h, 0xFF3B1566);
+                    // Letreros neón cyberpunk parpadeantes en fachadas
+                    if i % 2 == 0 {
+                        let neon_flicker = (t * 14.0 + i as f32 * 5.2).sin() > -0.25;
+                        let (neon_text, neon_col) = match i % 6 {
+                            0 => ("NEO-NY", if neon_flicker { 0xFFFF007F } else { 0xFF4A0028 }),
+                            2 => ("NYX GRID", if neon_flicker { 0xFF00F0FF } else { 0xFF003844 }),
+                            4 => ("OFFLINE", if neon_flicker { 0xFFFFD700 } else { 0xFF473300 }),
+                            _ => ("AI CORE", if neon_flicker { 0xFF00FF77 } else { 0xFF003D1A }),
+                        };
+                        let sign_y = by + 45;
+                        self.draw_rect(buffer, bx + 10, sign_y - 2, 68, 14, 0xEE090E17);
+                        self.draw_rect(buffer, bx + 10, sign_y - 2, 68, 1, neon_col);
+                        self.draw_simple_text(buffer, neon_text, bx + 14, sign_y + 2, neon_col, 1);
+                        if neon_flicker {
+                            self.draw_point_light(buffer, bx + 44, sign_y + 5, 24, neon_col, 0.45);
                         }
                     }
+                }
 
-                    // 5. Infraestructura aérea superior: Vigas industriales y puente de tránsito
-                    // Proporciona el soporte estructural real para torretas superiores y defensas antiaéreas
-                    let truss_scroll = (s_x * 0.75) as usize % 96;
-                    let truss_y = 28isize;
-                    self.draw_rect(buffer, 0, truss_y, w, 10, 0xFF1E293B);
-                    self.draw_rect(buffer, 0, truss_y, w, 2, 0xFF475569);
-                    self.draw_rect(buffer, 0, truss_y + 8, w, 2, 0xFF475569);
+                // 4. Parallax Próximo: Rascacielos pesados en primer término
+                let bld_offset2 = (s_x * 0.58) as usize % 140;
+                for i in 0..(w / 140 + 2) {
+                    let bx = (i * 140) as isize - bld_offset2 as isize;
+                    let tower=i+(s_x*0.58) as usize/140;
+                    let bld_h = 124 + ((tower * 37) % 106);
+                    let by = h as isize - 42 - bld_h as isize;
+                    self.draw_rect(buffer, bx, by, 105, (bld_h + 160) as usize, 0xFF10152a);
+                    self.draw_rect(buffer, bx, by, 105, 3, 0xFF38BDF8);
 
-                    for tx in 0..(w / 96 + 2) {
-                        let gx = (tx * 96) as isize - truss_scroll as isize;
-                        // Cruzamientos en X del puente colgante industrial
-                        self.draw_aa_capsule(buffer, gx as f32, truss_y as f32, (gx + 48) as f32, (truss_y + 10) as f32, 1.2, 0xFF334155);
-                        self.draw_aa_capsule(buffer, (gx + 48) as f32, truss_y as f32, (gx + 96) as f32, (truss_y + 10) as f32, 1.2, 0xFF334155);
-                        // Baliza de advertencia industrial
-                        self.draw_circle(buffer, gx + 48, truss_y + 5, 2, 0xFFFF0033);
+                    // Celosía y columnas verticales de soporte
+                    for wx in 0..7 {
+                        self.draw_rect(buffer, bx + 10 + (wx * 14) as isize, by + 12, 5, bld_h, 0xFF281c49);
+                    }
+                }
+
+                // 5. Infraestructura aérea superior: Vigas industriales y puente de tránsito
+                // Proporciona el soporte estructural real para torretas superiores y defensas antiaéreas
+                let truss_scroll = (s_x * 0.75) as usize % 96;
+                let truss_y = 54isize;
+                self.draw_rect(buffer, 0, truss_y, w, 10, 0xFF1E293B);
+                self.draw_rect(buffer, 0, truss_y, w, 2, 0xFF475569);
+                self.draw_rect(buffer, 0, truss_y + 8, w, 2, 0xFF475569);
+
+                for tx in 0..(w / 96 + 2) {
+                    let gx = (tx * 96) as isize - truss_scroll as isize;
+                    // Cruzamientos en X del puente colgante industrial
+                    self.draw_aa_capsule(buffer, gx as f32, truss_y as f32, (gx + 48) as f32, (truss_y + 10) as f32, 1.2, 0xFF334155);
+                    self.draw_aa_capsule(buffer, (gx + 48) as f32, truss_y as f32, (gx + 96) as f32, (truss_y + 10) as f32, 1.2, 0xFF334155);
+                    // Baliza de advertencia industrial
+                    self.draw_circle(buffer, gx + 48, truss_y + 5, 2, 0xFFFF0033);
+                }
+
+                // 6. Autopista elevada inferior con balizas industriales y tuberías de refrigerante
+                let ground_y = (h as isize - 46).clamp(h as isize - 74, h as isize + 40);
+                if ground_y < h as isize {
+                    let pipe_scroll = (s_x * 0.92) as usize % 72;
+                    // Plataforma de hormigón de la autopista
+                    self.draw_rect(buffer, 0, ground_y, w, (h as isize - ground_y) as usize, 0xFF141E2E);
+                    self.draw_rect(buffer, 0, ground_y, w, 4, 0xFF00E5FF);
+
+                    // Líneas de carril reflectantes en la autopista
+                    let lane_scroll = (s_x * 1.1) as usize % 48;
+                    for lx in 0..(w / 48 + 2) {
+                        let cx = (lx * 48) as isize - lane_scroll as isize;
+                        self.draw_rect(buffer, cx, ground_y + 8, 22, 2, 0xFF38BDF8);
                     }
 
-                    // 6. Autopista elevada inferior con balizas industriales y tuberías de refrigerante
-                    let ground_y = (h as isize - 46 - (y_shift / 3)).clamp(h as isize - 74, h as isize + 40);
-                    if ground_y < h as isize {
-                        let pipe_scroll = (s_x * 0.92) as usize % 72;
-                        // Plataforma de hormigón de la autopista
-                        self.draw_rect(buffer, 0, ground_y, w, (h as isize - ground_y) as usize, 0xFF141E2E);
-                        self.draw_rect(buffer, 0, ground_y, w, 4, 0xFF00E5FF);
+                    // Pilares de soporte con franjas de precaución y tuberías industriales
+                    for f in 0..(w / 72 + 2) {
+                        let fx = (f * 72) as isize - pipe_scroll as isize;
+                        // Tubería de refrigerante criogénico
+                        self.draw_rect(buffer, fx, ground_y - 12, 44, 12, 0xFF1E293B);
+                        self.draw_rect(buffer, fx + 16, ground_y - 14, 12, 16, 0xFFC74C0C);
+                        // Anillo luminoso de presión
+                        self.draw_circle(buffer, fx + 22, ground_y - 6, 3, 0xFF00F0FF);
 
-                        // Líneas de carril reflectantes en la autopista
-                        let lane_scroll = (s_x * 1.1) as usize % 48;
-                        for lx in 0..(w / 48 + 2) {
-                            let cx = (lx * 48) as isize - lane_scroll as isize;
-                            self.draw_rect(buffer, cx, ground_y + 8, 22, 2, 0xFF38BDF8);
-                        }
-
-                        // Pilares de soporte con franjas de precaución y tuberías industriales
-                        for f in 0..(w / 72 + 2) {
-                            let fx = (f * 72) as isize - pipe_scroll as isize;
-                            // Tubería de refrigerante criogénico
-                            self.draw_rect(buffer, fx, ground_y - 12, 44, 12, 0xFF1E293B);
-                            self.draw_rect(buffer, fx + 16, ground_y - 14, 12, 16, 0xFFC74C0C);
-                            // Anillo luminoso de presión
-                            self.draw_circle(buffer, fx + 22, ground_y - 6, 3, 0xFF00F0FF);
-
-                            // Baliza estroboscópica de peligro en la autopista
-                            let beacon_flicker = (t * 8.0 + f as f32 * 2.0).sin() > 0.0;
-                            let b_col = if beacon_flicker { 0xFFFFD700 } else { 0xFF664400 };
-                            self.draw_circle(buffer, fx + 36, ground_y + 2, 2, b_col);
-                        }
-                    }
-                } else {
-                    // CÁMARA INTERIOR DEL NODO TITAN-01
-                    buffer.fill(0xFF090414);
-                    let chamber_scroll = (s_x * 0.9) as usize % 80;
-                    self.draw_rect(buffer, 0, 0, w, 46, 0xFF1E1B4B);
-                    self.draw_rect(buffer, 0, 44, w, 3, 0xFFFF0055);
-                    self.draw_rect(buffer, 0, h as isize - 48, w, 48, 0xFF1E1B4B);
-                    self.draw_rect(buffer, 0, h as isize - 48, w, 3, 0xFFFF0055);
-                    for i in 0..(w / 80 + 2) {
-                        let cx = (i * 80) as isize - chamber_scroll as isize;
-                        self.draw_rect(buffer, cx, 47, 12, h - 95, 0x44311042);
-                        let pulse = ((t * 6.0 + i as f32).sin().abs() * 0.6) + 0.2;
-                        self.draw_point_light(buffer, cx + 6, (h / 2) as isize, 36, 0xFFFF0055, pulse);
+                        // Baliza estroboscópica de peligro en la autopista
+                        let beacon_flicker = (t * 8.0 + f as f32 * 2.0).sin() > 0.0;
+                        let b_col = if beacon_flicker { 0xFFFFD700 } else { 0xFF664400 };
+                        self.draw_circle(buffer, fx + 36, ground_y + 2, 2, b_col);
                     }
                 }
             }
@@ -1118,79 +1085,63 @@ impl Renderer {
                     self.draw_rect(buffer, 0, y as isize, w, 1, bg_heat);
                 }
 
-                if !inside_chamber {
-                    // 1. Columnas refractarias y chimeneas de escape térmico
-                    let pillar_scroll = (s_x * 0.40) as usize % 120;
-                    for px in 0..(w / 120 + 2) {
-                        let rx = (px * 120) as isize - pillar_scroll as isize;
-                        self.draw_rect(buffer, rx, 0, 34, h, 0xFF20120B);
-                        self.draw_rect(buffer, rx + 14, 0, 6, h, 0xFF3E2723);
-                        // Respiraderos con resplandor naranja
-                        for gy in (30..h.saturating_sub(60)).step_by(80) {
-                            let py = (gy as isize - y_shift / 5).rem_euclid(h as isize);
-                            self.draw_rect(buffer, rx + 4, py, 26, 8, 0xFFFF5500);
-                            self.draw_point_light(buffer, rx + 17, py + 4, 16, 0xFFFF5500, 0.4);
-                        }
+                // 1. Columnas refractarias y chimeneas de escape térmico
+                let pillar_scroll = (s_x * 0.40) as usize % 120;
+                for px in 0..(w / 120 + 2) {
+                    let rx = (px * 120) as isize - pillar_scroll as isize;
+                    self.draw_rect(buffer, rx, 0, 34, h, 0xFF20120B);
+                    self.draw_rect(buffer, rx + 14, 0, 6, h, 0xFF3E2723);
+                    // Respiraderos con resplandor naranja
+                    for gy in (30..h.saturating_sub(60)).step_by(80) {
+                        let py = gy as isize;
+                        self.draw_rect(buffer, rx + 4, py, 26, 8, 0xFFFF5500);
+                        self.draw_point_light(buffer, rx + 17, py + 4, 16, 0xFFFF5500, 0.4);
                     }
+                }
 
-                    // 2. Riel superior de ensamblaje con gantry industrial y drones en chasis
-                    let gantry_y = 26isize;
-                    let rail_scroll = (s_x * 0.8) as usize % 60;
-                    self.draw_rect(buffer, 0, gantry_y, w, 12, 0xFF2A1C16);
-                    self.draw_rect(buffer, 0, gantry_y, w, 2, 0xFFFF7700);
-                    self.draw_rect(buffer, 0, gantry_y + 10, w, 2, 0xFFFF5500);
-                    for gx in 0..(w / 60 + 2) {
-                        let rx = (gx * 60) as isize - rail_scroll as isize;
-                        self.draw_rect(buffer, rx, gantry_y + 12, 8, 16, 0xFF1B110B);
-                        // Gancho que transporta componentes
-                        self.draw_circle(buffer, rx + 4, gantry_y + 28, 4, 0xFF3E2723);
+                // 2. Riel superior de ensamblaje con gantry industrial y drones en chasis
+                let gantry_y = 26isize;
+                let rail_scroll = (s_x * 0.8) as usize % 60;
+                self.draw_rect(buffer, 0, gantry_y, w, 12, 0xFF2A1C16);
+                self.draw_rect(buffer, 0, gantry_y, w, 2, 0xFFFF7700);
+                self.draw_rect(buffer, 0, gantry_y + 10, w, 2, 0xFFFF5500);
+                for gx in 0..(w / 60 + 2) {
+                    let rx = (gx * 60) as isize - rail_scroll as isize;
+                    self.draw_rect(buffer, rx, gantry_y + 12, 8, 16, 0xFF1B110B);
+                    // Gancho que transporta componentes
+                    self.draw_circle(buffer, rx + 4, gantry_y + 28, 4, 0xFF3E2723);
+                }
+
+                // 3. Cascadas de acero líquido fundido cayendo desde conductos elevados
+                let v_scroll_fast = (t * 52.) as isize;
+                for fx in [w as isize / 4, w as isize * 5 / 8] {
+                    let pipe_x = fx - ((s_x * 0.6) as isize % (w as isize + 200));
+                    let actual_x = if pipe_x < -40 { pipe_x + w as isize + 200 } else { pipe_x };
+                    self.draw_rect(buffer, actual_x, 0, 18, 55, 0xFF3E2723);
+                    self.draw_rect(buffer, actual_x + 3, 50, 12, h - 50, 0xFFFF4500);
+                    self.draw_rect(buffer, actual_x + 6, 50, 6, h - 50, 0xFFFFD700);
+                    self.draw_point_light(buffer, actual_x + 9, (h / 2) as isize, 40, 0xFFFF5500, 0.5);
+
+                    // Chispas incandescentes
+                    for sp in 0..4 {
+                        let sp_y = ((sp * 110 + v_scroll_fast) as usize % h) as isize;
+                        self.draw_circle(buffer, actual_x + 9 + ((sp * 13) % 11 - 5), sp_y, 2, 0xFFFFFFFF);
                     }
+                }
 
-                    // 3. Cascadas de acero líquido fundido cayendo desde conductos elevados
-                    let v_scroll_fast = (s_y * 1.2) as isize;
-                    for fx in [w as isize / 4, w as isize * 5 / 8] {
-                        let pipe_x = fx - ((s_x * 0.6) as isize % (w as isize + 200));
-                        let actual_x = if pipe_x < -40 { pipe_x + w as isize + 200 } else { pipe_x };
-                        self.draw_rect(buffer, actual_x, 0, 18, 55, 0xFF3E2723);
-                        self.draw_rect(buffer, actual_x + 3, 50, 12, h - 50, 0xFFFF4500);
-                        self.draw_rect(buffer, actual_x + 6, 50, 6, h - 50, 0xFFFFD700);
-                        self.draw_point_light(buffer, actual_x + 9, (h / 2) as isize, 40, 0xFFFF5500, 0.5);
+                // 4. Lago de lava y escoria fundida inferior con oleaje térmico
+                let lava_wave = ((t * 4.5).sin() * 4.0) as isize;
+                let ground_y = (h as isize - 42 + lava_wave).clamp(h as isize - 65, h as isize - 20);
+                self.draw_rect(buffer, 0, ground_y, w, (h as isize - ground_y) as usize, 0xFFFF3300);
+                self.draw_rect(buffer, 0, ground_y + 6, w, (h as isize - ground_y - 6) as usize, 0xFFFF8800);
+                self.draw_rect(buffer, 0, ground_y + 14, w, (h as isize - ground_y - 14) as usize, 0xFFFFD700);
 
-                        // Chispas incandescentes
-                        for sp in 0..4 {
-                            let sp_y = ((sp * 110 + v_scroll_fast) as usize % h) as isize;
-                            self.draw_circle(buffer, actual_x + 9 + ((sp * 13) % 11 - 5), sp_y, 2, 0xFFFFFFFF);
-                        }
-                    }
-
-                    // 4. Lago de lava y escoria fundida inferior con oleaje térmico
-                    let lava_wave = ((t * 4.5).sin() * 4.0) as isize;
-                    let ground_y = (h as isize - 42 - y_shift / 4 + lava_wave).clamp(h as isize - 65, h as isize - 20);
-                    self.draw_rect(buffer, 0, ground_y, w, (h as isize - ground_y) as usize, 0xFFFF3300);
-                    self.draw_rect(buffer, 0, ground_y + 6, w, (h as isize - ground_y - 6) as usize, 0xFFFF8800);
-                    self.draw_rect(buffer, 0, ground_y + 14, w, (h as isize - ground_y - 14) as usize, 0xFFFFD700);
-
-                    // Burbujas de magma
-                    let bubble_scroll = (s_x * 0.9) as usize % 48;
-                    for bx in 0..(w / 48 + 2) {
-                        let cx = (bx * 48) as isize - bubble_scroll as isize;
-                        let b_pulse = ((t * 6.0 + bx as f32).sin().abs() * 5.0) as usize;
-                        self.draw_circle(buffer, cx + 12, ground_y + 4, 3 + b_pulse, 0xFFFFFF55);
-                    }
-                } else {
-                    // CÁMARA DEL REACTOR CENTRAL DE FUNDICIÓN
-                    buffer.fill(0xFF140702);
-                    let chamber_scroll = (s_x * 0.9) as usize % 72;
-                    self.draw_rect(buffer, 0, 0, w, 44, 0xFF2E1508);
-                    self.draw_rect(buffer, 0, 42, w, 3, 0xFFFF7700);
-                    self.draw_rect(buffer, 0, h as isize - 46, w, 46, 0xFF2E1508);
-                    self.draw_rect(buffer, 0, h as isize - 46, w, 3, 0xFFFF7700);
-                    for i in 0..(w / 72 + 2) {
-                        let cx = (i * 72) as isize - chamber_scroll as isize;
-                        self.draw_rect(buffer, cx, 44, 12, h - 90, 0x443E2723);
-                        let pulse = ((t * 5.0 + i as f32).sin().abs() * 0.6) + 0.3;
-                        self.draw_point_light(buffer, cx + 6, (h / 2) as isize, 34, 0xFFFF5500, pulse);
-                    }
+                // Burbujas de magma
+                let bubble_scroll = (s_x * 0.9) as usize % 48;
+                for bx in 0..(w / 48 + 2) {
+                    let cx = (bx * 48) as isize - bubble_scroll as isize;
+                    let b_pulse = ((t * 6.0 + bx as f32).sin().abs() * 5.0) as usize;
+                    self.draw_circle(buffer, cx + 12, ground_y + 4, 3 + b_pulse, 0xFFFFFF55);
                 }
             }
             3 => {
@@ -1204,78 +1155,62 @@ impl Renderer {
                     self.draw_rect(buffer, 0, y as isize, w, 1, sky_col);
                 }
 
-                if !inside_chamber {
-                    // LUNAS DE MARTE: Fobos y Deimos con cráteres y rayo de extracción minera orbital
-                    let phobos_y = (74 - (y_shift / 9)).clamp(22, h as isize - 140);
-                    let phobos_x = (w as isize - 210) as f32;
-                    self.draw_aa_circle(buffer, phobos_x, phobos_y as f32, 24.0, 0xFF7C2D12, 0xFFC2410C, 2.0);
-                    // Cráteres de Fobos (Stickney)
-                    self.draw_circle(buffer, (phobos_x - 6.0) as isize, phobos_y - 4, 6, 0xFF451A03);
-                    self.draw_circle(buffer, (phobos_x + 8.0) as isize, phobos_y + 5, 4, 0xFF451A03);
-                    // Rayo de extracción minera automatizada de la IA desde Fobos hacia la superficie
-                    let laser_pulse = (t * 8.0).sin().abs() * 0.4 + 0.6;
-                    self.draw_aa_capsule(buffer, phobos_x, phobos_y as f32 + 24.0, phobos_x - 40.0, h as f32 - 60.0, 1.2, 0xFF00E5FF);
-                    self.draw_volumetric_light(buffer, phobos_x, phobos_y as f32, 45.0, 0xFFFF5500, 0.35 * laser_pulse);
+                // LUNAS DE MARTE: Fobos y Deimos con cráteres y rayo de extracción minera orbital
+                let phobos_y = 106isize;
+                let phobos_x = (w as isize - 210) as f32;
+                self.draw_aa_circle(buffer, phobos_x, phobos_y as f32, 24.0, 0xFF7C2D12, 0xFFC2410C, 2.0);
+                // Cráteres de Fobos (Stickney)
+                self.draw_circle(buffer, (phobos_x - 6.0) as isize, phobos_y - 4, 6, 0xFF451A03);
+                self.draw_circle(buffer, (phobos_x + 8.0) as isize, phobos_y + 5, 4, 0xFF451A03);
+                // Rayo de extracción minera automatizada de la IA desde Fobos hacia la superficie
+                let laser_pulse = (t * 8.0).sin().abs() * 0.4 + 0.6;
+                self.draw_aa_capsule(buffer, phobos_x, phobos_y as f32 + 24.0, phobos_x - 40.0, h as f32 - 60.0, 1.2, 0xFF00E5FF);
+                self.draw_volumetric_light(buffer, phobos_x, phobos_y as f32, 45.0, 0xFFFF5500, 0.35 * laser_pulse);
 
-                    // Deimos (luna menor más distante)
-                    let deimos_x = (w as isize - 100) as f32;
-                    let deimos_y = phobos_y as f32 + 36.0;
-                    self.draw_aa_circle(buffer, deimos_x, deimos_y, 11.0, 0xFF9A3412, 0xFFFDBA74, 1.2);
-                    self.draw_circle(buffer, deimos_x as isize + 2, deimos_y as isize - 2, 2, 0xFF431407);
+                // Deimos (luna menor más distante)
+                let deimos_x = (w as isize - 100) as f32;
+                let deimos_y = phobos_y as f32 + 36.0;
+                self.draw_aa_circle(buffer, deimos_x, deimos_y, 11.0, 0xFF9A3412, 0xFFFDBA74, 1.2);
+                self.draw_circle(buffer, deimos_x as isize + 2, deimos_y as isize - 2, 2, 0xFF431407);
 
-                    // 1. Parallax Lejano: Cordillera de volcanes gigantes (Olympus Mons)
-                    let mnt_scroll = (s_x * 0.16) as usize % 180;
-                    for m in 0..(w / 180 + 2) {
-                        let mx = (m * 180) as isize - mnt_scroll as isize;
-                        let mh = 140 + ((m * 67) % 80);
-                        let my = h as isize - 45 - mh as isize - (y_shift / 6);
-                        self.draw_rect(buffer, mx, my, 120, (mh + 100) as usize, 0xFF2A0C06);
-                        self.draw_rect(buffer, mx, my, 120, 2, 0xFF9A3412);
+                // 1. Parallax Lejano: Cordillera de volcanes gigantes (Olympus Mons)
+                let mnt_scroll = (s_x * 0.16) as usize % 180;
+                for m in 0..(w / 180 + 2) {
+                    let mx = (m * 180) as isize - mnt_scroll as isize;
+                    let mh = 140 + ((m * 67) % 80);
+                    let my = h as isize - 45 - mh as isize;
+                    self.draw_rect(buffer, mx, my, 120, (mh + 100) as usize, 0xFF2A0C06);
+                    self.draw_rect(buffer, mx, my, 120, 2, 0xFF9A3412);
+                }
+
+                // 2. Parallax Medio: Cañones de roca sedimentaria y torres de perforación minera
+                let canyon_scroll = (s_x * 0.42) as usize % 110;
+                for c in 0..(w / 110 + 2) {
+                    let cx = (c * 110) as isize - canyon_scroll as isize;
+                    let c_h = 160 + ((c * 43) % 130);
+                    let cy = h as isize - c_h as isize;
+                    self.draw_rect(buffer, cx, cy, 94, (c_h + 120) as usize, 0xFF431407);
+                    self.draw_rect(buffer, cx + 8, cy + 16, 76, 4, 0xFFFF3300);
+                    self.draw_rect(buffer, cx + 22, cy + 44, 48, 3, 0xFF00E5FF);
+
+                    // Baliza minera estroboscópica
+                    let beacon_flicker = (t * 7.0 + c as f32 * 3.0).sin() > 0.0;
+                    if beacon_flicker {
+                        self.draw_circle(buffer, cx + 47, cy - 4, 3, 0xFFFFCC00);
+                        self.draw_point_light(buffer, cx + 47, cy - 4, 14, 0xFFFFCC00, 0.5);
                     }
+                }
 
-                    // 2. Parallax Medio: Cañones de roca sedimentaria y torres de perforación minera
-                    let canyon_scroll = (s_x * 0.42) as usize % 110;
-                    for c in 0..(w / 110 + 2) {
-                        let cx = (c * 110) as isize - canyon_scroll as isize;
-                        let c_h = 160 + ((c * 43) % 130);
-                        let cy = h as isize - c_h as isize - (y_shift / 4);
-                        self.draw_rect(buffer, cx, cy, 94, (c_h + 120) as usize, 0xFF431407);
-                        self.draw_rect(buffer, cx + 8, cy + 16, 76, 4, 0xFFFF3300);
-                        self.draw_rect(buffer, cx + 22, cy + 44, 48, 3, 0xFF00E5FF);
-
-                        // Baliza minera estroboscópica
-                        let beacon_flicker = (t * 7.0 + c as f32 * 3.0).sin() > 0.0;
-                        if beacon_flicker {
-                            self.draw_circle(buffer, cx + 47, cy - 4, 3, 0xFFFFCC00);
-                            self.draw_point_light(buffer, cx + 47, cy - 4, 14, 0xFFFFCC00, 0.5);
-                        }
-                    }
-
-                    // 3. Suelo de dunas marcianas y tuberías de transporte de mena
-                    let ground_y = (h as isize - 46 - (y_shift / 3)).clamp(h as isize - 70, h as isize + 20);
-                    if ground_y < h as isize {
-                        self.draw_rect(buffer, 0, ground_y, w, (h as isize - ground_y) as usize, 0xFF5C1D0E);
-                        self.draw_rect(buffer, 0, ground_y, w, 4, 0xFFC2410C);
-                        let pipe_scroll = (s_x * 0.95) as usize % 64;
-                        for px in 0..(w / 64 + 2) {
-                            let rx = (px * 64) as isize - pipe_scroll as isize;
-                            self.draw_rect(buffer, rx, ground_y - 8, 36, 8, 0xFF1E293B);
-                            self.draw_circle(buffer, rx + 18, ground_y - 4, 2, 0xFFFF3300);
-                        }
-                    }
-                } else {
-                    // CÁMARA SUBTERRÁNEA DE EXCAVACIÓN MARCIANA
-                    buffer.fill(0xFF160502);
-                    let chamber_scroll = (s_x * 0.85) as usize % 80;
-                    self.draw_rect(buffer, 0, 0, w, 46, 0xFF431407);
-                    self.draw_rect(buffer, 0, 44, w, 3, 0xFFFF3300);
-                    self.draw_rect(buffer, 0, h as isize - 48, w, 48, 0xFF431407);
-                    self.draw_rect(buffer, 0, h as isize - 48, w, 3, 0xFFFF3300);
-                    for i in 0..(w / 80 + 2) {
-                        let cx = (i * 80) as isize - chamber_scroll as isize;
-                        self.draw_rect(buffer, cx, 46, 12, h - 94, 0x445C1D0E);
-                        self.draw_circle(buffer, cx + 6, 52, 4, 0xFFFF7700);
-                        self.draw_circle(buffer, cx + 6, h as isize - 54, 4, 0xFFFF7700);
+                // 3. Suelo de dunas marcianas y tuberías de transporte de mena
+                let ground_y = (h as isize - 46).clamp(h as isize - 70, h as isize + 20);
+                if ground_y < h as isize {
+                    self.draw_rect(buffer, 0, ground_y, w, (h as isize - ground_y) as usize, 0xFF5C1D0E);
+                    self.draw_rect(buffer, 0, ground_y, w, 4, 0xFFC2410C);
+                    let pipe_scroll = (s_x * 0.95) as usize % 64;
+                    for px in 0..(w / 64 + 2) {
+                        let rx = (px * 64) as isize - pipe_scroll as isize;
+                        self.draw_rect(buffer, rx, ground_y - 8, 36, 8, 0xFF1E293B);
+                        self.draw_circle(buffer, rx + 18, ground_y - 4, 2, 0xFFFF3300);
                     }
                 }
             }
@@ -1290,68 +1225,52 @@ impl Renderer {
                     self.draw_rect(buffer, 0, y as isize, w, 1, sky_tint);
                 }
 
-                if !inside_chamber {
-                    // JÚPITER GIGANTESCO EN EL HORIZONTE CON SUS BANDAS Y LA GRAN MANCHA ROJA
-                    if self.stage_progress <= 0.48 {
-                        let jup_y = (110 - (y_shift / 10)).clamp(36, h as isize - 100);
-                        let jup_x = (w as isize - 180) as f32;
-                        let jup_r = 68.0;
+                // JÚPITER GIGANTESCO EN EL HORIZONTE CON SUS BANDAS Y LA GRAN MANCHA ROJA
+                if self.stage_progress <= 0.48 {
+                    let jup_y = 110isize;
+                    let jup_x = (w as isize - 180) as f32;
+                    let jup_r = 68.0;
 
-                        // Esfera joviana base
-                        self.draw_aa_circle(buffer, jup_x, jup_y as f32, jup_r, 0xFF9A5B32, 0xFFFCD34D, 2.5);
+                    // Esfera joviana base
+                    self.draw_aa_circle(buffer, jup_x, jup_y as f32, jup_r, 0xFF9A5B32, 0xFFFCD34D, 2.5);
 
-                        // Bandas atmosféricas zonales características de Júpiter
-                        let j_y0 = jup_y as f32;
-                        self.draw_aa_capsule(buffer, jup_x - 58.0, j_y0 - 24.0, jup_x + 58.0, j_y0 - 24.0, 5.0, 0xFF78350F);
-                        self.draw_aa_capsule(buffer, jup_x - 64.0, j_y0 - 10.0, jup_x + 64.0, j_y0 - 10.0, 6.5, 0xFFD97706);
-                        self.draw_aa_capsule(buffer, jup_x - 66.0, j_y0 + 6.0, jup_x + 66.0, j_y0 + 6.0, 5.5, 0xFFFDE68A);
-                        self.draw_aa_capsule(buffer, jup_x - 60.0, j_y0 + 22.0, jup_x + 60.0, j_y0 + 22.0, 7.0, 0xFFB45309);
+                    // Bandas atmosféricas zonales características de Júpiter
+                    let j_y0 = jup_y as f32;
+                    self.draw_aa_capsule(buffer, jup_x - 58.0, j_y0 - 24.0, jup_x + 58.0, j_y0 - 24.0, 5.0, 0xFF78350F);
+                    self.draw_aa_capsule(buffer, jup_x - 64.0, j_y0 - 10.0, jup_x + 64.0, j_y0 - 10.0, 6.5, 0xFFD97706);
+                    self.draw_aa_capsule(buffer, jup_x - 66.0, j_y0 + 6.0, jup_x + 66.0, j_y0 + 6.0, 5.5, 0xFFFDE68A);
+                    self.draw_aa_capsule(buffer, jup_x - 60.0, j_y0 + 22.0, jup_x + 60.0, j_y0 + 22.0, 7.0, 0xFFB45309);
 
-                        // La Gran Mancha Roja (Great Red Spot)
-                        self.draw_aa_circle(buffer, jup_x + 20.0, j_y0 + 12.0, 15.0, 0xFFDC2626, 0xFFFCA5A5, 1.8);
-                        self.draw_aa_circle(buffer, jup_x + 20.0, j_y0 + 12.0, 7.0, 0xFF991B1B, 0xFFFFFFFF, 1.0);
-                        self.draw_volumetric_light(buffer, jup_x, jup_y as f32, 110.0, 0xFFF59E0B, 0.35);
-                    }
+                    // La Gran Mancha Roja (Great Red Spot)
+                    self.draw_aa_circle(buffer, jup_x + 20.0, j_y0 + 12.0, 15.0, 0xFFDC2626, 0xFFFCA5A5, 1.8);
+                    self.draw_aa_circle(buffer, jup_x + 20.0, j_y0 + 12.0, 7.0, 0xFF991B1B, 0xFFFFFFFF, 1.0);
+                    self.draw_volumetric_light(buffer, jup_x, jup_y as f32, 110.0, 0xFFF59E0B, 0.35);
+                }
 
-                    // Estalactitas de hielo de metano y pilares criogénicos translúcidos
-                    let ice_scroll = (s_x * 0.55) as usize % 84;
-                    for ic in 0..(w / 84 + 2) {
-                        let ix = (ic * 84) as isize - ice_scroll as isize;
-                        let stalac = 56 + ((ic * 31) % 64);
-                        self.draw_rect(buffer, ix, 0, 32, stalac, 0xFF083344);
-                        self.draw_rect(buffer, ix + 6, 0, 10, stalac.saturating_sub(8), 0xFF00E5FF);
-                        // Vena bioluminiscente cian en el hielo
-                        self.draw_rect(buffer, ix + 10, 0, 2, stalac.saturating_sub(12), 0xFFE0F2FE);
+                // Estalactitas de hielo de metano y pilares criogénicos translúcidos
+                let ice_scroll = (s_x * 0.55) as usize % 84;
+                for ic in 0..(w / 84 + 2) {
+                    let ix = (ic * 84) as isize - ice_scroll as isize;
+                    let stalac = 56 + ((ic * 31) % 64);
+                    self.draw_rect(buffer, ix, 0, 32, stalac, 0xFF083344);
+                    self.draw_rect(buffer, ix + 6, 0, 10, stalac.saturating_sub(8), 0xFF00E5FF);
+                    // Vena bioluminiscente cian en el hielo
+                    self.draw_rect(buffer, ix + 10, 0, 2, stalac.saturating_sub(12), 0xFFE0F2FE);
 
-                        // Suelo de hielo fracturado inferior
-                        let floor_h = 44 + ((ic * 19) % 48);
-                        self.draw_rect(buffer, ix, h as isize - floor_h as isize, 38, floor_h, 0xFF083344);
-                        self.draw_rect(buffer, ix + 8, h as isize - floor_h as isize, 14, 4, 0xFF38BDF8);
-                    }
+                    // Suelo de hielo fracturado inferior
+                    let floor_h = 44 + ((ic * 19) % 48);
+                    self.draw_rect(buffer, ix, h as isize - floor_h as isize, 38, floor_h, 0xFF083344);
+                    self.draw_rect(buffer, ix + 8, h as isize - floor_h as isize, 14, 4, 0xFF38BDF8);
+                }
 
-                    // Géiseres criogénicos de vapor expulsados al espacio
-                    let geyser_scroll = (s_x * 0.7) as usize % 160;
-                    for gx in 0..(w / 160 + 2) {
-                        let rx = (gx * 160) as isize - geyser_scroll as isize;
-                        let g_pulse = ((t * 4.0 + gx as f32 * 1.5).sin().abs() * 30.0) as usize;
-                        if g_pulse > 10 {
-                            self.draw_aa_capsule(buffer, rx as f32, h as f32 - 40.0, rx as f32 + 5.0, (h as isize - 40 - g_pulse as isize) as f32, 3.0, 0x8838BDF8);
-                            self.draw_volumetric_light(buffer, rx as f32, (h as isize - 50) as f32, 25.0, 0xFF00E5FF, 0.4);
-                        }
-                    }
-                } else {
-                    // CÁMARA BIOMECÁNICA ABADOX EN EL OCÉANO SUBGLACIAL
-                    buffer.fill(0xFF02161E);
-                    let chamber_scroll = (s_x * 0.9) as usize % 76;
-                    self.draw_rect(buffer, 0, 0, w, 46, 0xFF083344);
-                    self.draw_rect(buffer, 0, 44, w, 3, 0xFF00FFFF);
-                    self.draw_rect(buffer, 0, h as isize - 48, w, 48, 0xFF083344);
-                    self.draw_rect(buffer, 0, h as isize - 48, w, 3, 0xFF00FFFF);
-                    for i in 0..(w / 76 + 2) {
-                        let cx = (i * 76) as isize - chamber_scroll as isize;
-                        self.draw_rect(buffer, cx, 46, 12, h - 94, 0x44064E3B);
-                        self.draw_circle(buffer, cx + 6, 52, 4, 0xFF00FFFF);
-                        self.draw_circle(buffer, cx + 6, h as isize - 54, 4, 0xFF00FFFF);
+                // Géiseres criogénicos de vapor expulsados al espacio
+                let geyser_scroll = (s_x * 0.7) as usize % 160;
+                for gx in 0..(w / 160 + 2) {
+                    let rx = (gx * 160) as isize - geyser_scroll as isize;
+                    let g_pulse = ((t * 4.0 + gx as f32 * 1.5).sin().abs() * 30.0) as usize;
+                    if g_pulse > 10 {
+                        self.draw_aa_capsule(buffer, rx as f32, h as f32 - 40.0, rx as f32 + 5.0, (h as isize - 40 - g_pulse as isize) as f32, 3.0, 0x8838BDF8);
+                        self.draw_volumetric_light(buffer, rx as f32, (h as isize - 50) as f32, 25.0, 0xFF00E5FF, 0.4);
                     }
                 }
             }
@@ -1386,26 +1305,13 @@ impl Renderer {
                 let ring_scroll = (s_x * 0.6) as usize % 120;
                 for r_i in 0..(w / 120 + 2) {
                     let rx = (r_i * 120) as isize - ring_scroll as isize;
-                    let ry = h as isize - 75 - (y_shift / 5);
+                    let ry = h as isize - 75;
                     self.draw_rect(buffer, rx, ry, 92, 20, 0xFF451A03);
                     self.draw_rect(buffer, rx, ry, 92, 3, 0xFFFFD700);
                     self.draw_rect(buffer, rx + 16, ry + 6, 60, 8, 0xFF78350F);
                 }
 
-                if inside_chamber {
-                    buffer.fill(0xFF1E0B00);
-                    let chamber_scroll = (s_x * 0.9) as usize % 70;
-                    self.draw_rect(buffer, 0, 0, w, 44, 0xFF451A03);
-                    self.draw_rect(buffer, 0, 42, w, 3, 0xFFFFD700);
-                    self.draw_rect(buffer, 0, h as isize - 46, w, 46, 0xFF451A03);
-                    self.draw_rect(buffer, 0, h as isize - 46, w, 3, 0xFFFFD700);
-                    for i in 0..(w / 70 + 2) {
-                        let cx = (i * 70) as isize - chamber_scroll as isize;
-                        self.draw_rect(buffer, cx, 44, 10, h - 88, 0x4478350F);
-                        let pulse = ((t * 6.0 + i as f32).sin().abs() * 0.6) + 0.3;
-                        self.draw_point_light(buffer, cx + 5, (h / 2) as isize, 40, 0xFFFF9900, pulse);
-                    }
-                }
+
             }
             6 => {
                 // NIVEL 6: LUNA TITÁN - MARES DE METANO LÍQUIDO Y ANILLOS DE SATURNO
@@ -1418,102 +1324,72 @@ impl Renderer {
                     self.draw_rect(buffer, 0, y as isize, w, 1, titan_sky);
                 }
 
-                if !inside_chamber {
-                    // SATURNO Y SUS ANILLOS MAJESTUOSOS DOMINANDO EL CIELO
-                    let sat_x = (w as isize - 190) as f32;
-                    let sat_y = (105 - (y_shift / 8)).clamp(40, h as isize - 120) as f32;
+                // SATURNO Y SUS ANILLOS MAJESTUOSOS DOMINANDO EL CIELO
+                let sat_x = (w as isize - 190) as f32;
+                let sat_y = 105.0_f32;
 
-                    // Anillo exterior de Saturno
-                    self.draw_aa_capsule(buffer, sat_x - 96.0, sat_y + 22.0, sat_x + 96.0, sat_y - 22.0, 8.0, 0xFFB45309);
-                    // División de Cassini (espacio oscuro entre anillos)
-                    self.draw_aa_capsule(buffer, sat_x - 88.0, sat_y + 20.0, sat_x + 88.0, sat_y - 20.0, 2.0, 0xFF140D04);
-                    // Globo de Saturno
-                    self.draw_aa_circle(buffer, sat_x, sat_y, 40.0, 0xFF92400E, 0xFFFDE68A, 2.2);
-                    // Anillo interior brillante en primer plano cruzando el disco
-                    self.draw_aa_capsule(buffer, sat_x - 76.0, sat_y + 17.0, sat_x + 76.0, sat_y - 17.0, 5.0, 0xFFFBBF24);
-                    self.draw_volumetric_light(buffer, sat_x, sat_y, 90.0, 0xFFF59E0B, 0.4);
+                // Anillo exterior de Saturno
+                self.draw_aa_capsule(buffer, sat_x - 96.0, sat_y + 22.0, sat_x + 96.0, sat_y - 22.0, 8.0, 0xFFB45309);
+                // División de Cassini (espacio oscuro entre anillos)
+                self.draw_aa_capsule(buffer, sat_x - 88.0, sat_y + 20.0, sat_x + 88.0, sat_y - 20.0, 2.0, 0xFF140D04);
+                // Globo de Saturno
+                self.draw_aa_circle(buffer, sat_x, sat_y, 40.0, 0xFF92400E, 0xFFFDE68A, 2.2);
+                // Anillo interior brillante en primer plano cruzando el disco
+                self.draw_aa_capsule(buffer, sat_x - 76.0, sat_y + 17.0, sat_x + 76.0, sat_y - 17.0, 5.0, 0xFFFBBF24);
+                self.draw_volumetric_light(buffer, sat_x, sat_y, 90.0, 0xFFF59E0B, 0.4);
 
-                    // Elevadores espaciales y refinerías de metano en el horizonte
-                    let spire_scroll = (s_x * 0.5) as usize % 100;
-                    for s_i in 0..(w / 100 + 2) {
-                        let sx = (s_i * 100) as isize - spire_scroll as isize;
-                        self.draw_rect(buffer, sx, h as isize - 62, 74, 62, 0xFF291D0E);
-                        self.draw_rect(buffer, sx, h as isize - 62, 74, 3, 0xFFF59E0B);
-                        // Antorcha de gas metano ardiendo en la cima
-                        self.draw_circle(buffer, sx + 37, h as isize - 66, 4, 0xFF39FF14);
-                        self.draw_point_light(buffer, sx + 37, h as isize - 66, 16, 0xFF39FF14, 0.5);
-                    }
+                // Elevadores espaciales y refinerías de metano en el horizonte
+                let spire_scroll = (s_x * 0.5) as usize % 100;
+                for s_i in 0..(w / 100 + 2) {
+                    let sx = (s_i * 100) as isize - spire_scroll as isize;
+                    self.draw_rect(buffer, sx, h as isize - 62, 74, 62, 0xFF291D0E);
+                    self.draw_rect(buffer, sx, h as isize - 62, 74, 3, 0xFFF59E0B);
+                    // Antorcha de gas metano ardiendo en la cima
+                    self.draw_circle(buffer, sx + 37, h as isize - 66, 4, 0xFF39FF14);
+                    self.draw_point_light(buffer, sx + 37, h as isize - 66, 16, 0xFF39FF14, 0.5);
+                }
 
-                    // Olas reflectantes del mar de metano líquido inferior (alineado con pedestales de torretas Floor)
-                    let sea_scroll = (s_x * 1.0) as usize % 40;
-                    let sea_y = h as isize - 38;
-                    self.draw_rect(buffer, 0, sea_y, w, 38, 0xFF1E1705);
-                    self.draw_rect(buffer, 0, sea_y, w, 3, 0xFFD97706);
-                    for wx in 0..(w / 40 + 2) {
-                        let cx = (wx * 40) as isize - sea_scroll as isize;
-                        self.draw_rect(buffer, cx, sea_y + 8, 20, 2, 0xFFF59E0B);
-                    }
-                } else {
-                    buffer.fill(0xFF140D04);
-                    let chamber_scroll = (s_x * 0.85) as usize % 80;
-                    self.draw_rect(buffer, 0, 0, w, 44, 0xFF362F19);
-                    self.draw_rect(buffer, 0, 42, w, 3, 0xFFEAB308);
-                    self.draw_rect(buffer, 0, h as isize - 46, w, 46, 0xFF362F19);
-                    self.draw_rect(buffer, 0, h as isize - 46, w, 3, 0xFFEAB308);
-                    for i in 0..(w / 80 + 2) {
-                        let cx = (i * 80) as isize - chamber_scroll as isize;
-                        self.draw_rect(buffer, cx, 44, 12, h - 88, 0x33451A03);
-                        self.draw_circle(buffer, cx + 6, 50, 4, 0xFF39FF14);
-                        self.draw_circle(buffer, cx + 6, h as isize - 52, 4, 0xFF39FF14);
-                    }
+                // Olas reflectantes del mar de metano líquido inferior (alineado con pedestales de torretas Floor)
+                let sea_scroll = (s_x * 1.0) as usize % 40;
+                let sea_y = h as isize - 38;
+                self.draw_rect(buffer, 0, sea_y, w, 38, 0xFF1E1705);
+                self.draw_rect(buffer, 0, sea_y, w, 3, 0xFFD97706);
+                for wx in 0..(w / 40 + 2) {
+                    let cx = (wx * 40) as isize - sea_scroll as isize;
+                    self.draw_rect(buffer, cx, sea_y + 8, 20, 2, 0xFFF59E0B);
                 }
             }
             7 => {
                 // NIVEL 7: ESPACIO INTERPLANETARIO - CINTURÓN DE ASTEROIDES Y SUPER-ARMADA NÉMESIS
                 buffer.fill(0xFF06030C);
 
-                if !inside_chamber {
-                    // Asteroides flotantes en parallax espacial
-                    let ast_scroll = (s_x * 0.25) as usize % 160;
-                    for a_i in 0..(w / 160 + 2) {
-                        let ax = (a_i * 160) as isize - ast_scroll as isize;
-                        let ay = (60 + ((a_i * 73) % (h.saturating_sub(140)))) as isize;
-                        let a_rad = 14.0 + ((a_i * 17) % 18) as f32;
-                        self.draw_aa_circle(buffer, ax as f32, ay as f32, a_rad, 0xFF1E1B2E, 0xFF475569, 1.8);
-                        // Cráter sombreado en el asteroide
-                        self.draw_circle(buffer, ax - 4, ay - 3, 3, 0xFF0F0B18);
-                    }
+                // Asteroides flotantes en parallax espacial
+                let ast_scroll = (s_x * 0.25) as usize % 160;
+                for a_i in 0..(w / 160 + 2) {
+                    let ax = (a_i * 160) as isize - ast_scroll as isize;
+                    let ay = (60 + ((a_i * 73) % (h.saturating_sub(140)))) as isize;
+                    let a_rad = 14.0 + ((a_i * 17) % 18) as f32;
+                    self.draw_aa_circle(buffer, ax as f32, ay as f32, a_rad, 0xFF1E1B2E, 0xFF475569, 1.8);
+                    // Cráter sombreado en el asteroide
+                    self.draw_circle(buffer, ax - 4, ay - 3, 3, 0xFF0F0B18);
+                }
 
-                    // Super-Acorazados de la Armada Némesis en el horizonte
-                    let hull_offset = (s_x * 0.45) as usize % 140;
-                    for h_i in 0..(w / 140 + 2) {
-                        let hx = (h_i * 140) as isize - hull_offset as isize;
-                        let hy = h as isize - 95 - (y_shift / 5);
-                        self.draw_rect(buffer, hx, hy, 122, 110, 0xFF1E172E);
-                        self.draw_rect(buffer, hx + 16, hy + 16, 90, 12, 0xFFFF007F);
-                        self.draw_rect(buffer, hx, 0, 110, 36, 0xFF151022);
-                        self.draw_rect(buffer, hx + 20, 32, 70, 3, 0xFF00F0FF);
-                    }
-                } else {
-                    buffer.fill(0xFF0D0618);
-                    let chamber_scroll = (s_x * 0.9) as usize % 90;
-                    self.draw_rect(buffer, 0, 0, w, 46, 0xFF1E172E);
-                    self.draw_rect(buffer, 0, 44, w, 3, 0xFFFF007F);
-                    self.draw_rect(buffer, 0, h as isize - 48, w, 48, 0xFF1E172E);
-                    self.draw_rect(buffer, 0, h as isize - 48, w, 3, 0xFFFF007F);
-                    for i in 0..(w / 90 + 2) {
-                        let cx = (i * 90) as isize - chamber_scroll as isize;
-                        self.draw_rect(buffer, cx, 46, 14, h - 92, 0x442E1045);
-                        self.draw_rect(buffer, cx + 4, 52, 6, 18, 0xFF00F0FF);
-                        self.draw_rect(buffer, cx + 4, h as isize - 70, 6, 18, 0xFF00F0FF);
-                    }
+                // Super-Acorazados de la Armada Némesis en el horizonte
+                let hull_offset = (s_x * 0.45) as usize % 140;
+                for h_i in 0..(w / 140 + 2) {
+                    let hx = (h_i * 140) as isize - hull_offset as isize;
+                    let hy = h as isize - 95;
+                    self.draw_rect(buffer, hx, hy, 122, 110, 0xFF1E172E);
+                    self.draw_rect(buffer, hx + 16, hy + 16, 90, 12, 0xFFFF007F);
+                    self.draw_rect(buffer, hx, 0, 110, 36, 0xFF151022);
+                    self.draw_rect(buffer, hx + 20, 32, 70, 3, 0xFF00F0FF);
                 }
             }
             _ => {
                 // NIVEL 8: NÚCLEO DE SINGULARIDAD CUÁNTICA - EL OVERMIND IA
                 buffer.fill(0xFF020008);
                 let grid_offset = (s_x * 0.65) as usize % 52;
-                let grid_y_off = (s_y.abs() * 0.65) as usize % 52;
+                let grid_y_off = (t * 7.) as usize % 52;
                 for gx in 0..(w / 52 + 2) {
                     let rx = (gx * 52) as isize - grid_offset as isize;
                     self.draw_rect(buffer, rx, 0, 1, h, 0x44FF0044);
@@ -1532,23 +1408,16 @@ impl Renderer {
                 self.draw_aa_circle(buffer, (w / 2) as f32, (h / 2) as f32, 28.0, 0xFF000000, 0xFFFF0055, 2.8);
                 self.draw_aa_circle(buffer, (w / 2) as f32, (h / 2) as f32, 20.0, 0xFF000000, 0xFF00F0FF, 1.5);
 
-                if inside_chamber {
-                    buffer.fill(0xFF03000A);
-                    let chamber_scroll = (s_x * 1.1) as usize % 48;
-                    for gx in 0..(w / 48 + 2) {
-                        let rx = (gx * 48) as isize - chamber_scroll as isize;
-                        self.draw_rect(buffer, rx, 0, 2, h, 0x88FF0055);
-                    }
-                    self.draw_rect(buffer, 0, 0, w, 36, 0xDD090D16);
-                    self.draw_rect(buffer, 0, 34, w, 3, 0xFF00F0FF);
-                    self.draw_rect(buffer, 0, h as isize - 38, w, 38, 0xDD090D16);
-                    self.draw_rect(buffer, 0, h as isize - 38, w, 3, 0xFF00F0FF);
-                }
+
             }
         }
 
+        if matches!(stage,3|5|6|7|8) {
+            self.distant_battle(buffer,stage,s_x,t);
+        }
+
         // Transición suave de muros laterales al salir de un pozo vertical hacia tramo horizontal
-        if !inside_chamber && self.shaft_blend > 0.02 {
+        if self.shaft_blend > 0.02 {
             let wall_w = ((56.0 * self.shaft_blend.clamp(0.0, 1.0)).round() as usize).min(56);
             if wall_w > 0 {
                 let (w_base, w_trim) = match stage {
@@ -1572,13 +1441,13 @@ impl Renderer {
     /// Escenario vertical dedicado (ascenso/descenso): pozo industrial con muros,
     /// vigas alternas, tuberías, cables y estelas de velocidad. Sustituye por completo
     /// el fondo horizontal durante los tramos verticales.
-    fn render_vertical_shaft(&self, buffer: &mut [u32], stage: u8, inside_chamber: bool) {
+    pub(crate) fn render_vertical_shaft(&self, buffer: &mut [u32], stage: u8, inside_chamber: bool) {
         let w = self.width as isize;
         let h = self.height as isize;
         let t = self.anim_time;
-        let flow = (-(if self.shaft_scroll_y.abs() > 0.01 { self.shaft_scroll_y } else { self.scroll_y })) as isize;
+        let flow = (-self.shaft_scroll_y).round() as isize;
         let ascending = self.stage_phase == StagePhase::AscendUp;
-        let blend = self.shaft_blend.clamp(0.25, 1.0);
+        let blend = 1.0_f32;
         let wall_w = ((56.0 * blend).round() as usize).clamp(16, 56);
         let shaft_x0 = wall_w as isize;
         let shaft_x1 = w - wall_w as isize;
@@ -1607,7 +1476,7 @@ impl Renderer {
         let far_off = (flow / 3).rem_euclid(far_sp);
         for i in 0..(h / far_sp + 3) {
             let yy = i * far_sp + far_off - far_sp;
-            let idx = (i as usize).wrapping_add((flow / far_sp) as usize);
+            let idx = (i+10000-(flow/3).div_euclid(far_sp)) as usize;
             let bw = (shaft_w as f32 * 0.48) as usize + Self::hash(idx * 13 + 7) % 90;
             let bx = shaft_x0 + ((shaft_w as usize).saturating_sub(bw) / 2) as isize;
             let far_col = Self::lerp_color(bg_bot, panel, 0.38);
@@ -1630,7 +1499,7 @@ impl Renderer {
         let goff = flow.rem_euclid(gsp);
         for i in 0..(h / gsp + 3) {
             let gy = i * gsp + goff - gsp;
-            let idx = (i as usize).wrapping_add((flow / gsp) as usize);
+            let idx = (i+10000-flow.div_euclid(gsp)) as usize;
             let left = idx % 2 == 0;
             let len = 92 + (Self::hash(idx + 31) % 76) as isize;
             let gx = if left { 0 } else { w - len };
@@ -1792,8 +1661,7 @@ impl Renderer {
         let dir = if ascending { 1.0 } else { -1.0 };
         let span = (h + 160) as f32;
         for i in 0..16 {
-            let phase = (t * 230.0 + i as f32 * 67.0) % span;
-            let sy = if ascending { phase - 80.0 } else { h as f32 + 80.0 - phase };
+            let sy = (flow as f32 * 1.3 + i as f32 * 67.0).rem_euclid(span)-80.;
             let sx = (shaft_x0 + 24 + (Self::hash(i as usize * 19 + 3) % (shaft_w as usize - 48).max(1)) as isize) as f32;
             let trail = 26.0 + (Self::hash(i as usize + 11) % 34) as f32;
             let col = Self::lerp_color(bg_bot, accent, 0.38);
@@ -2285,7 +2153,7 @@ impl Renderer {
                 let core_color = if b.phase >= 2 { 0xFFFF0055 } else { 0xFFFF5500 };
                 let core_r = 16.0 + (t * 6.0).sin().abs() * 4.0 + if b.weak_open { 4.0 } else { 0.0 };
                 self.draw_aa_circle(buffer, bxf, byf, core_r, tint_boss(core_color), tint_boss(0xFFFFFFFF), 2.0);
-                self.draw_point_light(buffer, bx, by, 65, core_color, 0.8 * cloak);
+                self.draw_point_light(buffer, bx, by, 65, core_color, 0.34 * cloak);
             }
             BossId::Stage2BlazeColossus => {
                 self.draw_aa_circle(buffer, bxf, byf, rf, tint_boss(0xFF3E1809), tint_boss(0xFFFF5500), 4.0);
@@ -2297,7 +2165,7 @@ impl Renderer {
                     self.draw_aa_circle(buffer, ax, ay, 11.0, tint_boss(0xFFFFCC00), tint_boss(0xFFFF3300), 2.5);
                 }
                 self.draw_aa_circle(buffer, bxf, byf, 24.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFF4500), 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 50.0, 0xFFFF5500, 0.85 * cloak);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 50.0, 0xFFFF5500, 0.34 * cloak);
             }
             BossId::Stage3SentinelHunter => {
                 self.draw_aa_circle(buffer, bxf, byf, rf, tint_boss(0xFF450A0A), tint_boss(0xFFEF4444), 3.5);
@@ -2305,7 +2173,7 @@ impl Renderer {
                 self.draw_aa_capsule(buffer, bxf - 20.0, byf - 30.0, bxf - rf - 28.0, byf - 12.0 - jaw, 6.0, tint_boss(0xFF991B1B));
                 self.draw_aa_capsule(buffer, bxf - 20.0, byf + 30.0, bxf - rf - 28.0, byf + 12.0 + jaw, 6.0, tint_boss(0xFF991B1B));
                 self.draw_aa_circle(buffer, bxf, byf, 20.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF00F0FF), 3.5);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 45.0, 0xFFFF2200, 0.8 * cloak);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 45.0, 0xFFFF2200, 0.34 * cloak);
             }
             BossId::Stage4GaiaBioCore => {
                 for tent in 0..5 {
@@ -2314,7 +2182,7 @@ impl Renderer {
                 }
                 self.draw_aa_circle(buffer, bxf, byf, rf * 0.85, tint_boss(0xFF083344), tint_boss(0xFF00E5FF), 3.5);
                 self.draw_aa_circle(buffer, bxf, byf, 24.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF39FF14), 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 55.0, 0xFF00F0FF, 0.85 * cloak);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 55.0, 0xFF00F0FF, 0.34 * cloak);
             }
             BossId::Stage5LuxFortress => {
                 for wing in 0..6 {
@@ -2326,21 +2194,21 @@ impl Renderer {
                 }
                 self.draw_aa_circle(buffer, bxf, byf, rf * 0.75, tint_boss(0xFF78350F), tint_boss(0xFFFFD700), 4.0);
                 self.draw_aa_circle(buffer, bxf, byf, 26.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFF8800), 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 70.0, 0xFFFFAA00, 0.9 * cloak);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 70.0, 0xFFFFAA00, 0.34 * cloak);
             }
             BossId::Stage6KronosStriker => {
                 self.draw_aa_capsule(buffer, bxf - rf - 20.0, byf - 28.0, bxf + rf + 20.0, byf + 28.0, 6.0, tint_boss(0xFFEAB308));
                 self.draw_aa_capsule(buffer, bxf - rf - 20.0, byf + 28.0, bxf + rf + 20.0, byf - 28.0, 6.0, tint_boss(0xFF38BDF8));
                 self.draw_aa_circle(buffer, bxf, byf, rf * 0.8, tint_boss(0xFF1E293B), tint_boss(0xFFFDE047), 3.5);
                 self.draw_aa_circle(buffer, bxf, byf, 20.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF00F0FF), 3.5);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 50.0, 0xFFFACC15, 0.85 * cloak);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 50.0, 0xFFFACC15, 0.34 * cloak);
             }
             BossId::Stage7NebulaDread => {
                 self.draw_rect(buffer, bx - r as isize, by - 56, r * 2, 112, tint_boss(0xFF1E1B4B));
                 self.draw_rect(buffer, bx - r as isize - 24, by - 36, 36, 18, tint_boss(0xFF4C1D95));
                 self.draw_rect(buffer, bx - r as isize - 24, by + 18, 36, 18, tint_boss(0xFF4C1D95));
                 self.draw_aa_circle(buffer, bxf, byf, 26.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFF007F), 4.5);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 65.0, 0xFFFF007F, 0.9 * cloak);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 65.0, 0xFFFF007F, 0.34 * cloak);
             }
             BossId::Stage8NyxOvermind => {
                 for node in 0..8 {
@@ -2353,15 +2221,17 @@ impl Renderer {
                 let pulse_col = if (t * 6.0).sin() > 0.0 { 0xFFFF0055 } else { 0xFF00F0FF };
                 self.draw_aa_circle(buffer, bxf, byf, rf * 0.8, tint_boss(0xFF090014), tint_boss(pulse_col), 4.5);
                 self.draw_aa_circle(buffer, bxf, byf, 28.0, tint_boss(0xFFFFFFFF), tint_boss(pulse_col), 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 85.0, pulse_col, 0.95 * cloak);
+                self.draw_volumetric_light(buffer, bxf, byf, rf + 85.0, pulse_col, 0.34 * cloak);
             }
         }
+
+        self.draw_armor(buffer, b);
 
         // 2. Aura de núcleo vulnerable abierto (`weak_open`)
         if b.weak_open {
             let wr = 24.0 + (t * 11.0).sin().abs() * 7.0;
             self.draw_aa_circle(buffer, bxf, byf, wr, 0x33FFFFFF, 0xFFFFD700, 2.2);
-            self.draw_volumetric_light(buffer, bxf, byf, wr + 26.0, 0xFFFF3366, 0.65 * cloak);
+            self.draw_volumetric_light(buffer, bxf, byf, wr + 26.0, 0xFFFF3366, 0.32 * cloak);
         }
 
         // 3. Arco de escudo orbital giratorio en jefes con blindaje angular (Stage 5 y Stage 8)
@@ -2398,6 +2268,8 @@ impl Renderer {
                 let fill = Self::lerp_color(0xFF1E293B, 0xFFFFFFFF, pf * 0.8);
                 let edge = Self::lerp_color(0xFFFFB703, 0xFFFFFFFF, pf * 0.8);
                 self.draw_aa_circle(buffer, px, py, pr, tint_cloak(fill), tint_cloak(edge), 2.4);
+                self.draw_aa_circle(buffer, px, py, pr * 0.73, tint_cloak(0xff0c1b2d), tint_cloak(0xff465879), 1.8);
+                self.draw_aa_capsule(buffer, px, py, px + pr * 0.56, py, 1.8, tint_cloak(ui::GOLD));
                 self.draw_aa_circle(buffer, px - pr * 0.25, py, (pr * 0.34).max(3.5), tint_cloak(0xFFFF3344), tint_cloak(0xFFFFFFFF), 1.0);
 
                 // Mini barra de integridad de la sub-parte
@@ -2491,16 +2363,13 @@ impl Renderer {
 
         // --- EMP y vidas ---
         self.draw_simple_text(buffer, "EMP", 22, 34, ui::TEXT_DIM, 1);
-        for b in 0..p_local.bombs.min(5) {
+        for b in 0..p_local.bombs.min(6) {
             let bx = 48 + (b as isize * 15);
             self.draw_circle(buffer, bx, 38, 4, ui::CYAN);
             self.draw_circle(buffer, bx, 38, 1, 0xFFFFFFFF);
         }
-        self.draw_simple_text(buffer, "V", 140, 34, ui::TEXT_DIM, 1);
-        for v in 0..p_local.lives.max(0).min(6) {
-            let vx = 154 + (v as isize * 12);
-            self.draw_circle(buffer, vx, 38, 3, op.accent);
-        }
+        self.draw_simple_text(buffer, &format!("VIDAS {}",p_local.lives.max(0)), 140, 34, ui::TEXT_DIM, 1);
+
 
         // Etiqueta del operador local
         let op_tag = format!("P{} {}", p_local.id + 1, op.name);
@@ -2514,14 +2383,18 @@ impl Renderer {
             .trim();
         let sector = format!("SECTOR {} // {}", stage_num, short_name);
         self.draw_text_centered(buffer, &sector, w / 2, 10, ui::GOLD, 1);
+        let (action,n,goal)=self.mission.target(stage_num);
+        let label=format!("{}  {}/{}",action,n.min(goal),goal);
+        self.draw_text_centered(buffer,&label,w/2,38,if n>=goal {ui::GREEN} else {ui::CYAN},1);
+        self.draw_rect(buffer,0,52,(self.stage_progress*w as f32) as usize,2,op.accent);
         let score_txt = format!("PUNTOS {:06}", score);
-        self.draw_text_centered(buffer, &score_txt, w / 2, 26, ui::TEXT, 1);
+        self.draw_text_centered(buffer, &score_txt, w / 2, 24, ui::TEXT, 1);
         let sector_w = Self::text_width(&sector, 1);
         self.draw_rect(buffer, w / 2 - sector_w / 2, 20, sector_w.max(40) as usize, 1, 0x66FFD700);
 
         // --- Progreso de los 8 sectores, junto al botón de pausa ---
         let dots_w = 8 * 12;
-        let st_bar_x = w - 96 - dots_w;
+        let st_bar_x = w - 115 - dots_w;
         for dot in 1..=8 {
             let dot_col = if dot == stage_num {
                 ui::GOLD
@@ -2534,7 +2407,7 @@ impl Renderer {
         }
 
         // --- Insignias de otros miembros activos del escuadrón (2P-4P) ---
-        let mut badge_x = 202 + Self::text_width(&op_tag, 1) + 10;
+        let mut badge_x = w - 250;
         for (idx, p) in players.iter().enumerate() {
             if idx == local_player_id || !p.active {
                 continue;
@@ -2774,6 +2647,9 @@ impl Renderer {
             self.draw_simple_text(buffer, val, val_x, ry, col, 1);
             ry += 24;
         }
+        let (action,_,goal) = self.mission.target(stage_num);
+        let task = format!("RESCATE // {}  {}  (+7500)", action,goal);
+        self.draw_simple_text(buffer,&task,dos.ix()+14,dos.iy()+188,ui::GOLD,1);
         // Subtítulo del jefe objetivo en caja de alerta
         let boss_box_y = dos.bottom() as isize - 46;
         self.draw_rect(buffer, dos.ix() + 14, boss_box_y, dos.iw().saturating_sub(28), 32, 0xCC1C0810);
@@ -2902,6 +2778,8 @@ impl Renderer {
         let bonus_str = format!("BONO DE SECTOR: +{} PTS", bonus_stage);
         let armor_str = format!("INTEGRIDAD DE ARMADURA: +{} PTS", bonus_hp);
         let bombs_str = format!("BOMBAS EMP PRESERVADAS: +{} PTS", bonus_bombs);
+        let report = if self.mission.done(stage_num) { "RESCATE COMPLETO   +7500 PTS" } else { "SEÑAL DE RESCATE PERDIDA" };
+        self.draw_simple_text(buffer,report,bx+38,by+182,ui::CYAN,1);
         let score_str = format!("PUNTUACIÓN TOTAL: {}", score);
 
         self.draw_simple_text(buffer, &bonus_str, bx + 38, by + 82, ui::GREEN, 2);
@@ -2912,7 +2790,7 @@ impl Renderer {
         let prompt_pulse = ((timer * 5.0).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
         let prompt_col = Self::lerp_color(ui::TEXT_DIM, ui::GOLD, prompt_pulse);
         self.draw_rect(buffer, bx + 32, by + 198, card_w.saturating_sub(64), 1, 0x332A3A52);
-        self.draw_text_centered(buffer, "TOCA PARA CONTINUAR // SIGUIENTE SECTOR", cx, by + 212, prompt_col, 1);
+        self.draw_text_centered(buffer, if self.team_host.is_some() {"EQUIPO EN TRÁNSITO AL SIGUIENTE SECTOR"} else {"TOCA PARA CONTINUAR // SIGUIENTE SECTOR"}, cx, by + 212, prompt_col, 1);
 
         // Radio de victoria del escuadrón en la franja inferior
         self.render_radio_overlay(buffer, &dossier.clear_beat, timer);
@@ -2938,7 +2816,7 @@ impl Renderer {
         self.draw_text_centered(buffer, &score_str, cx, panel.iy() + 114, ui::GOLD, 2);
 
         let pulse = ((timer * 4.5).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        self.draw_menu_button(buffer, layout.retry_stage, "CONTINUAR FASE", Some("REINTENTAR SECTOR"), ui::GREEN, ui::GREEN, pulse);
+        self.draw_menu_button(buffer, layout.retry_stage, if self.team_host==Some(false) {"ESPERANDO A P1"} else {"CONTINUAR FASE"}, Some("REINTENTAR SECTOR"), ui::GREEN, ui::GREEN, pulse);
         self.draw_menu_button(buffer, layout.main_menu, "MENÚ PRINCIPAL", Some("VOLVER AL INICIO"), ui::RED, ui::GOLD, 0.0);
 
         self.draw_text_centered(buffer, "REINTENTA EL SECTOR ACTUAL O REGRESA AL MENÚ PRINCIPAL", cx, layout.hint.iy(), ui::TEXT_DIM, 1);
@@ -2965,7 +2843,7 @@ impl Renderer {
         let top = layout.top_banner;
         self.draw_menu_panel(buffer, top, ui::GOLD);
         self.draw_text_centered(buffer, "OPERACIÓN FINAL MISSION COMPLETADA", top.cx() as isize, top.iy() + 9, ui::GOLD, 2);
-        let score_str = format!("PUNTUACIÓN LEGENDARIA: {:06}", score);
+        let score_str = format!("PUNTOS {:06}    RESCATES {}/8", score,self.rescues);
         self.draw_text_centered(buffer, &score_str, top.cx() as isize, top.iy() + 33, ui::CYAN, 1);
 
         if !showing_credits {
@@ -2979,15 +2857,19 @@ impl Renderer {
             self.draw_simple_text(buffer, slide.title, layout.art_box.ix() + 16, layout.art_box.iy() + 12, slide.accent, 1);
             self.draw_simple_text(buffer, slide.subtitle, layout.art_box.ix() + 16, layout.art_box.iy() + 23, ui::TEXT_DIM, 1);
 
-            self.draw_dialogue_box(buffer, layout.dialogue_box, layout.portrait_box, &slide.beat, slide_elapsed);
+            let mut ending = slide.beat;
+            if idx == 2 {
+                ending.lines = story::homecoming(self.rescues);
+            }
+            self.draw_dialogue_box(buffer, layout.dialogue_box, layout.portrait_box, &ending, slide_elapsed);
         } else {
             // Vista de créditos finales y rango
             let cbox = layout.credits_box;
             self.draw_menu_panel(buffer, cbox, ui::CYAN);
             let cx = cbox.cx() as isize;
-            let rank = if score >= 250_000 {
+            let rank = if self.rescues == 8 || score >= 850_000 {
                 "RANGO S // LEYENDA DEL SISTEMA SOLAR"
-            } else if score >= 120_000 {
+            } else if self.rescues >= 4 || score >= 550_000 {
                 "RANGO A // COMANDO DE ÉLITE EXO"
             } else {
                 "RANGO B // DEFENSOR DE LA TIERRA"

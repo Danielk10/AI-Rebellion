@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Casco del escuadrón EXO, dos alas de enlace y el ojo de NYX. -->
+    <path android:fillColor="#051125" android:strokeColor="#27EBFF" android:strokeWidth="2"
+        android:pathData="M54,24 L71,31 77,43 84,38 81,57 73,65 69,75 54,84 39,75 35,65 27,57 24,38 31,43 37,31 Z"/>
+    <path android:fillColor="#A8E8FF" android:pathData="M33,43 L39,33 51,28 48,39 39,46 Z M75,43 L69,33 57,28 60,39 69,46 Z"/>
+    <path android:fillColor="#2262AC" android:pathData="M54,28 L58,40 69,48 54,52 39,48 50,40 Z M26,41 L38,49 41,65 31,55 Z M82,41 L70,49 67,65 77,55 Z"/>
+    <path android:fillColor="#F5FEFF" android:pathData="M30,46 L36,51 37,57 32,53 Z M78,46 L72,51 71,57 76,53 Z M39,58 L49,64 47,74 41,70 Z M69,58 L59,64 61,74 67,70 Z"/>
+    <path android:fillColor="#FE244A" android:pathData="M37,49 L54,54 71,49 68,56 54,62 40,56 Z"/>
+    <path android:fillColor="#FFECBD" android:pathData="M41,52 L54,56 67,52 54,59 Z"/>
+    <path android:fillColor="#00EBFF" android:pathData="M50,65 L54,63 58,65 58,76 54,79 50,76 Z"/>
+    <path android:fillColor="#10244D" android:pathData="M51,67 h6 v2 h-6 Z M51,71 h6 v2 h-6 Z"/>
+</vector>

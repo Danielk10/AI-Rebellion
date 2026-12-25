@@ -12,6 +12,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::game::Game;
+use std::path::PathBuf;
+use crate::campaign::Profile;
+use crate::bluetooth::{Permission,Radio};
 
 // ==============================================================================
 // Constantes de Resolución Virtual y Temporización
@@ -247,6 +250,7 @@ pub struct NativeEngine {
     /// usada para detectar ecos de `on_native_window_resized` y no corromper `window_dims`.
     pub virt_dims: Arc<Mutex<Option<(i32, i32)>>>,
     pub input_queue: Arc<Mutex<Option<SendPtr<AInputQueue>>>>,
+    _permission: Option<Box<Permission>>,
     thread_handle: Mutex<Option<JoinHandle<()>>>,
     audio_thread_handle: Mutex<Option<JoinHandle<()>>>,
 }
@@ -255,7 +259,8 @@ unsafe impl Send for NativeEngine {}
 unsafe impl Sync for NativeEngine {}
 
 impl NativeEngine {
-    pub fn new() -> Self {
+    fn new(save_dir: Option<PathBuf>, bluetooth:Option<(Radio,Box<Permission>)>) -> Self {
+        let (radio,permission)=bluetooth.unzip();
         let running = Arc::new(AtomicBool::new(true));
         let has_focus = Arc::new(AtomicBool::new(true));
         let is_paused = Arc::new(AtomicBool::new(false));
@@ -278,7 +283,7 @@ impl NativeEngine {
         let thread_handle = thread::Builder::new()
             .name("NativeRenderThread".to_string())
             .spawn(move || {
-                render_loop(t_running, t_focus, t_paused, t_window, t_dims, t_input, t_audio);
+                render_loop(t_running, t_focus, t_paused, t_window, t_dims, t_input, t_audio, save_dir, radio);
             })
             .ok();
 
@@ -302,6 +307,7 @@ impl NativeEngine {
             window_dims,
             virt_dims,
             input_queue,
+            _permission:permission,
             thread_handle: Mutex::new(thread_handle),
             audio_thread_handle: Mutex::new(audio_thread_handle),
         }
@@ -485,15 +491,22 @@ fn render_loop(
     dims_arc: Arc<Mutex<(f32, f32)>>,
     input_arc: Arc<Mutex<Option<SendPtr<AInputQueue>>>>,
     audio_engine: Arc<Mutex<crate::audio::AudioEngine>>,
+    save_dir: Option<PathBuf>,
+    radio:Option<Radio>,
 ) {
     log_info!("🎮 Bucle de renderizado nativo en Rust iniciado (60 FPS objetivo)");
 
     let mut game = Game::new_with_audio(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, audio_engine);
+    let mut saved = save_dir.as_deref().map(Profile::load).unwrap_or_default();
+    game.load_profile(saved);
+    game.multiplayer.radio=radio;
+    let mut retry_save = Instant::now();
     let mut pixel_buffer = vec![0u32; VIRTUAL_WIDTH * VIRTUAL_HEIGHT];
 
     let target_frame_duration = Duration::from_nanos(TARGET_FRAME_DURATION_NS);
     let mut last_frame_instant = Instant::now();
     let mut back_down_consumed = false;
+    let mut was_suspended = false;
 
     while running.load(Ordering::SeqCst) {
         let frame_start = Instant::now();
@@ -501,21 +514,26 @@ fn render_loop(
         // 1. Obtener ventana activa si existe (sin pánico si mutex está envenenado)
         let active_window = window_arc.lock().ok().and_then(|g| *g);
 
-        if active_window.is_none() {
-            // Sin ventana válida (actividad en segundo plano), reposo térmico de 100 ms
-            thread::sleep(Duration::from_millis(100));
-            last_frame_instant = Instant::now();
-            continue;
+        let suspended = active_window.is_none()
+            || is_paused.load(Ordering::SeqCst)
+            || !has_focus.load(Ordering::SeqCst);
+        if suspended {
+            if game.multiplayer.playing {
+                // Enviar la pausa antes de dormir y drenar los paquetes para que el
+                // otro extremo no desconecte al abrirse el panel de notificaciones.
+                game.multiplayer.pause();
+                let elapsed = last_frame_instant.elapsed().as_secs_f32().min(0.1);
+                game.update(elapsed);
+            } else {
+                game.pause_game();
+            }
         }
-
-        // Si la actividad está en pausa, reposo térmico sin actualizar física de juego
-        if is_paused.load(Ordering::SeqCst) {
-            thread::sleep(Duration::from_millis(50));
-            last_frame_instant = Instant::now();
-            continue;
+        if was_suspended && !suspended && game.state == crate::game::GameState::MultiplayerMenu
+            && !game.multiplayer.waiting
+        {
+            game.multiplayer.check_permission(false);
         }
-
-        let win = active_window.unwrap().0;
+        was_suspended = suspended;
 
         // 2. Procesar eventos táctiles y de teclado (Botón/gesto Atrás) de AInputQueue sin bloqueo
         {
@@ -528,7 +546,7 @@ fn render_loop(
             // Adaptar resolución interna del juego al aspecto físico del dispositivo (100% de pantalla)
             let (target_virt_w, target_virt_h) = compute_virtual_dims(win_w, win_h);
 
-            if game.width != target_virt_w || game.height != target_virt_h {
+            if !game.multiplayer.playing && (game.width != target_virt_w || game.height != target_virt_h) {
                 game.resize(target_virt_w, target_virt_h);
             }
 
@@ -546,7 +564,11 @@ fn render_loop(
                                 }
                                 let event_type = AInputEvent_getType(event);
 
-                                let handled = if event_type == AINPUT_EVENT_TYPE_MOTION {
+                                // Android puede mandar UP o CANCEL después de onPause al abrir
+                                // un diálogo de permisos. Hay que acusar recibo incluso sin Surface.
+                                let handled = if suspended {
+                                    i32::from(event_type == AINPUT_EVENT_TYPE_MOTION)
+                                } else if event_type == AINPUT_EVENT_TYPE_MOTION {
                                     let gw = game.width;
                                     let gh = game.height;
                                     handle_input_event(
@@ -597,13 +619,14 @@ fn render_loop(
             }
         }
 
-        // 3. Si la ventana perdió el foco (notificaciones, selector de apps, diálogos),
-        //    evitar rasterizar y postear 60 FPS inútiles a SurfaceFlinger.
-        if !has_focus.load(Ordering::SeqCst) {
-            thread::sleep(Duration::from_millis(33));
-            last_frame_instant = Instant::now();
+        // 3. Dormir solo después de drenar la entrada. No tocar la superficie en pausa.
+        if suspended || is_paused.load(Ordering::SeqCst) || !has_focus.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(if active_window.is_none() { 100 } else { 33 }));
+            last_frame_instant = frame_start;
             continue;
         }
+        let Some(window) = active_window else { continue };
+        let win = window.0;
 
         // 4. Actualizar simulación física y lógica de juego
         let now = Instant::now();
@@ -611,6 +634,17 @@ fn render_loop(
         last_frame_instant = now;
 
         game.update(dt);
+        if game.profile != saved && now >= retry_save {
+            if let Some(dir) = &save_dir {
+                match game.profile.save(dir) {
+                    Ok(()) => saved = game.profile,
+                    Err(e) => {
+                        log_error!("No se pudo guardar la campaña: {}", e);
+                        retry_save = now + Duration::from_secs(5);
+                    }
+                }
+            }
+        }
 
         // 5. Rasterizar el fotograma completo a pixel_buffer ARGB8888
         let required_len = game.width * game.height;
@@ -633,7 +667,7 @@ fn render_loop(
                             && out_buffer.stride >= out_buffer.width
                         {
                             let stride = out_buffer.stride as usize;
-                            let copy_w = (out_buffer.width as usize).min(game.width);
+                            let copy_w = out_buffer.width as usize;
                             let copy_h = (out_buffer.height as usize).min(game.height);
                             let dst_ptr = out_buffer.bits as *mut u32;
 
@@ -644,7 +678,8 @@ fn render_loop(
                                 let src_offset = y * game.width;
                                 let dst_row = dst_ptr.add(y * stride);
                                 for x in 0..copy_w {
-                                    let argb = pixel_buffer[src_offset + x];
+                                    let sx=if copy_w==game.width {x} else {x*game.width/copy_w};
+                                    let argb = pixel_buffer[src_offset + sx];
                                     let rgba = (argb & 0xFF00FF00)
                                         | ((argb & 0x00FF0000) >> 16)
                                         | ((argb & 0x000000FF) << 16);
@@ -1057,7 +1092,11 @@ pub unsafe extern "C" fn ANativeActivity_onCreate(
     callbacks.on_configuration_changed = Some(on_configuration_changed);
     callbacks.on_low_memory = Some(on_low_memory);
 
-    let engine = NativeEngine::new();
+    let path = (*activity).internal_data_path;
+    let save_dir = if path.is_null() { None } else {
+        std::ffi::CStr::from_ptr(path).to_str().ok().map(PathBuf::from)
+    };
+    let engine = NativeEngine::new(save_dir, Radio::init(activity));
     (*activity).instance = Box::into_raw(Box::new(engine)) as *mut c_void;
 
     log_info!("✅ ANativeActivity_onCreate configurado con éxito. Motor nativo listo.");

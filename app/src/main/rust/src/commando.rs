@@ -96,6 +96,16 @@ impl Renderer {
         let xf = |lx: f32, ly: f32| xform(lx, ly, cos_p, sin_p, facing_scale, s, px, cy);
 
         // =========================================================================
+        // Sombra desplazada según la orientación y la inclinación del piloto.
+        for (ax, ay, bx, by, width) in [
+            (-10., -9., -5., 8., 11.), (3., -16., 3., -14., 8.),
+            (4., -1., 31. - recoil_gun, -1., 4.), (-3., 7., -15., 20., 5.),
+        ] {
+            let (x1, y1) = xf(ax, ay);
+            let (x2, y2) = xf(bx, by);
+            self.draw_aa_capsule(buffer, x1 + 2.*s, y1 + 3.*s, x2 + 2.*s, y2 + 3.*s, width*s, 0x89030b18);
+        }
+
         // 1. BRAZO TRASERO Y GUARDAMANOS (Capa de fondo para profundidad 3D)
         // =========================================================================
         let (far_sh_x, far_sh_y) = xf(-2.0 - recoil_shoulder * 0.5, -8.0);
@@ -256,7 +266,7 @@ impl Renderer {
         let (reactor_x, reactor_y) = xf(2.0, -1.0);
         let reactor_size = (3.6 + (t * 6.0).sin().abs() * 0.8) * s;
         self.draw_aa_circle(buffer, reactor_x, reactor_y, reactor_size, 0xFFFFFFFF, visor_glow, (1.4 * s).max(0.6));
-        self.draw_volumetric_light(buffer, reactor_x, reactor_y, 22.0 * s, visor_glow, 0.75);
+        self.draw_volumetric_light(buffer, reactor_x, reactor_y, 17.0 * s, visor_glow, 0.42);
 
         // Pistones hidráulicos laterales visibles en el torso
         let (piston_x1, piston_y1) = xf(-4.0, -2.0);
@@ -343,6 +353,28 @@ impl Renderer {
         let (crest_x2, crest_y2) = xf(4.0, -20.0);
         self.draw_aa_capsule(buffer, crest_x1, crest_y1, crest_x2, crest_y2, 1.8 * s, armor_trim);
 
+        // Visera de asalto, antena de enlace, blindaje de ingeniero y doble aleta.
+        let crest = |buffer: &mut [u32], ax, ay, bx, by, width: f32, color| {
+            let (x1, y1) = xf(ax, ay);
+            let (x2, y2) = xf(bx, by);
+            self.draw_aa_capsule(buffer, x1, y1, x2, y2, width*s, color);
+        };
+        match player.id {
+            0 => crest(buffer, -3., -22., 9., -20., 1.6, armor_trim),
+            1 => {
+                crest(buffer, -3., -16., -9., -28., 1.1, armor_trim);
+                crest(buffer, -9., -28., -9., -28., 1.6, visor_glow);
+            }
+            2 => {
+                crest(buffer, -4., -21., -4., -13., 2.7, armor_trim);
+                crest(buffer, -4., -20., -4., -16., 1.3, armor_dark);
+            }
+            _ => for i in [0., 4.] {
+                crest(buffer, 1., -19.+i, -10., -25.+i, 1.4, armor_trim);
+            },
+        }
+        crest(buffer, 1., -16., 9., -15., 3.1, armor_dark);
+
         // Visor HUD táctico panorámico (se adapta a la perspectiva frontal durante el giro)
         let (visor_base_x, visor_base_y) = xf(4.5, -16.5);
         let visor_w = 4.2 * abs_scale.max(0.35) * s;
@@ -358,7 +390,7 @@ impl Renderer {
             1.4 * s,
             0xFFFFFFFF,
         );
-        self.draw_volumetric_light(buffer, visor_end_x, visor_end_y, 20.0 * s, visor_glow, 0.65);
+        self.draw_volumetric_light(buffer, visor_end_x, visor_end_y, 15.0 * s, visor_glow, 0.4);
 
         // Mascarilla respiratoria inferior de titanio
         let (jaw_x1, jaw_y1) = xf(3.0, -12.0);

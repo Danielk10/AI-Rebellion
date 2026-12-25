@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod boss;
 pub mod bullet;
+pub mod campaign;
 pub mod commando;
 pub mod enemy;
 pub mod enemy_render;
@@ -17,3 +18,7 @@ pub mod ui;
 
 pub use native_activity::ANativeActivity_onCreate;
 
+mod menu;
+mod bluetooth;
+mod scenery;
+mod armor;

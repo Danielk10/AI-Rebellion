@@ -822,6 +822,8 @@ fn draw_mini_exo_commando(
 
 fn portrait_accent(portrait: PortraitId) -> u32 {
     match portrait {
+        PortraitId::Mara => 0xffffb703,
+        PortraitId::Eco => 0xff55ffce,
         PortraitId::Arnold => 0xFF00_E5FF,
         PortraitId::Sigourney => 0xFFFF_B703,
         PortraitId::Jax => 0xFF00_FF77,
@@ -2652,6 +2654,29 @@ impl Renderer {
             return;
         };
         match portrait {
+            PortraitId::Mara => {
+                draw_portrait_sigourney(buffer,clip,rect,anim_time,speaking);
+                let w=rect.w;
+                let x=rect.cx();
+                let y=rect.y+w*0.27;
+                // Casco de rescate, visera ámbar y lámpara frontal.
+                clip_ellipse(buffer,clip,x,y,w*0.34,w*0.22,0xff90450d,0xffffb703,1.5);
+                clip_rect_f(buffer,clip,x-w*0.41,y,w*0.82,w*0.09,0xfffbc12c);
+                clip_circle(buffer,clip,x,y-w*0.07,w*0.085,0xffedffff,0xff374151,2.);
+                clip_line(buffer,clip,x+w*0.32,y,x+w*0.32,y+w*0.30,w*0.034,0xffbc6812);
+            }
+            PortraitId::Eco => {
+                let (x,y,r)=(rect.cx(),rect.cy(),rect.w*0.40);
+                clip_rect(buffer,clip,clip.x0,clip.y0,clip.iw(),clip.ih(),0xff041e24);
+                for i in 0..6 {
+                    clip_hex(buffer,clip,x,y,r*(1.-i as f32*0.105),anim_time*0.5+i as f32*0.24,0x1800ffbb,0x8855ffce,1.);
+                }
+                for i in -7..=7 {
+                    let px=x+i as f32*r/11.;
+                    let a=if speaking { 2.+r*0.29*(anim_time*16.+i as f32).sin().abs() } else {1.};
+                    clip_line(buffer,clip,px,y-a,px,y+a,1.,0xffefffff);
+                }
+            }
             PortraitId::Arnold => draw_portrait_arnold(buffer, clip, rect, anim_time, speaking),
             PortraitId::Sigourney => draw_portrait_sigourney(buffer, clip, rect, anim_time, speaking),
             PortraitId::Jax => draw_portrait_jax(buffer, clip, rect, anim_time, speaking),
@@ -3085,7 +3110,7 @@ mod tests {
     }
 
     #[test]
-    fn test_all_8_portraits_strict_clip_and_speaking() {
+    fn test_all_10_portraits_strict_clip_and_speaking() {
         let all = [
             PortraitId::Arnold,
             PortraitId::Sigourney,
@@ -3095,6 +3120,8 @@ mod tests {
             PortraitId::DrKros,
             PortraitId::NyxOvermind,
             PortraitId::BossAlert,
+            PortraitId::Mara,
+            PortraitId::Eco,
         ];
 
         for &(w, h) in &RESOLUTIONS {

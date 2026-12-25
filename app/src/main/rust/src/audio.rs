@@ -7,7 +7,7 @@
 //! - Arpegiador / Pad rítmico con envolvente gated (sin fatiga auditiva)
 //! - Ruido NES LFSR de 15 bits (modos blanco y metálico periódico) + batería completa con toms y platillos
 //! - 25 efectos de sonido arcade con integración estricta de fase (`phase += freq * dt`)
-//! - Transiciones sin clics (fade-out/switch/fade-in), pause ducking con LPF suave y recuperación de AAudio.
+//! - Transiciones sin clics (fade-out/switch/fade-in), silencio total en pausa y recuperación de AAudio.
 
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -3536,11 +3536,8 @@ pub struct AudioEngine {
     fade_out_rate: f32,
     music_enable_gain: f32,
 
-    // Pause ducking con filtro LPF suave
-    paused_duck: bool,
-    duck_gain: f32,
-    duck_lpf_l: f32,
-    duck_lpf_r: f32,
+    // Pausa sin avanzar el reloj del sintetizador
+    paused: bool,
 
     // Estado del secuenciador
     bar_idx: usize,
@@ -3593,10 +3590,7 @@ impl AudioEngine {
             fade_out_rate: 8.5,
             music_enable_gain: 1.0,
 
-            paused_duck: false,
-            duck_gain: 1.0,
-            duck_lpf_l: 0.0,
-            duck_lpf_r: 0.0,
+            paused: false,
 
             bar_idx: 0,
             step_in_bar: 0,
@@ -3677,8 +3671,11 @@ impl AudioEngine {
         self.set_track(MusicTrack::Stage(s));
     }
 
-    pub fn set_paused_duck(&mut self, ducked: bool) {
-        self.paused_duck = ducked;
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+        if paused {
+            self.active_sfx.clear();
+        }
     }
 
     pub fn set_music_enabled(&mut self, enabled: bool) {
@@ -3711,7 +3708,7 @@ impl AudioEngine {
     }
 
     pub fn play_sfx_panned(&mut self, sfx: SoundEffect, pan: f32) {
-        if !self.sfx_enabled {
+        if self.paused || !self.sfx_enabled {
             return;
         }
 
@@ -3894,13 +3891,15 @@ impl AudioEngine {
 
     /// Renderiza muestras estéreo entrelazadas [L0, R0, L1, R1, ...] en PCM 16-bit.
     pub fn render_samples_stereo(&mut self, out_interleaved: &mut [i16]) {
+        if self.paused {
+            out_interleaved.fill(0);
+            return;
+        }
         let dt = 1.0 / (self.sample_rate as f32);
         let num_frames = out_interleaved.len() / 2;
 
         // Coeficientes precalculados por bloque (cero `exp` / divisiones costosas por muestra)
         let arp_lpf_a = lpf_alpha(2650.0, dt);
-        let duck_lpf_a = lpf_alpha(1050.0, dt);
-        let duck_ramp_coeff = (dt * 18.0).min(1.0);
         let enable_ramp_coeff = (dt * 35.0).min(1.0);
         let fade_in_rate = 12.5; // ~80 ms fade-in suave
 
@@ -3930,12 +3929,10 @@ impl AudioEngine {
                 FadeState::Steady => {}
             }
 
-            // Rampa suave de habilitar/deshabilitar música y pause ducking
+            // Rampa suave de habilitar/deshabilitar música
             let enable_target = if self.music_enabled { 1.0 } else { 0.0 };
             self.music_enable_gain += (enable_target - self.music_enable_gain) * enable_ramp_coeff;
 
-            let duck_target = if self.paused_duck { 0.25 } else { 1.0 };
-            self.duck_gain += (duck_target - self.duck_gain) * duck_ramp_coeff;
 
             // 2. Renderizado del Sintetizador Híbrido Natsume 2A03+
             let mut bgm_l = 0.0f32;
@@ -3998,16 +3995,8 @@ impl AudioEngine {
                 }
             }
 
-            // Aplicar Pause Ducking + LPF suave sobre el bus de música (SFX permanecen nítidos!)
-            self.duck_lpf_l += (bgm_l - self.duck_lpf_l) * duck_lpf_a;
-            self.duck_lpf_r += (bgm_r - self.duck_lpf_r) * duck_lpf_a;
-            let duck_mix = ((1.0 - self.duck_gain) / 0.75).clamp(0.0, 1.0);
-            let filt_l = bgm_l * (1.0 - duck_mix) + self.duck_lpf_l * duck_mix;
-            let filt_r = bgm_r * (1.0 - duck_mix) + self.duck_lpf_r * duck_mix;
-
-            let bgm_scale = total_bgm_gain * self.duck_gain;
-            let mut mix_l = filt_l * bgm_scale;
-            let mut mix_r = filt_r * bgm_scale;
+            let mut mix_l = bgm_l * total_bgm_gain;
+            let mut mix_r = bgm_r * total_bgm_gain;
 
             // 3. Efectos de Sonido (siempre avanzan y se limpian incluso si sfx_enabled == false)
             if !self.active_sfx.is_empty() {

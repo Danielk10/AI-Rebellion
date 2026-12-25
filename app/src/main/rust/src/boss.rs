@@ -73,6 +73,8 @@ pub struct Boss {
     pub parts: Vec<BossPart>,
     pub hit_flash: f32,
     pub pattern_step: u32,
+    pub salvo_timer: f32,
+    salvo_target: (f32, f32),
     pub telegraph_timer: f32,
     /// 0=none, 1=beam_horizontal, 2=drill_charge, 3=aimed_sniper, 4=void_cloak
     pub telegraph_kind: u8,
@@ -89,10 +91,11 @@ pub struct Boss {
     pub pending_minions: Vec<(EnemyType, f32, f32, u8)>,
 
     // Estado interno de coreografía
+    entering: bool,
     anchor_x: f32,
     pending_attack_id: u8,
     minion_timer: f32,
-    drill_state: u8,     // 0=idle, 1=charging_forward, 2=retracting
+    drill_state: u8, // 0=idle, 1=charging_forward, 2=retracting
     drill_timer: f32,
     cloak_target_y: f32,
     base_part_y: [f32; 2],
@@ -215,8 +218,8 @@ impl Boss {
                 70.0,
                 false,
                 vec![
-                    BossPart::new("LASER SUPERIOR", -34.0, -46.0, 22.0, 400.0),
-                    BossPart::new("LASER INFERIOR", -34.0, 46.0, 22.0, 400.0),
+                    BossPart::new("LÁSER SUPERIOR", -34.0, -46.0, 22.0, 400.0),
+                    BossPart::new("LÁSER INFERIOR", -34.0, 46.0, 22.0, 400.0),
                 ],
             ),
             4 => (
@@ -259,8 +262,8 @@ impl Boss {
                 104.0,
                 false,
                 vec![
-                    BossPart::new("BATERIA DORSAL", -52.0, -58.0, 26.0, 720.0),
-                    BossPart::new("BATERIA VENTRAL", -52.0, 58.0, 26.0, 720.0),
+                    BossPart::new("BATERÍA DORSAL", -52.0, -58.0, 26.0, 720.0),
+                    BossPart::new("BATERÍA VENTRAL", -52.0, 58.0, 26.0, 720.0),
                 ],
             ),
             _ => (
@@ -304,6 +307,8 @@ impl Boss {
             parts,
             hit_flash: 0.0,
             pattern_step: 0,
+            salvo_timer: 0.0,
+            salvo_target: (0., 0.),
             telegraph_timer: 0.0,
             telegraph_kind: 0,
             telegraph_y: start_y,
@@ -314,6 +319,7 @@ impl Boss {
             shield_angle: 0.0,
             is_ground_anchored,
             pending_minions: Vec::with_capacity(6),
+            entering: true,
             anchor_x: start_x,
             pending_attack_id: 0,
             minion_timer: 5.2,
@@ -335,6 +341,46 @@ impl Boss {
             p.world_pos(self.x, self.y)
         } else {
             (self.x - 36.0, self.y)
+        }
+    }
+
+    pub fn salvo_angle(&self, idx: usize) -> f32 {
+        let (x, y) = self.part_origin(idx);
+        (self.salvo_target.1 - y).atan2(self.salvo_target.0 - x)
+    }
+
+    // Cada cambio de fase fija la última posición del piloto. La mira y el disparo
+    // salen del mismo módulo incluso si el casco se mueve durante la cuenta atrás.
+    fn fire_phase_salvo(&self, bullets: &mut Vec<Bullet>) {
+        use BulletType::*;
+        let (kind, speed, size, color, spread, gap) = match self.id {
+            BossId::Stage1TitanWarcrawler => (EnemyPlasma, 255., 6., 0xffff8748, 1, 0.14),
+            BossId::Stage2BlazeColossus => (EnemyPlasma, 172., 10., 0xffff481d, 1, 0.29),
+            BossId::Stage3SentinelHunter => (EnemyLaser, 490., 5., 0xffff2457, 0, 0.),
+            BossId::Stage4GaiaBioCore => (BioAcid, 181., 8., 0xff4dff92, 1, 0.19),
+            BossId::Stage5LuxFortress => (EnemyLaser, 408., 5., 0xffffce42, 1, 0.085),
+            BossId::Stage6KronosStriker => (EnemyHoming, 182., 7., 0xff5df6ff, 0, 0.),
+            BossId::Stage7NebulaDread => (ScalePlasma, 260., 6., 0xffff4696, 2, 0.18),
+            BossId::Stage8NyxOvermind => (GravityOrb, 135., 11., 0xffb279fe, 1, 0.32),
+        };
+        for idx in 0..self.parts.len() {
+            if !self.part_alive(idx) {
+                continue;
+            }
+            let (x, y) = self.part_origin(idx);
+            for ray in -spread..=spread {
+                fire_boss_bullet(
+                    bullets,
+                    x,
+                    y,
+                    self.salvo_angle(idx) + ray as f32 * gap,
+                    speed,
+                    size,
+                    14.,
+                    kind,
+                    color,
+                );
+            }
         }
     }
 
@@ -392,7 +438,14 @@ impl Boss {
         if new_phase > self.phase {
             self.phase = new_phase;
             self.hit_flash = 0.80;
-            self.attack_timer = self.attack_timer.max(0.55);
+            if self.parts.iter().any(|p| !p.destroyed) {
+                self.salvo_timer = 0.95;
+                self.salvo_target = (player_x, player_y);
+                self.telegraph_timer = 0.;
+                self.telegraph_kind = 0;
+                self.pending_attack_id = 0;
+            }
+            self.attack_timer = self.attack_timer.max(self.salvo_timer + 0.55);
             if self.phase >= 2 && self.id == BossId::Stage4GaiaBioCore {
                 self.weak_open = true;
             }
@@ -408,7 +461,7 @@ impl Boss {
             BossId::Stage5LuxFortress => screen_w - 210.0,
             _ => screen_w - 205.0,
         };
-        if self.anchor_x > target_entry_x + 24.0 && self.move_timer < 2.1 {
+        if self.entering && self.anchor_x > target_entry_x + 24.0 && self.move_timer < 2.1 {
             self.anchor_x -= 235.0 * dt;
             self.x = self.anchor_x;
             if self.is_ground_anchored {
@@ -417,8 +470,17 @@ impl Boss {
             return;
         }
 
+        self.entering = false;
+
         // Movimiento, embestida de taladro (Stage 3 / Stage 1) y camuflaje de vacío (Stage 6)
         self.update_movement(dt, player_x, player_y, screen_w, screen_h, bullets);
+
+        if self.salvo_timer > 0. {
+            self.salvo_timer = (self.salvo_timer - dt).max(0.);
+            if self.salvo_timer == 0. {
+                self.fire_phase_salvo(bullets);
+            }
+        }
 
         // Temporizador de telegraph: al llegar a 0 ejecuta el ataque anunciado
         if self.telegraph_timer > 0.0 {
@@ -426,7 +488,11 @@ impl Boss {
 
             // Camuflaje activo de Kronos-Void durante telegraph_kind == 4
             if self.telegraph_kind == 4 {
-                let target_alpha = if self.telegraph_timer > 0.22 { 0.26 } else { 1.0 };
+                let target_alpha = if self.telegraph_timer > 0.22 {
+                    0.26
+                } else {
+                    1.0
+                };
                 self.cloak_alpha += (target_alpha - self.cloak_alpha) * (dt * 9.0).min(1.0);
                 // Reubicación fluida en Y mientras está camuflado
                 self.y += (self.cloak_target_y - self.y) * (dt * 5.2).min(1.0);
@@ -478,7 +544,11 @@ impl Boss {
             } else {
                 -115.0
             };
-            let lunge_speed = if self.id == BossId::Stage3SentinelHunter { 620.0 } else { 250.0 };
+            let lunge_speed = if self.id == BossId::Stage3SentinelHunter {
+                620.0
+            } else {
+                250.0
+            };
             self.dash_offset_x = (self.dash_offset_x - lunge_speed * dt).max(max_lunge);
 
             // Stage 3: el taladro de tungsteno arroja escombros de roca marciana durante la embestida
@@ -505,7 +575,11 @@ impl Boss {
                 self.drill_timer = 0.0;
             }
         } else if self.drill_state == 2 {
-            let retract_speed = if self.id == BossId::Stage3SentinelHunter { 340.0 } else { 190.0 };
+            let retract_speed = if self.id == BossId::Stage3SentinelHunter {
+                340.0
+            } else {
+                190.0
+            };
             self.dash_offset_x = (self.dash_offset_x + retract_speed * dt).min(0.0);
             if self.dash_offset_x >= -0.5 {
                 self.dash_offset_x = 0.0;
@@ -599,18 +673,15 @@ impl Boss {
             BossId::Stage8NyxOvermind => {
                 let freq = 1.12 + 0.22 * self.phase as f32;
                 let desired_y = mid_y + (self.move_timer * freq).sin() * (span_y * 0.80);
-                let desired_x =
-                    (screen_w - 220.0) + (self.move_timer * (freq * 2.0)).sin() * 48.0;
+                let desired_x = (screen_w - 220.0) + (self.move_timer * (freq * 2.0)).sin() * 48.0;
                 self.anchor_x += (desired_x - self.anchor_x) * (2.8 * dt * pace).min(1.0);
                 self.y += (desired_y - self.y) * (2.8 * dt * pace).min(1.0);
             }
         }
 
         let _ = player_x;
-        self.x = (self.anchor_x + self.dash_offset_x).clamp(
-            screen_w * 0.24,
-            screen_w - self.radius.min(115.0) * 0.35,
-        );
+        self.x = (self.anchor_x + self.dash_offset_x)
+            .clamp(screen_w * 0.24, screen_w - self.radius.min(115.0) * 0.35);
         if !self.is_ground_anchored {
             self.y = self.y.clamp(min_y, max_y);
         }
@@ -1261,7 +1332,7 @@ impl Boss {
                             self.telegraph_angle = std::f32::consts::PI;
                             self.pending_attack_id = 4;
                         } else {
-                            // Fase 1: Salva láser desde LASER SUPERIOR / INFERIOR intactos
+                            // Fase 1: Salva láser desde LÁSER SUPERIOR / INFERIOR intactos
                             for idx in 0..2 {
                                 if self.part_alive(idx) {
                                     let (lx, ly) = self.part_origin(idx);
@@ -1620,7 +1691,7 @@ impl Boss {
 
                 match step % 3 {
                     0 => {
-                        // Andanadas pesadas desde BATERIA DORSAL y BATERIA VENTRAL intactas
+                        // Andanadas pesadas desde BATERÍA DORSAL y BATERÍA VENTRAL intactas
                         let shots = if self.phase >= 2 { 4 } else { 3 };
                         if self.part_alive(0) {
                             let (bx, by) = self.part_origin(0);
@@ -1742,8 +1813,8 @@ impl Boss {
                                 }
                             }
                             for i in 0..6 {
-                                let a = self.shield_angle
-                                    + (i as f32) * (std::f32::consts::TAU / 6.0);
+                                let a =
+                                    self.shield_angle + (i as f32) * (std::f32::consts::TAU / 6.0);
                                 fire_boss_bullet(
                                     bullets,
                                     self.x,
@@ -1768,8 +1839,8 @@ impl Boss {
                         _ => {
                             // Anillo geométrico alterno cian / carmesí
                             for i in 0..8 {
-                                let a = self.shield_angle
-                                    + (i as f32) * (std::f32::consts::TAU / 8.0);
+                                let a =
+                                    self.shield_angle + (i as f32) * (std::f32::consts::TAU / 8.0);
                                 fire_boss_bullet(
                                     bullets,
                                     self.x,
@@ -1994,7 +2065,8 @@ impl Boss {
         let dy = by - self.y;
         let hit_r = br + self.radius;
         if dx * dx + dy * dy < hit_r * hit_r {
-            let defeated = self.take_damage(dmg);
+            let live = self.parts.iter().filter(|p| !p.destroyed).count();
+            let defeated = self.take_damage(dmg * (1. - 0.20 * live as f32));
             return (true, defeated, None);
         }
 
@@ -2010,6 +2082,7 @@ impl Boss {
         if self.health <= 0.0 {
             self.health = 0.0;
             self.defeated = true;
+            self.salvo_timer = 0.;
             self.telegraph_timer = 0.0;
             self.telegraph_kind = 0;
             self.pending_attack_id = 0;
@@ -2018,5 +2091,30 @@ impl Boss {
         } else {
             false
         }
+    }
+}
+
+#[test]
+fn salvo_uses_only_surviving_modules_and_fixed_target() {
+    for stage in 1..=8 {
+        let mut boss = Boss::new_for_stage(stage, 960., 540.);
+        let mut bullets = Vec::new();
+        boss.anchor_x = 750.;
+        boss.x = 750.;
+        boss.health = boss.max_health * 0.64;
+        boss.update(0.01, 100., 300., 960., 540., &mut bullets);
+        assert!(boss.salvo_timer > 0. && bullets.is_empty());
+        boss.parts[0].destroyed = true;
+        for _ in 0..58 {
+            boss.update(1. / 60., 100., 30., 960., 540., &mut bullets);
+            if !bullets.is_empty() {
+                break;
+            }
+        }
+        assert!(!bullets.is_empty());
+        let (x, y) = boss.part_origin(1);
+        assert!(bullets.iter().all(|b| b.x == x && b.y == y));
+        let middle = &bullets[bullets.len() / 2];
+        assert!((middle.vy.atan2(middle.vx) - (300. - y).atan2(100. - x)).abs() < 0.001);
     }
 }

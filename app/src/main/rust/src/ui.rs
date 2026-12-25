@@ -96,39 +96,36 @@ fn centered_panel(screen_w: f32, screen_h: f32, max_w: f32, max_h: f32) -> Rect 
     Rect::new((screen_w - w) * 0.5, (screen_h - h) * 0.5, w, h)
 }
 
-/// Menú principal: logo + tres botones perfectamente centrados.
-#[derive(Clone, Copy, Debug)]
+/// Las acciones quedan a la derecha del arte orbital en cualquier formato horizontal.
 pub struct TitleLayout {
-    pub logo: Rect,
     pub start: Rect,
+    pub resume: Rect,
     pub multiplayer: Rect,
+    pub awards: Rect,
     pub settings: Rect,
-    pub footer: Rect,
+}
+impl TitleLayout {
+    pub fn new(w: f32,h: f32) -> Self {
+        let bw = (w*0.36).min(420.);
+        let row = |i:f32| Rect::new(w*0.945-bw,h*0.5-148.+i*66.,bw,54.);
+        Self { resume:row(0.), start:row(1.), multiplayer:row(2.), awards:row(3.), settings:row(4.) }
+    }
 }
 
-impl TitleLayout {
-    pub fn new(screen_w: f32, screen_h: f32) -> Self {
-        let logo_w = (screen_w * 0.56).clamp(420.0, 640.0);
-        let logo_h = 108.0;
-        let logo_y = (screen_h * 0.12).clamp(26.0, 84.0);
-        let logo = Rect::new((screen_w - logo_w) * 0.5, logo_y, logo_w, logo_h);
-
-        let btn_w = (screen_w * 0.44).clamp(300.0, 430.0);
-        let btn_h = 48.0;
-        let gap = 12.0;
-        let block_h = btn_h * 3.0 + gap * 2.0;
-        let top = (screen_h * 0.52)
-            .max(logo.bottom() + 34.0)
-            .min(screen_h - block_h - 34.0);
-        let x = (screen_w - btn_w) * 0.5;
-
-        Self {
-            logo,
-            start: Rect::new(x, top, btn_w, btn_h),
-            multiplayer: Rect::new(x, top + btn_h + gap, btn_w, btn_h),
-            settings: Rect::new(x, top + (btn_h + gap) * 2.0, btn_w, btn_h),
-            footer: Rect::new(24.0, screen_h - 26.0, screen_w - 48.0, 16.0),
-        }
+pub struct OperatorLayout {
+    pub panel: Rect,
+    pub slots: [Rect;4],
+    pub start: Rect,
+    pub back: Rect,
+}
+impl OperatorLayout {
+    pub fn new(w:f32,h:f32) -> Self {
+        let panel=centered_panel(w,h,860.,418.);
+        let dx=(panel.w-28.)/4.;
+        let slots=std::array::from_fn(|i| Rect::new(panel.x+18.+dx*i as f32,panel.y+64.,dx-8.,216.));
+        let back=Rect::new(panel.x+18.,panel.bottom()-70.,dx-8.,50.);
+        let start=Rect::new(panel.cx()-dx,back.y,2.*dx,50.);
+        Self { panel,slots,start,back }
     }
 }
 
@@ -518,6 +515,13 @@ mod tests {
     #[test]
     fn layouts_never_overlap_across_resolutions() {
         for &(w, h) in &[(960.0, 540.0), (1210.0, 540.0)] {
+            let title=TitleLayout::new(w,h);
+            for pair in [title.resume,title.start,title.multiplayer,title.awards,title.settings].windows(2) {
+                assert!(!overlaps(pair[0],pair[1]));
+            }
+            let op=OperatorLayout::new(w,h);
+            assert!(!overlaps(op.back,op.start));
+            assert!(op.slots.iter().all(|r| r.bottom()<op.start.y));
             let p = PrologueLayout::new(w, h);
             assert!(!overlaps(p.skip_btn, p.art_box));
             assert!(!overlaps(p.art_box, p.dialogue_box));

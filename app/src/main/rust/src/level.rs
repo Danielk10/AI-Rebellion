@@ -67,7 +67,6 @@ pub struct LevelManager {
     pub target_vy: f32,
     pub current_phase: StagePhase,
     pub previous_phase: StagePhase,
-    pub pending_phase: Option<StagePhase>,
     pub turn_timer: f32,
     pub inside_chamber: bool,
     pub transition_timer: f32,
@@ -105,6 +104,7 @@ pub struct LevelManager {
     airlock_warning_sent: bool,
     boss_warning_sent: bool,
     warned_transition_idx: usize,
+    obstacle_index: usize,
 }
 
 impl LevelManager {
@@ -122,7 +122,6 @@ impl LevelManager {
             target_vy: 0.0,
             current_phase: StagePhase::HorizontalRight,
             previous_phase: StagePhase::HorizontalRight,
-            pending_phase: None,
             turn_timer: 0.0,
             inside_chamber: false,
             transition_timer: 0.0,
@@ -150,6 +149,7 @@ impl LevelManager {
             airlock_warning_sent: false,
             boss_warning_sent: false,
             warned_transition_idx: 0,
+            obstacle_index: 0,
         }
     }
 
@@ -165,7 +165,6 @@ impl LevelManager {
         self.target_vy = 0.0;
         self.current_phase = StagePhase::HorizontalRight;
         self.previous_phase = StagePhase::HorizontalRight;
-        self.pending_phase = None;
         self.turn_timer = 0.0;
         self.inside_chamber = false;
         self.transition_timer = 0.0;
@@ -194,6 +193,7 @@ impl LevelManager {
         self.airlock_warning_sent = false;
         self.boss_warning_sent = false;
         self.warned_transition_idx = 0;
+        self.obstacle_index = 0;
     }
 
     /// Progresión lógica de armamento y suministros estilo arcade clásico Final Mission:
@@ -321,12 +321,11 @@ impl LevelManager {
 
         if self.current_phase != prev_phase {
             self.previous_phase = prev_phase;
-            if matches!(
-                self.current_phase,
-                StagePhase::AscendUp | StagePhase::DescendDown
-            ) {
+            if prev_phase == StagePhase::HorizontalRight {
                 self.shaft_scroll_y = 0.0;
             }
+            self.spawn_timer = self.spawn_timer.max(0.7);
+            self.obstacle_timer = self.obstacle_timer.max(1.1);
             self.handle_phase_transition(screen_w, screen_h, enemies);
         }
 
@@ -339,7 +338,6 @@ impl LevelManager {
             && !self.boss_spawned
             && self.stage_progress >= CHAMBER_ENTRY_PROGRESS
             && self.current_phase == StagePhase::HorizontalRight
-            && self.pending_phase.is_none()
             && self.turn_timer <= 0.0
         {
             self.inside_chamber = true;
@@ -370,7 +368,7 @@ impl LevelManager {
 
         // 2. Cámara lineal pura estilo Final Mission NES: sin aceleración ni
         //    suavizado. En el eje activo la velocidad es constante desde el
-        //    primer frame; en los giros se detiene en seco.
+        //    primer frame, también al cambiar de eje.
         self.scroll_vx = self.target_vx;
         self.scroll_vy = self.target_vy;
 
@@ -394,7 +392,7 @@ impl LevelManager {
             StagePhase::AscendUp | StagePhase::DescendDown => 1.0,
             StagePhase::HorizontalRight | StagePhase::BossEncounter => 0.0,
         };
-        self.shaft_blend = Self::approach(self.shaft_blend, target_shaft, 3.8 * dt).clamp(0.0, 1.0);
+        self.shaft_blend = Self::approach(self.shaft_blend, target_shaft, dt / 0.72).clamp(0.0, 1.0);
 
         let target_chamber = if self.inside_chamber { 1.0 } else { 0.0 };
         self.chamber_blend =
@@ -442,8 +440,7 @@ impl LevelManager {
             self.boss_spawned = true;
             self.previous_phase = self.current_phase;
             self.current_phase = StagePhase::BossEncounter;
-            self.pending_phase = None;
-            self.turn_timer = 0.0;
+                self.turn_timer = 0.0;
             self.turn_hint = 0;
             self.transition_timer = 0.0;
             self.transition_text = "";
@@ -456,16 +453,20 @@ impl LevelManager {
         }
 
         // 7. Oleadas periódicas de enemigos y obstáculos de escenario adaptados a la dirección lineal
-        if !self.boss_spawned {
+        if !self.boss_spawned && self.stage_progress < 0.975 {
             self.spawn_timer -= dt;
             if self.spawn_timer <= 0.0 {
-                self.spawn_timer = self.calculate_spawn_timer();
-                self.spawn_wave(screen_w, screen_h, enemies);
+                if enemies.iter().filter(|e|e.active).count() >= 16 {
+                    self.spawn_timer = 0.35;
+                } else {
+                    self.spawn_timer = self.calculate_spawn_timer() * [1.,0.88,1.12,0.84,1.24][self.wave_index as usize % 5];
+                    self.spawn_wave(screen_w, screen_h, enemies);
+                }
             }
 
             self.obstacle_timer -= dt;
             if self.obstacle_timer <= 0.0 {
-                self.obstacle_timer = 2.4;
+                self.obstacle_timer = [2.1,1.8,2.5,1.9][self.obstacle_index%4];
                 self.spawn_stage_obstacle(screen_w, screen_h, enemies.as_slice());
             }
         }
@@ -522,54 +523,28 @@ impl LevelManager {
     fn update_phase_and_trajectory(&mut self, dt: f32) {
         if self.boss_spawned || self.stage_progress >= 1.0 {
             self.current_phase = StagePhase::BossEncounter;
-            self.pending_phase = None;
-            self.turn_timer = 0.0;
+                self.turn_timer = 0.0;
             self.turn_hint = 0;
             self.target_vx = 0.0;
             self.target_vy = 0.0;
             return;
         }
 
-        // Giro de cámara en dos tiempos: frenar por completo, pausa breve y arrancar
-        // en el nuevo eje. Igual que los cambios de dirección de Final Mission NES.
-        if let Some(next_phase) = self.pending_phase {
-            self.turn_timer = (self.turn_timer - dt).max(0.0);
-            self.target_vx = 0.0;
-            self.target_vy = 0.0;
-            self.scroll_vx = 0.0;
-            self.scroll_vy = 0.0;
-            if self.turn_timer <= 0.0 {
-                self.current_phase = next_phase;
-                self.pending_phase = None;
-                self.turn_hint = 0;
-                // Corte limpio: no queda velocidad residual del eje anterior.
-                self.scroll_vx = 0.0;
-                self.scroll_vy = 0.0;
-                self.apply_phase_targets();
-            }
-            return;
-        }
-
+        // Viraje ortogonal sin pausa, sin tramos diagonales y sin saltar distancia.
+        self.turn_timer = (self.turn_timer - dt).max(0.);
         let desired = self.desired_phase();
         if desired != self.current_phase {
-            self.pending_phase = Some(desired);
-            self.turn_timer = 0.35;
-            self.turn_hint = Self::hint_for_phase(desired);
+            self.current_phase = desired;
+            self.turn_timer = 0.72;
+            self.turn_hint = 0;
             self.event_turn_start = true;
-            self.target_vx = 0.0;
-            self.target_vy = 0.0;
-            return;
         }
-
         self.apply_phase_targets();
     }
 
     fn update_turn_warnings(&mut self) {
         if self.boss_spawned || self.current_phase == StagePhase::BossEncounter {
             self.turn_hint = 0;
-            return;
-        }
-        if self.pending_phase.is_some() {
             return;
         }
 
@@ -709,13 +684,13 @@ impl LevelManager {
         match self.current_phase {
             StagePhase::BossEncounter => (40.0, screen_w - 40.0, 70.0, screen_h - 60.0),
             StagePhase::AscendUp | StagePhase::DescendDown => {
-                (70.0, screen_w - 70.0, 52.0, screen_h - 52.0)
+                (70.0, screen_w - 70.0, 74.0, screen_h - 52.0)
             }
             StagePhase::HorizontalRight => {
                 if self.inside_chamber {
                     (38.0, screen_w - 38.0, 68.0, screen_h - 64.0)
                 } else {
-                    (38.0, screen_w - 38.0, 62.0, screen_h - 60.0)
+                    (38.0, screen_w - 38.0, 74.0, screen_h - 60.0)
                 }
             }
         }
@@ -790,7 +765,7 @@ impl LevelManager {
 
         // Flanqueo periódico estilo Final Mission: unidades rápidas que entran por el
         // borde opuesto al avance para romper la formación del jugador (márgenes seguros).
-        if self.wave_index % 6 == 0 {
+        if self.wave_index % 6 == 0 && enemies.len() < 9 {
             let flank_type = match self.current_stage {
                 4 => EnemyType::AsteroidLeech,
                 7 => EnemyType::PredatoryDrone,
@@ -2932,7 +2907,9 @@ impl LevelManager {
             _ => ObstacleStyle::QuantumMonolith,
         };
 
-        let pattern = (self.distance_traveled as usize / 180) % 4;
+        // La cadencia no debe coincidir con un múltiplo exacto de la velocidad del sector.
+        let pattern = [0,2,1,3,2,0,3,1,2][self.obstacle_index % 9];
+        self.obstacle_index+=1;
 
         match self.current_phase {
             StagePhase::HorizontalRight => {
@@ -2959,9 +2936,9 @@ impl LevelManager {
                                 width: 92.0,
                                 height: 32.0,
                                 style,
-                                destructible: false,
-                                health: 999.0,
-                                max_health: 999.0,
+                                destructible: true,
+                                health: 135.0,
+                                max_health: 135.0,
                                 active: true,
                             });
                         }
@@ -2981,7 +2958,7 @@ impl LevelManager {
                         }
                         2 => {
                             // Plataforma flotante / Barcaza tecnológica de suministros (destruible con disparos)
-                            let py = if (self.distance_traveled as usize / 360) % 2 == 0 {
+                            let py = if (self.obstacle_index / 2) % 2 == 0 {
                                 screen_h * 0.42
                             } else {
                                 screen_h * 0.60
@@ -3090,7 +3067,7 @@ impl LevelManager {
             StagePhase::AscendUp => {
                 // El jugador asciende: las vigas entran por arriba y bajan
                 let sy = -50.0;
-                let (ox, ow, destructible) = match pattern % 3 {
+                let (ox, ow, destructible) = match pattern {
                     0 => (104.0, 96.0, false),            // Viga cantilever anclada a pared izquierda
                     1 => (screen_w - 104.0, 96.0, false), // Viga cantilever anclada a pared derecha
                     _ => (screen_w * 0.5, 100.0, true),   // Pasarela central de mantenimiento destructible
@@ -3121,7 +3098,7 @@ impl LevelManager {
             StagePhase::DescendDown => {
                 // El jugador desciende: las vigas entran por abajo y suben
                 let sy = screen_h + 50.0;
-                let (ox, ow, destructible) = match pattern % 3 {
+                let (ox, ow, destructible) = match pattern {
                     0 => (104.0, 96.0, false),            // Viga cantilever anclada a pared izquierda
                     1 => (screen_w - 104.0, 96.0, false), // Viga cantilever anclada a pared derecha
                     _ => (screen_w * 0.5, 100.0, true),   // Pasarela central de mantenimiento destructible
@@ -3252,7 +3229,7 @@ mod tests {
                     "Stage {}: horiz_scroll_x cambió en pozo vertical",
                     stage
                 );
-                if lm.current_phase != prev_phase {
+                if prev_phase == StagePhase::HorizontalRight {
                     assert!(
                         lm.shaft_scroll_y.abs() <= lm.config.scroll_speed * dt + 1e-3,
                         "Stage {}: shaft_scroll_y no se reinició al entrar al pozo ({})",
@@ -3357,7 +3334,6 @@ mod tests {
             assert!(lm.config.subtitle.contains(dossier.planet_label));
             assert_eq!(lm.current_phase, StagePhase::HorizontalRight);
             assert_eq!(lm.previous_phase, StagePhase::HorizontalRight);
-            assert!(lm.pending_phase.is_none());
             assert_eq!(lm.scroll_x, 0.0);
             assert_eq!(lm.scroll_y, 0.0);
             assert_eq!(lm.horiz_scroll_x, 0.0);

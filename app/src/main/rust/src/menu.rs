@@ -1,0 +1,287 @@
+//! Portada animada con la red orbital sobre la Tierra y el emblema de Rust de 9259523.
+use crate::{
+    campaign::{Profile, AWARDS},
+    player::Player,
+    renderer::Renderer,
+    story,
+    ui::{self, Rect},
+};
+
+impl Renderer {
+    pub fn render_title_menu(&self, b: &mut [u32], t: f32, profile: Profile) {
+        let (w, h) = (self.width as f32, self.height as f32);
+        let layout = ui::TitleLayout::new(w, h);
+        let cx = layout.start.x * 0.50;
+        for y in 0..self.height {
+            let c = Self::lerp_color(0xff030817, 0xff182447, y as f32 / h);
+            b[y * self.width..(y + 1) * self.width].fill(c);
+        }
+        for star in &self.stars {
+            let x = (star.x - t * star.speed * 0.055).rem_euclid(w);
+            self.draw_rect(
+                b,
+                x as isize,
+                star.y as isize,
+                star.size,
+                1,
+                0xff27385c + star.brightness.min(154) as u32 * 0x010101,
+            );
+        }
+
+        // Curvatura del planeta y resplandor rasante, detrás de la formación.
+        let planet_y = h + 425.;
+        for (r, fill, line, thick) in [
+            (616., 0x2200bbff, 0x1800aaff, 10.),
+            (607., 0xff0a4086, 0xff73e8ff, 3.),
+            (598., 0xff092456, 0xff1664ab, 3.),
+            (582., 0xff091638, 0xff103467, 1.),
+        ] {
+            self.draw_aa_circle(b, cx - 35., planet_y, r, fill, line, thick);
+        }
+        self.draw_volumetric_light(b, cx + 123., h - 154., 142., 0xff008fff, 0.6);
+        for i in 0..130 {
+            let x = cx - 325. + (Self::hash(i) % 650) as f32;
+            let y = planet_y - (577f32.powi(2) - (x - cx + 35.).powi(2)).sqrt()
+                + (Self::hash(i + 345) % 110) as f32;
+            self.draw_rect(
+                b,
+                x as isize,
+                y as isize,
+                2 + Self::hash(100 + i) % 19,
+                1,
+                if i % 5 == 0 { 0xffef944c } else { 0xff12689a },
+            );
+        }
+        for i in 0..3 {
+            let x = cx + (i as f32 - 1.) * 181.;
+            let y = 264. + (i as f32 * 2. + t).sin() * 5.;
+            let tx = cx + (i as f32 - 1.) * 113. + (t * 0.5).sin() * 17.;
+            let ty = h - 117. + (i as f32 * 1.7).cos() * 14.;
+            let power = (t * 2.1 + i as f32 * 1.7).sin().max(0.);
+            if power > 0.1 {
+                self.draw_aa_capsule(b, x, y, tx, ty, 3. * power, 0x66ff1747);
+                self.draw_aa_capsule(b, x, y, tx, ty, power, 0xffff5966);
+                self.draw_volumetric_light(b, tx, ty, 43. * power, 0xffff2d15, 1.);
+                self.draw_circle(b, tx as isize, ty as isize, 4, 0xffffab4c);
+            }
+            for side in [-1., 1.] {
+                self.draw_aa_capsule(b, x, y, x + side * 31., y - 12., 4., 0xff536484);
+                self.draw_aa_capsule(b, x, y + 3., x + side * 34., y - 9., 3., 0xff171a34);
+                self.draw_aa_capsule(
+                    b,
+                    x + side * 10.,
+                    y + 1.,
+                    x + side * 26.,
+                    y - 6.,
+                    1.,
+                    0xffff3748,
+                );
+            }
+            self.draw_aa_circle(b, x, y, 10., 0xff1c152e, 0xff9c425f, 2.);
+            self.draw_aa_circle(b, x, y, 5., 0xffffb589, ui::RED, 2.);
+            self.draw_volumetric_light(b, x, y, 26., ui::RED, 0.9);
+        }
+        for (id, dx, dy, size) in [
+            (2, -203., 34., 0.8),
+            (3, 119., -33., 0.85),
+            (1, -128., -19., 1.35),
+            (0, -19., 7., 2.35),
+        ] {
+            let mut p = Player::new(id, cx + dx, 363. + dy + (t * 1.3 + id as f32).sin() * 6.);
+            p.anim_timer = t + id as f32;
+            p.flight_pitch = -0.33;
+            for sat in &mut p.satellites {
+                sat.angle += t * 1.35;
+            }
+            self.draw_modern_commando_opts(b, &p, size, false, true);
+        }
+        let x = cx as isize;
+        self.draw_text_centered(
+            b,
+            "D I A M O N   B L A C K    / /    2 0 9 9",
+            x,
+            50,
+            ui::CYAN,
+            1,
+        );
+        for (word, y, scale, c) in [("IA", 77, 7, ui::RED), ("REBELLION", 139, 9, ui::CYAN)] {
+            self.draw_text_centered(b, word, x + 3, y + 5, 0xff0b1425, scale);
+            self.draw_text_centered(b, word, x, y + 3, c, scale);
+            self.draw_text_centered(b, word, x, y, 0xfff2faff, scale);
+        }
+        self.draw_text_centered(b, "LA ÚLTIMA DEFENSA DE LA TIERRA", x, 218, ui::TEXT, 2);
+        self.draw_rect(b, 0, 470, self.width, 70, 0xdd030817);
+        let (gx, gy) = (x - 63, 504);
+        for d in 0..8 {
+            let a = d as f32 * std::f32::consts::FRAC_PI_4 + t * 0.8;
+            let (tx, ty) = (gx + (a.cos() * 18.) as isize, gy + (a.sin() * 18.) as isize);
+            self.draw_circle(b, tx, ty, 4, ui::ORANGE);
+            self.draw_circle(b, tx, ty, 2, ui::GOLD);
+        }
+        self.draw_circle(b, gx, gy, 16, ui::ORANGE);
+        self.draw_circle(b, gx, gy, 12, 0xff1e232e);
+        self.draw_text_centered(b, "R", gx, gy - 7, ui::GOLD, 2);
+        self.draw_point_light(b, gx, gy, 35, ui::ORANGE, 0.45);
+        self.draw_simple_text(b, "POWERED BY", gx + 34, gy - 14, ui::TEXT_DIM, 1);
+        self.draw_simple_text(b, "R U S T", gx + 34, gy, 0xffff843d, 2);
+
+        let sweep = (t * 64.) as isize % self.height as isize;
+        for j in 0..10 {
+            self.draw_rect(
+                b,
+                0,
+                sweep - j * 2,
+                self.width,
+                2,
+                ((10 - j as u32) * 3 << 24) | 0x00ff77,
+            );
+        }
+        self.draw_rect(b, 0, sweep, self.width, 1, 0x9900ff77);
+
+        let mx = layout.start.cx() as isize;
+        self.draw_text_centered(b, "CENTRO DE MANDO", mx, 73, ui::TEXT, 2);
+        self.draw_text_centered(
+            b,
+            &format!("RÉCORD  {:06}", profile.best),
+            mx,
+            98,
+            ui::GOLD,
+            1,
+        );
+        let pulse = (t * 2.8).sin() * 0.5 + 0.5;
+        if let Some(c) = profile.checkpoint {
+            let info = format!(
+                "SECTOR 0{}  //  {}  //  {:06} PTS",
+                c.stage,
+                story::operator_profile(c.operator).name,
+                c.score
+            );
+            self.draw_menu_button(
+                b,
+                layout.resume,
+                "CONTINUAR",
+                Some(&info),
+                ui::GREEN,
+                ui::GREEN,
+                pulse,
+            );
+        } else {
+            self.draw_text_centered(
+                b,
+                "SIN PARTIDA GUARDADA",
+                mx,
+                layout.resume.text_y(1),
+                ui::TEXT_DIM,
+                1,
+            );
+        }
+        self.draw_menu_button(
+            b,
+            layout.start,
+            "NUEVA PARTIDA",
+            Some("ELEGIR OPERADOR"),
+            ui::CYAN,
+            0xffffffff,
+            pulse,
+        );
+        self.draw_menu_button(
+            b,
+            layout.multiplayer,
+            "COOPERATIVO",
+            Some("BLUETOOTH  //  2 A 4 JUGADORES"),
+            ui::CYAN_SOFT,
+            ui::TEXT,
+            0.,
+        );
+        self.draw_menu_button(
+            b,
+            layout.awards,
+            "LOGROS",
+            Some(&format!("{} DE 8", profile.awards.count_ones())),
+            ui::GOLD,
+            ui::GOLD,
+            0.,
+        );
+        self.draw_menu_button(
+            b,
+            layout.settings,
+            "AJUSTES",
+            Some("MÚSICA Y EFECTOS"),
+            ui::TEXT_DIM,
+            ui::TEXT,
+            0.,
+        );
+    }
+
+    pub fn render_roster(&self, b: &mut [u32], t: f32, id: u8, profile: Profile, awards: bool) {
+        let l = ui::OperatorLayout::new(self.width as f32, self.height as f32);
+        let cx = l.panel.cx() as isize;
+        self.draw_menu_backdrop(b, t, ui::GREEN);
+        self.draw_menu_panel(b, l.panel, ui::CYAN);
+        self.draw_menu_button(b, l.back, "VOLVER", None, ui::CYAN, ui::TEXT, 0.);
+        if awards {
+            self.draw_text_centered(b, "LOGROS", cx, l.panel.iy() + 22, ui::GOLD, 3);
+            for (i, (_, title, rule)) in AWARDS.iter().enumerate() {
+                let color = if profile.awards & (1 << i) != 0 {
+                    ui::GREEN
+                } else {
+                    ui::TEXT_DARK
+                };
+                let x = l.panel.ix() + 35;
+                let y = l.panel.iy() + 73 + i as isize * 33;
+                self.draw_circle(b, x, y + 6, 5, color);
+                self.draw_simple_text(b, title, x + 22, y, color, 2);
+                self.draw_text_right(b, rule, l.panel.right() as isize - 35, y + 3, ui::TEXT, 1);
+            }
+            self.draw_text_centered(
+                b,
+                &format!("{} DE 8 DESBLOQUEADOS", profile.awards.count_ones()),
+                cx,
+                l.start.text_y(1),
+                ui::GOLD,
+                1,
+            );
+            return;
+        }
+        self.draw_text_centered(b, "ELIGE TU OPERADOR", cx, l.panel.iy() + 22, ui::TEXT, 3);
+        for (op, r) in story::OPERATORS.iter().zip(l.slots) {
+            let selected = id == op.id;
+            self.draw_menu_panel(b, r, if selected { op.accent } else { ui::TEXT_DARK });
+            self.draw_portrait(
+                b,
+                op.portrait,
+                Rect::new(r.cx() - 57., r.y + 14., 114., 114.),
+                t,
+                false,
+            );
+            self.draw_text_centered(b, op.name, r.cx() as isize, r.iy() + 143, op.accent, 2);
+            self.draw_text_centered(b, op.specialty, r.cx() as isize, r.iy() + 171, ui::TEXT, 1);
+            if selected {
+                self.draw_text_centered(
+                    b,
+                    "SELECCIONADO",
+                    r.cx() as isize,
+                    r.iy() + 192,
+                    ui::GREEN,
+                    1,
+                );
+            }
+        }
+        let op = story::operator_profile(id);
+        self.draw_text_centered(b, op.bio, cx, l.panel.iy() + 302, op.accent, 1);
+        let hint = if profile.checkpoint.is_some() {
+            "AL DESPEGAR SE REEMPLAZA LA PARTIDA GUARDADA"
+        } else {
+            "SECTOR 01  //  TIERRA"
+        };
+        self.draw_menu_button(
+            b,
+            l.start,
+            "INICIAR CAMPAÑA",
+            Some(hint),
+            ui::GOLD,
+            ui::GOLD,
+            0.,
+        );
+    }
+}
