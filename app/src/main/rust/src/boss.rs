@@ -344,6 +344,18 @@ impl Boss {
         }
     }
 
+    // Los proyectiles guiados permiten completar los rescates de Europa y NYX
+    // incluso si el operador no encuentra otra arma antes de la cámara.
+    pub fn guidance_target(&self, x: f32, y: f32) -> (f32, f32) {
+        let dist = |(px, py): (f32, f32)| (px - x).powi(2) + (py - y).powi(2);
+        self.parts
+            .iter()
+            .filter(|p| !p.destroyed)
+            .map(|p| p.world_pos(self.x, self.y))
+            .min_by(|a, b| dist(*a).total_cmp(&dist(*b)))
+            .unwrap_or((self.x, self.y))
+    }
+
     pub fn salvo_angle(&self, idx: usize) -> f32 {
         let (x, y) = self.part_origin(idx);
         (self.salvo_target.1 - y).atan2(self.salvo_target.0 - x)
@@ -2104,7 +2116,9 @@ fn salvo_uses_only_surviving_modules_and_fixed_target() {
         boss.health = boss.max_health * 0.64;
         boss.update(0.01, 100., 300., 960., 540., &mut bullets);
         assert!(boss.salvo_timer > 0. && bullets.is_empty());
+        assert_eq!(boss.guidance_target(10., 10.), boss.part_origin(0));
         boss.parts[0].destroyed = true;
+        assert_eq!(boss.guidance_target(10., 10.), boss.part_origin(1));
         for _ in 0..58 {
             boss.update(1. / 60., 100., 30., 960., 540., &mut bullets);
             if !bullets.is_empty() {

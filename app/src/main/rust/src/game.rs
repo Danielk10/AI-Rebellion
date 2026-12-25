@@ -56,6 +56,7 @@ pub struct Game {
     pub mission: Mission,
     pub rescues: u8,
     stage_start_score: u32,
+    stage_player_scores: [u32; 4],
     paused_timer: f32,
     pub total_score: u32,
     pub paused_from_boss: bool,
@@ -115,6 +116,7 @@ impl Game {
             mission: Mission::default(),
             rescues: 0,
             stage_start_score: 0,
+            stage_player_scores: [0; 4],
             paused_timer: 0.0,
             total_score: 0,
             paused_from_boss: false,
@@ -574,13 +576,8 @@ impl Game {
         }
 
         self.total_score = self.stage_start_score;
-        // La puntuación global y las individuales deben coincidir en todos los dispositivos.
-        for p in &mut self.players {
-            p.score = if is_multiplayer_squad {
-                0
-            } else {
-                self.stage_start_score
-            };
+        for (p, score) in self.players.iter_mut().zip(self.stage_player_scores) {
+            p.score = score;
         }
         self.start_game(stage);
     }
@@ -1315,6 +1312,8 @@ impl Game {
         self.item_supply_timer = 5.5;
         self.mission = Mission::default();
         self.stage_start_score = self.total_score;
+        self.stage_player_scores =
+            std::array::from_fn(|i| self.players.get(i).map_or(0, |p| p.score));
         self.kill_count = 0;
         self.multiplayer.pending = crate::multiplayer::Command {
             right: true,
@@ -1452,15 +1451,19 @@ impl Game {
         }
 
         // 4. Actualizar proyectiles acotados al tamaño real de pantalla
-        let p_facing_dir = self
-            .players
-            .get(local_id)
-            .map(|p| if p.facing_right { 1.0 } else { -1.0 })
-            .unwrap_or(1.0);
         for b in self.bullets.iter_mut() {
             match b.owner {
-                BulletOwner::Player(_) | BulletOwner::Satellite(_) => {
+                BulletOwner::Player(pid) | BulletOwner::Satellite(pid) => {
                     if b.b_type == BulletType::HomingMissile {
+                        let p_facing_dir = if self
+                            .players
+                            .get(pid as usize)
+                            .is_some_and(|p| !p.facing_right)
+                        {
+                            -1.
+                        } else {
+                            1.
+                        };
                         let mut nearest_target: Option<(f32, f32)> = None;
                         let mut min_dist_sq = f32::MAX;
 
@@ -1486,11 +1489,10 @@ impl Game {
                         if let Some(boss) = self.boss.as_ref() {
                             if boss.active && !boss.defeated && self.state == GameState::BossBattle
                             {
-                                let dx = boss.x - b.x;
-                                let dy = boss.y - b.y;
-                                let d2 = dx * dx + dy * dy;
+                                let target = boss.guidance_target(b.x, b.y);
+                                let d2 = (target.0 - b.x).powi(2) + (target.1 - b.y).powi(2);
                                 if d2 < min_dist_sq {
-                                    nearest_target = Some((boss.x, boss.y));
+                                    nearest_target = Some(target);
                                 }
                             }
                         }
@@ -2247,7 +2249,7 @@ impl Game {
                             (format!("VULCAN NIVEL {}", p.weapon_power), ui::GOLD)
                         }
                         ItemType::WeaponLaser => {
-                            (format!("LASER NIVEL {}", p.weapon_power), ui::CYAN)
+                            (format!("LÁSER NIVEL {}", p.weapon_power), ui::CYAN)
                         }
                         ItemType::WeaponSpread => {
                             (format!("SPREAD NIVEL {}", p.weapon_power), 0xFFFF0055)
@@ -2256,7 +2258,7 @@ impl Game {
                             (format!("MISILES NIVEL {}", p.weapon_power), ui::GREEN)
                         }
                         ItemType::Shield => {
-                            (format!("REPARACION // HP {:.0}", p.health), ui::CYAN_SOFT)
+                            (format!("REPARACIÓN // HP {:.0}", p.health), ui::CYAN_SOFT)
                         }
                         ItemType::Bomb => (format!("BOMBA EMP +1 // x{}", p.bombs), ui::VIOLET),
                         ItemType::ExtraLife => (format!("VIDA EXTRA // x{}", p.lives), ui::GOLD),
@@ -2700,6 +2702,45 @@ mod regression {
         restarted.total_score += 1000;
         restarted.retry_current_stage();
         assert_eq!(restarted.total_score, 24500);
+    }
+
+    #[test]
+    fn all_rescues_and_local_achievements() {
+        let mut g = new();
+        g.start_new_campaign();
+        for stage in 1..=8 {
+            g.start_game(stage);
+            let saved = g.profile.checkpoint.unwrap();
+            assert_eq!(saved.rescues, stage - 1);
+            assert!(!g.mission.done(stage));
+            g.mission = Mission {
+                kills: 32,
+                structures: 5,
+                supplies: 7,
+                modules: 2,
+            };
+            g.enter_boss_dying();
+            let prev = g.total_score;
+            g.update(2.7);
+            assert_eq!(g.rescues, stage);
+            assert_eq!(
+                g.total_score - prev,
+                RESCUE_BONUS
+                    + stage as u32 * 10000
+                    + g.players[0].health as u32 * 50
+                    + g.players[0].bombs as u32 * 1000
+            );
+        }
+        assert_eq!(g.profile.awards, 0x7f);
+        assert!(g.profile.checkpoint.is_none());
+        assert_ne!(story::homecoming(0), story::homecoming(4));
+        assert_ne!(story::homecoming(4), story::homecoming(8));
+        g.multiplayer.connected_players[1] = true;
+        g.start_new_campaign();
+        g.enter_boss_dying();
+        g.update(2.7);
+        assert_eq!(g.profile.awards, 0xff);
+        assert!(g.profile.checkpoint.is_none());
     }
 
     fn capture(g: &mut Game, name: &str) {
