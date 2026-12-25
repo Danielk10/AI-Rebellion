@@ -1,0 +1,578 @@
+//! Layout compartido de menús, cinemáticas, HUD y botones táctiles de IA Rebellion.
+//!
+//! Regla de oro: el rectángulo que se dibuja es EXACTAMENTE el rectángulo que
+//! responde al toque. Tanto `renderer.rs` como `game.rs` obtienen las posiciones
+//! de este módulo, por lo que no puede volver a haber menús desalineados.
+
+// Paleta única de la interfaz (Final Mission / consola táctica NES).
+pub const BG_DEEP: u32 = 0xFF05080F;
+pub const BG_PANEL: u32 = 0xF20B1322;
+pub const BG_PANEL_INNER: u32 = 0xFF111C2E;
+pub const BG_BUTTON: u32 = 0xF2142033;
+pub const CYAN: u32 = 0xFF00E5FF;
+pub const CYAN_SOFT: u32 = 0xFF38BDF8;
+pub const GOLD: u32 = 0xFFFFD700;
+pub const ORANGE: u32 = 0xFFFF5500;
+pub const GREEN: u32 = 0xFF00FF77;
+pub const RED: u32 = 0xFFFF3344;
+pub const VIOLET: u32 = 0xFFA855F7;
+pub const TEXT: u32 = 0xFFE2E8F0;
+pub const TEXT_DIM: u32 = 0xFF94A3B8;
+pub const TEXT_DARK: u32 = 0xFF475569;
+
+/// Rectángulo de layout en píxeles virtuales.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
+
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+
+    pub fn cx(&self) -> f32 {
+        self.x + self.w * 0.5
+    }
+
+    pub fn cy(&self) -> f32 {
+        self.y + self.h * 0.5
+    }
+
+    pub fn contains(&self, px: f32, py: f32) -> bool {
+        px >= self.x && px <= self.right() && py >= self.y && py <= self.bottom()
+    }
+
+    /// Área táctil ampliada (los dedos no son un puntero de precisión).
+    pub fn expanded(&self, pad: f32) -> Self {
+        Self::new(self.x - pad, self.y - pad, self.w + pad * 2.0, self.h + pad * 2.0)
+    }
+
+    pub fn inset(&self, pad: f32) -> Self {
+        Self::new(
+            self.x + pad,
+            self.y + pad,
+            (self.w - pad * 2.0).max(1.0),
+            (self.h - pad * 2.0).max(1.0),
+        )
+    }
+
+    pub fn ix(&self) -> isize {
+        self.x.round() as isize
+    }
+
+    pub fn iy(&self) -> isize {
+        self.y.round() as isize
+    }
+
+    pub fn iw(&self) -> usize {
+        self.w.round().max(1.0) as usize
+    }
+
+    pub fn ih(&self) -> usize {
+        self.h.round().max(1.0) as usize
+    }
+
+    /// Y para centrar verticalmente texto de fuente 5x7 con la escala dada.
+    pub fn text_y(&self, scale: usize) -> isize {
+        (self.y + (self.h - (7 * scale) as f32) * 0.5).round() as isize
+    }
+}
+
+fn centered_panel(screen_w: f32, screen_h: f32, max_w: f32, max_h: f32) -> Rect {
+    let w = (screen_w - 48.0).min(max_w).max(320.0);
+    let h = (screen_h - 48.0).min(max_h).max(220.0);
+    Rect::new((screen_w - w) * 0.5, (screen_h - h) * 0.5, w, h)
+}
+
+/// Menú principal: logo + tres botones perfectamente centrados.
+#[derive(Clone, Copy, Debug)]
+pub struct TitleLayout {
+    pub logo: Rect,
+    pub start: Rect,
+    pub multiplayer: Rect,
+    pub settings: Rect,
+    pub footer: Rect,
+}
+
+impl TitleLayout {
+    pub fn new(screen_w: f32, screen_h: f32) -> Self {
+        let logo_w = (screen_w * 0.56).clamp(420.0, 640.0);
+        let logo_h = 108.0;
+        let logo_y = (screen_h * 0.12).clamp(26.0, 84.0);
+        let logo = Rect::new((screen_w - logo_w) * 0.5, logo_y, logo_w, logo_h);
+
+        let btn_w = (screen_w * 0.44).clamp(300.0, 430.0);
+        let btn_h = 48.0;
+        let gap = 12.0;
+        let block_h = btn_h * 3.0 + gap * 2.0;
+        let top = (screen_h * 0.52)
+            .max(logo.bottom() + 34.0)
+            .min(screen_h - block_h - 34.0);
+        let x = (screen_w - btn_w) * 0.5;
+
+        Self {
+            logo,
+            start: Rect::new(x, top, btn_w, btn_h),
+            multiplayer: Rect::new(x, top + btn_h + gap, btn_w, btn_h),
+            settings: Rect::new(x, top + (btn_h + gap) * 2.0, btn_w, btn_h),
+            footer: Rect::new(24.0, screen_h - 26.0, screen_w - 48.0, 16.0),
+        }
+    }
+}
+
+/// Menú multijugador Bluetooth: rol, cuatro operadores con tarjetas amplias y acciones.
+#[derive(Clone, Copy, Debug)]
+pub struct MultiplayerLayout {
+    pub panel: Rect,
+    pub host: Rect,
+    pub client: Rect,
+    pub slots: [Rect; 4],
+    pub start: Rect,
+    pub back: Rect,
+    pub hint: Rect,
+}
+
+impl MultiplayerLayout {
+    pub fn new(screen_w: f32, screen_h: f32) -> Self {
+        let panel = centered_panel(screen_w, screen_h, 740.0, 356.0);
+        let margin = 14.0;
+        let inner_w = panel.w - margin * 2.0;
+
+        let role_y = panel.y + 56.0;
+        let role_w = (inner_w - 10.0) * 0.5;
+        let host = Rect::new(panel.x + margin, role_y, role_w, 46.0);
+        let client = Rect::new(host.right() + 10.0, role_y, role_w, 46.0);
+
+        let action_y = panel.bottom() - 88.0;
+        let slots_y = role_y + 46.0 + 14.0;
+        let slot_h = (action_y - slots_y - 16.0).clamp(78.0, 112.0);
+        let slot_gap = 10.0;
+        let slot_w = (inner_w - slot_gap * 3.0) / 4.0;
+        let slots = [
+            Rect::new(panel.x + margin, slots_y, slot_w, slot_h),
+            Rect::new(panel.x + margin + (slot_w + slot_gap), slots_y, slot_w, slot_h),
+            Rect::new(panel.x + margin + (slot_w + slot_gap) * 2.0, slots_y, slot_w, slot_h),
+            Rect::new(panel.x + margin + (slot_w + slot_gap) * 3.0, slots_y, slot_w, slot_h),
+        ];
+
+        let action_w = (inner_w - 10.0) * 0.5;
+        let start = Rect::new(panel.x + margin, action_y, action_w, 48.0);
+        let back = Rect::new(start.right() + 10.0, action_y, action_w, 48.0);
+        let hint = Rect::new(panel.x + margin, panel.bottom() - 28.0, inner_w, 16.0);
+
+        Self { panel, host, client, slots, start, back, hint }
+    }
+}
+
+/// Menú de configuración de audio.
+#[derive(Clone, Copy, Debug)]
+pub struct SettingsLayout {
+    pub panel: Rect,
+    pub music: Rect,
+    pub sfx: Rect,
+    pub back: Rect,
+    pub hint: Rect,
+}
+
+impl SettingsLayout {
+    pub fn new(screen_w: f32, screen_h: f32) -> Self {
+        let panel = centered_panel(screen_w, screen_h, 440.0, 306.0);
+        let margin = 20.0;
+        let btn_w = panel.w - margin * 2.0;
+        let x = panel.x + margin;
+        let music = Rect::new(x, panel.y + 82.0, btn_w, 50.0);
+        let sfx = Rect::new(x, music.bottom() + 12.0, btn_w, 50.0);
+        let back = Rect::new(x, sfx.bottom() + 18.0, btn_w, 48.0);
+        let hint = Rect::new(x, panel.bottom() - 28.0, btn_w, 16.0);
+        Self { panel, music, sfx, back, hint }
+    }
+}
+
+/// Menú de pausa superpuesto a la partida.
+#[derive(Clone, Copy, Debug)]
+pub struct PauseLayout {
+    pub panel: Rect,
+    pub resume: Rect,
+    pub settings: Rect,
+    pub menu: Rect,
+    pub hint: Rect,
+}
+
+impl PauseLayout {
+    pub fn new(screen_w: f32, screen_h: f32) -> Self {
+        let panel = centered_panel(screen_w, screen_h, 430.0, 326.0);
+        let margin = 24.0;
+        let btn_w = panel.w - margin * 2.0;
+        let x = panel.x + margin;
+        let resume = Rect::new(x, panel.y + 96.0, btn_w, 48.0);
+        let settings = Rect::new(x, resume.bottom() + 12.0, btn_w, 48.0);
+        let menu = Rect::new(x, settings.bottom() + 12.0, btn_w, 48.0);
+        let hint = Rect::new(x, panel.bottom() - 30.0, btn_w, 16.0);
+        Self { panel, resume, settings, menu, hint }
+    }
+}
+
+/// Prólogo cinematográfico estilo Famicom (Final Mission):
+/// marco general, ventana panorámica ilustrada, barra inferior de enlace
+/// con retrato cuadrado (~88x88) y texto mecanografiado en español,
+/// botón compacto `OMITIR` arriba a la derecha y `SIGUIENTE` abajo a la derecha.
+#[derive(Clone, Copy, Debug)]
+pub struct PrologueLayout {
+    pub frame: Rect,
+    pub art_box: Rect,
+    pub dialogue_box: Rect,
+    pub portrait_box: Rect,
+    pub next_btn: Rect,
+    pub skip_btn: Rect,
+}
+
+impl PrologueLayout {
+    pub fn new(screen_w: f32, screen_h: f32) -> Self {
+        let pad_x = 24.0;
+        let pad_y = 14.0;
+        let frame_w = (screen_w - pad_x * 2.0).min(1040.0).max(520.0);
+        let frame_h = (screen_h - pad_y * 2.0).max(320.0);
+        let frame = Rect::new((screen_w - frame_w) * 0.5, pad_y, frame_w, frame_h);
+
+        let inner_pad = 14.0;
+        let inner_x = frame.x + inner_pad;
+        let inner_w = (frame.w - inner_pad * 2.0).max(320.0);
+
+        // Botón compacto OMITIR en esquina superior derecha del marco.
+        let skip_w = 112.0;
+        let skip_h = 30.0;
+        let skip_btn = Rect::new(inner_x + inner_w - skip_w, frame.y + 10.0, skip_w, skip_h);
+
+        // Botón SIGUIENTE / indicación de toque en esquina inferior derecha.
+        let next_w = (inner_w * 0.24).clamp(176.0, 224.0);
+        let next_h = 34.0;
+        let next_y = frame.bottom() - 12.0 - next_h;
+        let next_btn = Rect::new(inner_x + inner_w - next_w, next_y, next_w, next_h);
+
+        // Barra inferior de diálogo con retrato cuadrado de 88x88 a la izquierda.
+        let dialogue_h = 108.0;
+        let dialogue_y = next_y - 10.0 - dialogue_h;
+        let dialogue_box = Rect::new(inner_x, dialogue_y, inner_w, dialogue_h);
+
+        let portrait_pad = 10.0;
+        let portrait_size = (dialogue_h - portrait_pad * 2.0).max(60.0);
+        let portrait_box = Rect::new(
+            dialogue_box.x + portrait_pad,
+            dialogue_box.y + portrait_pad,
+            portrait_size,
+            portrait_size,
+        );
+
+        // Ventana panorámica de ilustración cinematográfica sobre el diálogo.
+        let art_y = skip_btn.bottom() + 8.0;
+        let art_h = (dialogue_y - 10.0 - art_y).max(120.0);
+        let art_box = Rect::new(inner_x, art_y, inner_w, art_h);
+
+        Self {
+            frame,
+            art_box,
+            dialogue_box,
+            portrait_box,
+            next_btn,
+            skip_btn,
+        }
+    }
+}
+
+/// Tarjeta táctica de Game Over con dos botones táctiles grandes:
+/// `CONTINUAR FASE` (reintento en el sector actual, estilo Final Mission)
+/// y `MENU PRINCIPAL`.
+#[derive(Clone, Copy, Debug)]
+pub struct GameOverLayout {
+    pub panel: Rect,
+    pub retry_stage: Rect,
+    pub main_menu: Rect,
+    pub hint: Rect,
+}
+
+impl GameOverLayout {
+    pub fn new(screen_w: f32, screen_h: f32) -> Self {
+        let panel = centered_panel(screen_w, screen_h, 600.0, 316.0);
+        let margin = 22.0;
+        let gap = 14.0;
+        let inner_w = panel.w - margin * 2.0;
+
+        let hint = Rect::new(panel.x + margin, panel.bottom() - 28.0, inner_w, 16.0);
+
+        let btn_h = 52.0;
+        let btn_y = hint.y - 14.0 - btn_h;
+        let btn_w = (inner_w - gap) * 0.5;
+        let retry_stage = Rect::new(panel.x + margin, btn_y, btn_w, btn_h);
+        let main_menu = Rect::new(retry_stage.right() + gap, btn_y, btn_w, btn_h);
+
+        Self {
+            panel,
+            retry_stage,
+            main_menu,
+            hint,
+        }
+    }
+}
+
+/// Pantalla de Victoria: soporta tanto las diapositivas del epílogo heroico
+/// (`top_banner` + `art_box` + `dialogue_box` + `portrait_box`) como la vista
+/// final de créditos/rango (`top_banner` + `credits_box` + `menu_btn`).
+#[derive(Clone, Copy, Debug)]
+pub struct VictoryLayout {
+    pub top_banner: Rect,
+    pub art_box: Rect,
+    pub dialogue_box: Rect,
+    pub portrait_box: Rect,
+    pub credits_box: Rect,
+    pub menu_btn: Rect,
+}
+
+impl VictoryLayout {
+    pub fn new(screen_w: f32, screen_h: f32) -> Self {
+        let pad_x = 24.0;
+        let content_w = (screen_w - pad_x * 2.0).min(980.0).max(520.0);
+        let content_x = (screen_w - content_w) * 0.5;
+        let gap = 10.0;
+
+        let top_banner = Rect::new(content_x, 14.0, content_w, 52.0);
+
+        let btn_w = (content_w * 0.36).clamp(240.0, 340.0);
+        let btn_h = 48.0;
+        let menu_btn = Rect::new((screen_w - btn_w) * 0.5, screen_h - 16.0 - btn_h, btn_w, btn_h);
+
+        let dialogue_h = 106.0;
+        let dialogue_y = menu_btn.y - gap - dialogue_h;
+        let dialogue_box = Rect::new(content_x, dialogue_y, content_w, dialogue_h);
+
+        let portrait_pad = 9.0;
+        let portrait_size = (dialogue_h - portrait_pad * 2.0).max(60.0);
+        let portrait_box = Rect::new(
+            dialogue_box.x + portrait_pad,
+            dialogue_box.y + portrait_pad,
+            portrait_size,
+            portrait_size,
+        );
+
+        let art_y = top_banner.bottom() + gap;
+        let art_h = (dialogue_y - gap - art_y).max(120.0);
+        let art_box = Rect::new(content_x, art_y, content_w, art_h);
+
+        let credits_h = (menu_btn.y - gap - art_y).max(200.0);
+        let credits_box = Rect::new(content_x, art_y, content_w, credits_h);
+
+        Self {
+            top_banner,
+            art_box,
+            dialogue_box,
+            portrait_box,
+            credits_box,
+            menu_btn,
+        }
+    }
+}
+
+/// Franja compacta de transmisión de radio táctica en el borde inferior central.
+/// Usada en `BossIntro`, `BossDying`, `StageClear` y alertas en mitad de fase:
+/// nunca solapa el HUD superior (`y = 0..54`) ni la barra de vida del Jefe (`y = 58..84`).
+#[derive(Clone, Copy, Debug)]
+pub struct RadioCommsLayout {
+    pub box_rect: Rect,
+    pub portrait: Rect,
+    pub text_area: Rect,
+}
+
+impl RadioCommsLayout {
+    pub fn new(screen_w: f32, screen_h: f32) -> Self {
+        let w = (screen_w * 0.64)
+            .clamp(480.0, 680.0)
+            .min((screen_w - 24.0).max(320.0));
+        let h = 78.0;
+        let x = (screen_w - w) * 0.5;
+        let y = (screen_h - 94.0).max(116.0);
+        let box_rect = Rect::new(x, y, w, h);
+
+        let pad = 8.0;
+        let portrait_size = (h - pad * 2.0).max(48.0);
+        let portrait = Rect::new(box_rect.x + pad, box_rect.y + pad, portrait_size, portrait_size);
+
+        let text_x = portrait.right() + 10.0;
+        let text_w = (box_rect.right() - pad - text_x).max(120.0);
+        let text_area = Rect::new(text_x, box_rect.y + pad, text_w, portrait_size);
+
+        Self {
+            box_rect,
+            portrait,
+            text_area,
+        }
+    }
+}
+
+/// Briefing táctico sin solapamientos para `StageIntro`:
+/// - `header`: barra superior (`y = 10`, `h = 34`)
+/// - `map_bar`: ruta de los 8 planetas del Sistema Solar (`y = 50`, `h = 56`)
+/// - `dossier`: panel de inteligencia a la izquierda (`y = 114`, `h = 264`, ~54% ancho)
+/// - `gantry`: bahía de lanzamiento del escuadrón a la derecha (`y = 114`, `h = 264`, ~42% ancho)
+/// - `radio`: barra de enlace táctico inferior con retrato y cita (`y = 388`, `h = 84`)
+/// - `launch_hint`: aviso de despliegue (`y = screen_h - 32`, `h = 20`)
+#[derive(Clone, Copy, Debug)]
+pub struct StageIntroLayout {
+    pub header: Rect,
+    pub map_bar: Rect,
+    pub dossier: Rect,
+    pub gantry: Rect,
+    pub radio: Rect,
+    pub launch_hint: Rect,
+}
+
+impl StageIntroLayout {
+    pub fn new(screen_w: f32, screen_h: f32) -> Self {
+        let pad_x = 24.0;
+        let content_w = (screen_w - pad_x * 2.0).min(1140.0).max(560.0);
+        let left_x = (screen_w - content_w) * 0.5;
+
+        let header = Rect::new(left_x, 10.0, content_w, 34.0);
+        let map_bar = Rect::new(left_x, 50.0, content_w, 56.0);
+        let launch_hint = Rect::new(left_x, screen_h - 32.0, content_w, 20.0);
+
+        let mid_y = 114.0;
+        let radio_h = 84.0;
+        // En altura virtual 540: 508 - 36 - 84 - 10 - 114 = 264.0 exactos -> radio_y = 388.0.
+        let mid_h = (launch_hint.y - 36.0 - radio_h - 10.0 - mid_y).clamp(160.0, 264.0);
+
+        let gap_x = (content_w * 0.04).clamp(14.0, 22.0).round();
+        let dossier_w = (content_w * 0.54).round();
+        let gantry_w = (content_w - dossier_w - gap_x).max(200.0);
+        let dossier = Rect::new(left_x, mid_y, dossier_w, mid_h);
+        let gantry = Rect::new(dossier.right() + gap_x, mid_y, gantry_w, mid_h);
+
+        let radio_y = mid_y + mid_h + 10.0;
+        let radio = Rect::new(left_x, radio_y, content_w, radio_h);
+
+        Self {
+            header,
+            map_bar,
+            dossier,
+            gantry,
+            radio,
+            launch_hint,
+        }
+    }
+}
+
+/// Barra de vida del Jefe centrada bajo el HUD superior (`y = 58`, `h = 26`).
+pub fn boss_hp_bar_rect(screen_w: f32) -> Rect {
+    let w = (screen_w - 220.0)
+        .clamp(320.0, 480.0)
+        .min((screen_w - 32.0).max(200.0));
+    Rect::new((screen_w - w) * 0.5, 58.0, w, 26.0)
+}
+
+/// Aviso flotante de recogida/evento: bajo la barra del Jefe (`y = 92`) cuando
+/// hay jefe activo, o justo bajo el HUD (`y = 60`) en combate regular.
+pub fn notice_bar_rect(screen_w: f32, has_boss: bool) -> Rect {
+    let w = (screen_w * 0.36)
+        .clamp(240.0, 380.0)
+        .min((screen_w - 32.0).max(180.0));
+    let y = if has_boss { 92.0 } else { 60.0 };
+    Rect::new((screen_w - w) * 0.5, y, w, 20.0)
+}
+
+/// Banner cinemático de cambio de fase centrado en `y = 60`, `h = 24`:
+/// nunca solapa la banda del HUD superior (`y = 0..54`).
+pub fn phase_banner_rect(screen_w: f32) -> Rect {
+    let w = (screen_w - 48.0)
+        .clamp(260.0, 440.0)
+        .min((screen_w - 24.0).max(200.0));
+    Rect::new((screen_w - w) * 0.5, 60.0, w, 24.0)
+}
+
+/// Botón de pausa del HUD (dibujo y toque comparten este rectángulo).
+pub fn pause_button(screen_w: f32) -> Rect {
+    Rect::new(screen_w - 72.0, 12.0, 56.0, 34.0)
+}
+
+pub fn pause_touch(screen_w: f32) -> Rect {
+    pause_button(screen_w).expanded(10.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn overlaps(a: Rect, b: Rect) -> bool {
+        a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+    }
+
+    #[test]
+    fn layouts_never_overlap_across_resolutions() {
+        for &(w, h) in &[(960.0, 540.0), (1210.0, 540.0)] {
+            let p = PrologueLayout::new(w, h);
+            assert!(!overlaps(p.skip_btn, p.art_box));
+            assert!(!overlaps(p.art_box, p.dialogue_box));
+            assert!(!overlaps(p.dialogue_box, p.next_btn));
+            assert!((p.portrait_box.w - 88.0).abs() < 0.01);
+            assert!((p.portrait_box.h - 88.0).abs() < 0.01);
+
+            let g = GameOverLayout::new(w, h);
+            assert!(!overlaps(g.retry_stage, g.main_menu));
+            assert!(!overlaps(g.retry_stage, g.hint));
+            assert!(!overlaps(g.main_menu, g.hint));
+
+            let v = VictoryLayout::new(w, h);
+            assert!(!overlaps(v.top_banner, v.art_box));
+            assert!(!overlaps(v.art_box, v.dialogue_box));
+            assert!(!overlaps(v.dialogue_box, v.menu_btn));
+            assert!(!overlaps(v.top_banner, v.credits_box));
+            assert!(!overlaps(v.credits_box, v.menu_btn));
+
+            let r = RadioCommsLayout::new(w, h);
+            let hud = Rect::new(0.0, 0.0, w, 54.0);
+            let boss_hp = boss_hp_bar_rect(w);
+            let notice_boss = notice_bar_rect(w, true);
+            let notice_normal = notice_bar_rect(w, false);
+            let phase = phase_banner_rect(w);
+
+            assert!((r.box_rect.y - (h - 94.0)).abs() < 0.01);
+            assert!((r.box_rect.h - 78.0).abs() < 0.01);
+            assert!(!overlaps(r.portrait, r.text_area));
+            assert!(!overlaps(r.box_rect, hud));
+            assert!(!overlaps(r.box_rect, boss_hp));
+            assert!(!overlaps(boss_hp, hud));
+            assert!(!overlaps(boss_hp, notice_boss));
+            assert!(!overlaps(notice_normal, hud));
+            assert!(!overlaps(phase, hud));
+            assert!((boss_hp.y - 58.0).abs() < 0.01);
+            assert!((boss_hp.h - 26.0).abs() < 0.01);
+            assert!((notice_boss.y - 92.0).abs() < 0.01);
+            assert!((notice_normal.y - 60.0).abs() < 0.01);
+            assert!((phase.y - 60.0).abs() < 0.01);
+            assert!((phase.h - 24.0).abs() < 0.01);
+
+            let s = StageIntroLayout::new(w, h);
+            assert!((s.header.y - 10.0).abs() < 0.01 && (s.header.h - 34.0).abs() < 0.01);
+            assert!((s.map_bar.y - 50.0).abs() < 0.01 && (s.map_bar.h - 56.0).abs() < 0.01);
+            assert!((s.dossier.y - 114.0).abs() < 0.01 && (s.dossier.h - 264.0).abs() < 0.01);
+            assert!((s.gantry.y - 114.0).abs() < 0.01 && (s.gantry.h - 264.0).abs() < 0.01);
+            assert!((s.radio.y - 388.0).abs() < 0.01 && (s.radio.h - 84.0).abs() < 0.01);
+            assert!((s.launch_hint.y - (h - 32.0)).abs() < 0.01 && (s.launch_hint.h - 20.0).abs() < 0.01);
+            assert!(!overlaps(s.header, s.map_bar));
+            assert!(!overlaps(s.map_bar, s.dossier));
+            assert!(!overlaps(s.dossier, s.gantry));
+            assert!(!overlaps(s.dossier, s.radio));
+            assert!(!overlaps(s.gantry, s.radio));
+            assert!(!overlaps(s.radio, s.launch_hint));
+        }
+    }
+}

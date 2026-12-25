@@ -58,6 +58,8 @@ pub struct LevelManager {
     pub target_vy: f32,
     pub current_phase: StagePhase,
     pub previous_phase: StagePhase,
+    pub pending_phase: Option<StagePhase>,
+    pub turn_timer: f32,
     pub inside_chamber: bool,
     pub transition_timer: f32,
     pub transition_text: &'static str,
@@ -86,6 +88,8 @@ impl LevelManager {
             target_vy: 0.0,
             current_phase: StagePhase::HorizontalRight,
             previous_phase: StagePhase::HorizontalRight,
+            pending_phase: None,
+            turn_timer: 0.0,
             inside_chamber: false,
             transition_timer: 0.0,
             transition_text: "",
@@ -113,6 +117,8 @@ impl LevelManager {
         self.target_vy = 0.0;
         self.current_phase = StagePhase::HorizontalRight;
         self.previous_phase = StagePhase::HorizontalRight;
+        self.pending_phase = None;
+        self.turn_timer = 0.0;
         self.inside_chamber = false;
         self.transition_timer = 0.0;
         self.transition_text = "";
@@ -205,10 +211,10 @@ impl LevelManager {
     }
 
     pub fn update(&mut self, dt: f32, screen_w: f32, screen_h: f32, enemies: &mut Vec<Enemy>) -> bool {
-        // 1. Determinar fase y velocidades objetivo de trayectoria lineal estilo Final Mission
+        // 1. Determinar fase y ejecutar giros de cámara bloqueados por eje (Final Mission).
         let was_in_chamber = self.inside_chamber;
         let prev_phase = self.current_phase;
-        self.update_phase_and_trajectory();
+        self.update_phase_and_trajectory(dt);
 
         if self.current_phase != prev_phase {
             self.previous_phase = prev_phase;
@@ -237,10 +243,11 @@ impl LevelManager {
             self.transition_timer = (self.transition_timer - dt).max(0.0);
         }
 
-        // 2. Transición lineal suave y fluida de la trayectoria de cámara (estilo Final Mission)
-        let blend_rate = 2.8;
-        self.scroll_vx += (self.target_vx - self.scroll_vx) * (blend_rate * dt).min(1.0);
-        self.scroll_vy += (self.target_vy - self.scroll_vy) * (blend_rate * dt).min(1.0);
+        // 2. Cámara lineal pura estilo Final Mission NES: sin aceleración ni
+        //    suavizado. En el eje activo la velocidad es constante desde el
+        //    primer frame; en los giros se detiene en seco.
+        self.scroll_vx = self.target_vx;
+        self.scroll_vy = self.target_vy;
 
         // 3. Integración continua del vector de desplazamiento 2D
         self.scroll_x += self.scroll_vx * dt;
@@ -356,156 +363,149 @@ impl LevelManager {
         }
     }
 
-    fn update_phase_and_trajectory(&mut self) {
+    fn update_phase_and_trajectory(&mut self, dt: f32) {
         if self.boss_spawned || self.stage_progress >= 1.0 {
             self.current_phase = StagePhase::BossEncounter;
+            self.pending_phase = None;
+            self.turn_timer = 0.0;
             self.target_vx = 0.0;
             self.target_vy = 0.0;
             return;
         }
 
-        let speed = self.config.scroll_speed;
-        let p = self.stage_progress;
+        // Giro de cámara en dos tiempos: frenar por completo, pausa breve y arrancar
+        // en el nuevo eje. Igual que los cambios de dirección de Final Mission NES.
+        if let Some(next_phase) = self.pending_phase {
+            self.turn_timer = (self.turn_timer - dt).max(0.0);
+            self.target_vx = 0.0;
+            self.target_vy = 0.0;
+            self.scroll_vx = 0.0;
+            self.scroll_vy = 0.0;
+            if self.turn_timer <= 0.0 {
+                self.current_phase = next_phase;
+                self.pending_phase = None;
+                // Corte limpio: no queda velocidad residual del eje anterior.
+                self.scroll_vx = 0.0;
+                self.scroll_vy = 0.0;
+                self.apply_phase_targets();
+            }
+            return;
+        }
 
+        let desired = self.desired_phase();
+        if desired != self.current_phase {
+            self.pending_phase = Some(desired);
+            self.turn_timer = 0.35;
+            self.target_vx = 0.0;
+            self.target_vy = 0.0;
+            return;
+        }
+
+        self.apply_phase_targets();
+    }
+
+    fn apply_phase_targets(&mut self) {
+        let speed = self.config.scroll_speed;
+        match self.current_phase {
+            StagePhase::HorizontalRight => {
+                self.target_vx = speed;
+                self.target_vy = 0.0;
+            }
+            StagePhase::AscendUp => {
+                self.target_vx = 0.0;
+                self.target_vy = -speed;
+            }
+            StagePhase::DescendDown => {
+                self.target_vx = 0.0;
+                self.target_vy = speed;
+            }
+            StagePhase::BossEncounter => {
+                self.target_vx = 0.0;
+                self.target_vy = 0.0;
+            }
+        }
+    }
+
+    /// Ruta de cada nivel: solo cambia la orientación en los hitos de progreso.
+    fn desired_phase(&self) -> StagePhase {
+        let p = self.stage_progress;
         match self.current_stage {
             1 => {
-                // Stage 1: Calle baja -> Ascenso por rascacielos -> Techos -> Descenso a fosa -> Cámara Titan-01
                 if p < 0.28 {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 } else if p < 0.52 {
-                    self.current_phase = StagePhase::AscendUp;
-                    self.target_vx = 0.0;
-                    self.target_vy = -speed;
+                    StagePhase::AscendUp
                 } else if p < 0.68 {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed * 1.05;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 } else if p < 0.78 {
-                    self.current_phase = StagePhase::DescendDown;
-                    self.target_vx = 0.0;
-                    self.target_vy = speed;
+                    StagePhase::DescendDown
                 } else {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed * 1.20;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 }
             }
             2 => {
-                // Stage 2: Complejo exterior -> Descenso a fundiciones subterráneas -> Cámara del reactor
                 if p < 0.38 {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 } else if p < 0.78 {
-                    self.current_phase = StagePhase::DescendDown;
-                    self.target_vx = 0.0;
-                    self.target_vy = speed;
+                    StagePhase::DescendDown
                 } else {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed * 1.15;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 }
             }
             3 => {
-                // Stage 3: Cañones de óxido -> Ascenso por chimenea de excavadora -> Cámara interior
                 if p < 0.45 {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 } else if p < 0.78 {
-                    self.current_phase = StagePhase::AscendUp;
-                    self.target_vx = 0.0;
-                    self.target_vy = -speed;
+                    StagePhase::AscendUp
                 } else {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed * 1.15;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 }
             }
             4 => {
-                // Stage 4: Superficie de hielo -> Inmersión en fosa hidrotermal -> Cámara Abadox
                 if p < 0.45 {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 } else if p < 0.78 {
-                    self.current_phase = StagePhase::DescendDown;
-                    self.target_vx = 0.0;
-                    self.target_vy = speed;
+                    StagePhase::DescendDown
                 } else {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed * 1.15;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 }
             }
             5 => {
-                // Stage 5: Carrera orbital -> Slingshot ascendente por torre Dyson -> Bastión solar
                 if p < 0.48 {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 } else if p < 0.78 {
-                    self.current_phase = StagePhase::AscendUp;
-                    self.target_vx = 0.0;
-                    self.target_vy = -speed;
+                    StagePhase::AscendUp
                 } else {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed * 1.15;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 }
             }
             6 => {
-                // Stage 6: Costas de metano -> Ascenso monumental por elevador espacial -> Dársena orbital
                 if p < 0.40 {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 } else if p < 0.78 {
-                    self.current_phase = StagePhase::AscendUp;
-                    self.target_vx = 0.0;
-                    self.target_vy = -speed;
+                    StagePhase::AscendUp
                 } else {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed * 1.15;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 }
             }
             7 => {
-                // Stage 7: Cinturón de asteroides -> Trinchera del Dreadnought -> Hangar de mando
                 if p < 0.45 {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 } else if p < 0.78 {
-                    self.current_phase = StagePhase::DescendDown;
-                    self.target_vx = 0.0;
-                    self.target_vy = speed;
+                    StagePhase::DescendDown
                 } else {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed * 1.15;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 }
             }
             _ => {
-                // Stage 8: Vector cuántico -> Fosa gravitacional -> Ascenso singularidad -> Núcleo Overmind
                 if p < 0.35 {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 } else if p < 0.58 {
-                    self.current_phase = StagePhase::DescendDown;
-                    self.target_vx = 0.0;
-                    self.target_vy = speed;
+                    StagePhase::DescendDown
                 } else if p < 0.78 {
-                    self.current_phase = StagePhase::AscendUp;
-                    self.target_vx = 0.0;
-                    self.target_vy = -speed;
+                    StagePhase::AscendUp
                 } else {
-                    self.current_phase = StagePhase::HorizontalRight;
-                    self.target_vx = speed * 1.20;
-                    self.target_vy = 0.0;
+                    StagePhase::HorizontalRight
                 }
             }
         }
@@ -527,33 +527,55 @@ impl LevelManager {
         }
     }
 
-    /// Devuelve los límites espaciales del jugador (min_x, max_x, min_y, max_y)
-    /// con interpolación continua basada en el vector de velocidad de desplazamiento
+    /// Límites del jugador coherentes con la orientación activa de la cámara.
+    /// Horizontal: corredor de vuelo. Vertical: pozo estrecho entre muros.
     pub fn get_player_bounds(&self, screen_w: f32, screen_h: f32) -> (f32, f32, f32, f32) {
-        if self.current_phase == StagePhase::BossEncounter {
-            return (36.0, screen_w - 36.0, 44.0, screen_h - 44.0);
+        match self.current_phase {
+            StagePhase::BossEncounter => (40.0, screen_w - 40.0, 70.0, screen_h - 60.0),
+            StagePhase::AscendUp | StagePhase::DescendDown => {
+                (70.0, screen_w - 70.0, 52.0, screen_h - 52.0)
+            }
+            StagePhase::HorizontalRight => {
+                if self.inside_chamber {
+                    (38.0, screen_w - 38.0, 68.0, screen_h - 64.0)
+                } else {
+                    (38.0, screen_w - 38.0, 62.0, screen_h - 60.0)
+                }
+            }
         }
-
-        let speed_tot = self.scroll_vx.abs() + self.scroll_vy.abs() + 0.001;
-        let vert_ratio = (self.scroll_vy.abs() / speed_tot).clamp(0.0, 1.0);
-
-        let min_x = 36.0 + 24.0 * vert_ratio;
-        let max_x = screen_w - min_x;
-
-        let (base_min_y, base_max_y) = if self.inside_chamber {
-            (52.0, screen_h - 52.0)
-        } else {
-            (40.0, screen_h - 52.0)
-        };
-
-        let min_y = base_min_y - 8.0 * vert_ratio;
-        let max_y = base_max_y + 20.0 * vert_ratio;
-
-        (min_x, max_x, min_y, max_y)
     }
 
     fn spawn_wave(&mut self, screen_w: f32, screen_h: f32, enemies: &mut Vec<Enemy>) {
         self.wave_index += 1;
+
+        // Flanqueo periódico estilo Final Mission: avispas que entran por el
+        // borde opuesto al avance para romper la formación del jugador.
+        if self.wave_index % 6 == 0 {
+            match self.current_phase {
+                StagePhase::HorizontalRight => {
+                    let mut top = Enemy::new(screen_w * 0.70, -30.0, EnemyType::KamikazeWasp);
+                    top.vx = -90.0;
+                    top.vy = 150.0;
+                    let mut bottom = Enemy::new(screen_w * 0.84, screen_h + 30.0, EnemyType::KamikazeWasp);
+                    bottom.vx = -90.0;
+                    bottom.vy = -150.0;
+                    enemies.push(top);
+                    enemies.push(bottom);
+                }
+                StagePhase::AscendUp | StagePhase::DescendDown => {
+                    let mut left = Enemy::new(-30.0, screen_h * 0.42, EnemyType::KamikazeWasp);
+                    left.vx = 170.0;
+                    left.vy = 0.0;
+                    let mut right = Enemy::new(screen_w + 30.0, screen_h * 0.62, EnemyType::KamikazeWasp);
+                    right.vx = -170.0;
+                    right.vy = 0.0;
+                    enemies.push(left);
+                    enemies.push(right);
+                }
+                StagePhase::BossEncounter => {}
+            }
+        }
+
         if self.current_stage == 1 {
             self.spawn_stage1_multidirectional_wave(screen_w, screen_h, enemies);
             return;
@@ -570,7 +592,7 @@ impl LevelManager {
             StagePhase::HorizontalRight => {
                 if self.stage_progress < 0.28 {
                     // === SECCIÓN 1: Lower ruined street & broken skylines (Vuelo horizontal inicial, cielo abierto) ===
-                    // Coherencia física: Las defensas terrestres van exclusivamente en la autopista/suelo inferior (screen_h - 82.0)
+                    // Coherencia física: Las defensas terrestres van exclusivamente en la autopista/suelo inferior (screen_h - 90.0)
                     // Las amenazas aéreas en el cielo son cazas, drones patrulla y avispas kamikaze.
                     let step = w_idx % 8;
                     match step {
@@ -592,8 +614,8 @@ impl LevelManager {
                         }
                         3 => {
                             // Batería antiaérea asentada firmemente sobre el asfalto de la autopista derruida
-                            enemies.push(Enemy::new_anchored(spawn_x_right, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
-                            enemies.push(Enemy::new_anchored(spawn_x_right + 65.0, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                            enemies.push(Enemy::new_anchored(spawn_x_right, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                            enemies.push(Enemy::new_anchored(spawn_x_right + 65.0, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
                             enemies.push(Enemy::new(spawn_x_right + 30.0, screen_h * 0.35, EnemyType::KamikazeWasp));
                         }
                         4 => {
@@ -604,7 +626,7 @@ impl LevelManager {
                         }
                         5 => {
                             // Torreta antiaérea en parapeto de hormigón inferior + cazas aéreos de apoyo
-                            enemies.push(Enemy::new_anchored(spawn_x_right + 50.0, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                            enemies.push(Enemy::new_anchored(spawn_x_right + 50.0, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
                             enemies.push(Enemy::new(spawn_x_right, screen_h * 0.30, EnemyType::PatrolDrone));
                             enemies.push(Enemy::new(spawn_x_right + 80.0, screen_h * 0.52, EnemyType::PatrolDrone));
                         }
@@ -614,7 +636,7 @@ impl LevelManager {
                         }
                         _ => {
                             // Torreta antiaérea en suelo + escolta aérea en abanico
-                            enemies.push(Enemy::new_anchored(spawn_x_right + 60.0, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                            enemies.push(Enemy::new_anchored(spawn_x_right + 60.0, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
                             enemies.push(Enemy::new(spawn_x_right, screen_h * 0.28, EnemyType::KamikazeWasp));
                             enemies.push(Enemy::new(spawn_x_right + 90.0, screen_h * 0.50, EnemyType::PatrolDrone));
                         }
@@ -631,13 +653,13 @@ impl LevelManager {
                             // Carrier #5: Dron contenedor dorado sobre los techos (Homing 'M')
                             let item = self.next_stage_item();
                             enemies.push(Enemy::new_carrier(spawn_x_right, screen_h * 0.42, item));
-                            enemies.push(Enemy::new_anchored(spawn_x_right + 70.0, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                            enemies.push(Enemy::new_anchored(spawn_x_right + 70.0, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
                             enemies.push(Enemy::new(spawn_x_right + 40.0, screen_h * 0.26, EnemyType::PatrolDrone));
                         }
                         2 => {
                             // Cañonera aérea pesada CyberCrab + torreta antiaérea en azotea inferior
                             enemies.push(Enemy::new(spawn_x_right, screen_h * 0.50, EnemyType::CyberCrab));
-                            enemies.push(Enemy::new_anchored(spawn_x_right + 60.0, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                            enemies.push(Enemy::new_anchored(spawn_x_right + 60.0, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
                         }
                         3 => {
                             for i in 0..3 {
@@ -651,7 +673,7 @@ impl LevelManager {
                         }
                         _ => {
                             enemies.push(Enemy::new(spawn_x_right, screen_h * 0.42, EnemyType::StealthStriker));
-                            enemies.push(Enemy::new_anchored(spawn_x_right + 70.0, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                            enemies.push(Enemy::new_anchored(spawn_x_right + 70.0, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
                         }
                     }
                 } else {
@@ -672,8 +694,8 @@ impl LevelManager {
                         2 => {
                             // Fuego cruzado letal: Torreta en techo blindado + Torreta en suelo de acero + Cañonera central
                             enemies.push(Enemy::new(spawn_x_right, screen_h * 0.50, EnemyType::CyberCrab));
-                            enemies.push(Enemy::new_anchored(spawn_x_right + 60.0, 78.0, EnemyType::LaserTurret, EnemyAnchor::Ceiling));
-                            enemies.push(Enemy::new_anchored(spawn_x_right + 60.0, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                            enemies.push(Enemy::new_anchored(spawn_x_right + 60.0, 82.0, EnemyType::LaserTurret, EnemyAnchor::Ceiling));
+                            enemies.push(Enemy::new_anchored(spawn_x_right + 60.0, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
                         }
                         _ => {
                             // Carrier #7: Suministro crítico pre-Boss (Shield 'H' - Nano-Med)
@@ -842,12 +864,12 @@ impl LevelManager {
                     3 => {
                         if self.inside_chamber {
                             // Túnel/cámara interior: Torretas en techo reforzado y suelo blindado
-                            enemies.push(Enemy::new_anchored(spawn_x_right, 78.0, EnemyType::LaserTurret, EnemyAnchor::Ceiling));
-                            enemies.push(Enemy::new_anchored(spawn_x_right + 70.0, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                            enemies.push(Enemy::new_anchored(spawn_x_right, 82.0, EnemyType::LaserTurret, EnemyAnchor::Ceiling));
+                            enemies.push(Enemy::new_anchored(spawn_x_right + 70.0, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
                         } else {
                             // Cielo abierto planetario: Amenaza aérea + Batería terrestre en suelo
                             enemies.push(Enemy::new(spawn_x_right, screen_h * 0.30, EnemyType::PatrolDrone));
-                            enemies.push(Enemy::new_anchored(spawn_x_right + 70.0, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                            enemies.push(Enemy::new_anchored(spawn_x_right + 70.0, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
                         }
                     }
                     4 => {
@@ -856,7 +878,7 @@ impl LevelManager {
                     }
                     _ => {
                         enemies.push(Enemy::new(spawn_x_right, screen_h * 0.40, EnemyType::PatrolDrone));
-                        enemies.push(Enemy::new_anchored(spawn_x_right + 50.0, screen_h - 82.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
+                        enemies.push(Enemy::new_anchored(spawn_x_right + 50.0, screen_h - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor));
                     }
                 }
             }
@@ -1030,9 +1052,9 @@ impl LevelManager {
                             // Bunker terrestre / Pilar de autopista derruida elevado desde el suelo
                             self.obstacles.push(StageObstacle {
                                 x: sx,
-                                y: screen_h - 58.0,
+                                y: screen_h - 34.0,
                                 width: 68.0,
-                                height: 56.0,
+                                height: 68.0,
                                 style,
                                 destructible: false,
                                 health: 999.0,
@@ -1063,9 +1085,9 @@ impl LevelManager {
                             // Parapeto de hormigón reforzado en tierra con torre de comunicaciones
                             self.obstacles.push(StageObstacle {
                                 x: sx,
-                                y: screen_h - 68.0,
+                                y: screen_h - 39.0,
                                 width: 60.0,
-                                height: 72.0,
+                                height: 78.0,
                                 style,
                                 destructible: false,
                                 health: 999.0,
@@ -1082,9 +1104,9 @@ impl LevelManager {
                             // Prensa hidráulica / Mampara superior descendente desde el techo blindado
                             self.obstacles.push(StageObstacle {
                                 x: sx,
-                                y: 52.0,
+                                y: 30.0,
                                 width: 56.0,
-                                height: 50.0,
+                                height: 38.0,
                                 style,
                                 destructible: false,
                                 health: 999.0,
@@ -1096,9 +1118,9 @@ impl LevelManager {
                             // Crisol / Prensas de fundición o bunker inferior
                             self.obstacles.push(StageObstacle {
                                 x: sx,
-                                y: screen_h - 56.0,
+                                y: screen_h - 32.0,
                                 width: 60.0,
-                                height: 52.0,
+                                height: 48.0,
                                 style,
                                 destructible: false,
                                 health: 999.0,
@@ -1124,9 +1146,9 @@ impl LevelManager {
                             // Compuerta de esclusa presurizada (estrechamiento superior e inferior)
                             self.obstacles.push(StageObstacle {
                                 x: sx,
-                                y: 50.0,
+                                y: 30.0,
                                 width: 48.0,
-                                height: 46.0,
+                                height: 40.0,
                                 style,
                                 destructible: false,
                                 health: 999.0,
@@ -1135,9 +1157,9 @@ impl LevelManager {
                             });
                             self.obstacles.push(StageObstacle {
                                 x: sx,
-                                y: screen_h - 52.0,
+                                y: screen_h - 30.0,
                                 width: 48.0,
-                                height: 46.0,
+                                height: 44.0,
                                 style,
                                 destructible: false,
                                 health: 999.0,
@@ -1152,8 +1174,8 @@ impl LevelManager {
                 // El jugador asciende: las vigas entran por arriba y bajan
                 let sy = -50.0;
                 let (ox, ow, destructible) = match pattern % 3 {
-                    0 => (80.0, 96.0, false),            // Viga cantilever anclada a pared izquierda
-                    1 => (screen_w - 80.0, 96.0, false), // Viga cantilever anclada a pared derecha
+                    0 => (104.0, 96.0, false),            // Viga cantilever anclada a pared izquierda
+                    1 => (screen_w - 104.0, 96.0, false), // Viga cantilever anclada a pared derecha
                     _ => (screen_w * 0.5, 100.0, true),  // Pasarela central de mantenimiento destructible
                 };
 
@@ -1180,8 +1202,8 @@ impl LevelManager {
                 // El jugador desciende: las vigas entran por abajo y suben
                 let sy = screen_h + 50.0;
                 let (ox, ow, destructible) = match pattern % 3 {
-                    0 => (80.0, 96.0, false),            // Viga cantilever anclada a pared izquierda
-                    1 => (screen_w - 80.0, 96.0, false), // Viga cantilever anclada a pared derecha
+                    0 => (104.0, 96.0, false),            // Viga cantilever anclada a pared izquierda
+                    1 => (screen_w - 104.0, 96.0, false), // Viga cantilever anclada a pared derecha
                     _ => (screen_w * 0.5, 100.0, true),  // Pasarela central de mantenimiento destructible
                 };
 

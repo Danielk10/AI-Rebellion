@@ -10,6 +10,8 @@
 //! - Exoesqueleto táctico con pistones hidráulicos, juntas mecánicas, reactor torácico Arc,
 //!   casco presurizado con HUD reflectante y fusil pesado con retroceso reactivo.
 //! - 4 variantes personalizadas de escuadrón (Arnold, Sigourney, Jax, Orion).
+//! - Escalado uniforme, omisión opcional de retícula/satélites y supresión de parpadeo
+//!   para vistas previas en menús, briefings y escenas de victoria.
 
 use crate::player::{Player, Satellite};
 use crate::renderer::Renderer;
@@ -21,23 +23,46 @@ fn xform(
     cos_p: f32,
     sin_p: f32,
     facing_scale: f32,
+    scale: f32,
     cx: f32,
     cy: f32,
 ) -> (f32, f32) {
-    let rx = lx * cos_p - ly * sin_p;
-    let ry = lx * sin_p + ly * cos_p;
+    let sx = lx * scale;
+    let sy = ly * scale;
+    let rx = sx * cos_p - sy * sin_p;
+    let ry = sx * sin_p + sy * cos_p;
     (cx + rx * facing_scale, cy + ry)
 }
 
 impl Renderer {
-    /// Renderizado del Comando Exosuit de IA Rebellion con cinemática continua estilo Final Mission
+    /// Renderizado estándar en partida del Comando Exosuit de IA Rebellion.
     pub fn draw_modern_commando(&self, buffer: &mut [u32], player: &Player) {
+        self.draw_modern_commando_opts(buffer, player, 1.0, true, false);
+    }
+
+    /// Renderizado configurable del Comando Exosuit:
+    /// - `scale`: escala uniforme de coordenadas locales, radios y plumas (`1.0` en partida, `0.62` en tarjetas de menú).
+    /// - `show_reticle`: muestra u oculta la retícula holográfica frontal (`+68px`).
+    /// - `ignore_invuln`: si es `true`, nunca parpadea ni se oculta aunque `player.invulnerable_timer > 0.0`.
+    /// - En vistas previas compactas (`scale < 0.85`) omite automáticamente los 2 satélites orbitales.
+    pub fn draw_modern_commando_opts(
+        &self,
+        buffer: &mut [u32],
+        player: &Player,
+        scale: f32,
+        show_reticle: bool,
+        ignore_invuln: bool,
+    ) {
         let px = player.x;
         let py = player.y;
         let t = player.anim_timer;
+        let s = scale.clamp(0.25, 3.0);
 
-        // Parpadeo de invulnerabilidad
-        if player.invulnerable_timer > 0.0 && ((player.invulnerable_timer * 18.0) as usize % 2 == 0) {
+        // Parpadeo de invulnerabilidad (solo activo en combate, nunca en briefings/menús).
+        if !ignore_invuln
+            && player.invulnerable_timer > 0.0
+            && ((player.invulnerable_timer * 18.0) as usize % 2 == 0)
+        {
             return;
         }
 
@@ -53,10 +78,10 @@ impl Renderer {
         let sin_p = pitch.sin();
 
         // Oscilación flotante (hover bobbing)
-        let hover_y = (t * 5.0).sin() * 2.0;
+        let hover_y = (t * 5.0).sin() * 2.0 * s;
         let cy = py + hover_y;
 
-        // Amortiguación y retroceso dinámico del arma
+        // Amortiguación y retroceso dinámico del arma (en espacio local; xform lo escala)
         let recoil_gun = player.recoil_anim * 5.5;
         let recoil_shoulder = player.recoil_anim * 1.8;
 
@@ -68,7 +93,7 @@ impl Renderer {
             _ => (0xFFB45309, 0xFFFDE68A, 0xFF451A03, 0xFFFFD700, 0xFFD97706, 0xFFFEF3C7), // Orion: Ámbar / Oro Solar
         };
 
-        let xf = |lx: f32, ly: f32| xform(lx, ly, cos_p, sin_p, facing_scale, px, cy);
+        let xf = |lx: f32, ly: f32| xform(lx, ly, cos_p, sin_p, facing_scale, s, px, cy);
 
         // =========================================================================
         // 1. BRAZO TRASERO Y GUARDAMANOS (Capa de fondo para profundidad 3D)
@@ -76,8 +101,8 @@ impl Renderer {
         let (far_sh_x, far_sh_y) = xf(-2.0 - recoil_shoulder * 0.5, -8.0);
         let (far_el_x, far_el_y) = xf(8.0, -1.0);
         let (far_hn_x, far_hn_y) = xf(18.0 - recoil_gun * 0.7, -2.0);
-        self.draw_aa_capsule(buffer, far_sh_x, far_sh_y, far_el_x, far_el_y, 3.2, armor_dark);
-        self.draw_aa_capsule(buffer, far_el_x, far_el_y, far_hn_x, far_hn_y, 2.8, armor_dark);
+        self.draw_aa_capsule(buffer, far_sh_x, far_sh_y, far_el_x, far_el_y, 3.2 * s, armor_dark);
+        self.draw_aa_capsule(buffer, far_el_x, far_el_y, far_hn_x, far_hn_y, 2.8 * s, armor_dark);
 
         // =========================================================================
         // 2. PIERNAS ARTICULADAS (Pose dinámica: vuelo extendido vs contra-empuje)
@@ -97,34 +122,42 @@ impl Renderer {
         } else {
             xf(-24.0 + leg_flutter * 0.7, 21.0)
         };
-        self.draw_aa_capsule(buffer, hip_far_x, hip_far_y, knee_far_x, knee_far_y, 3.8, armor_dark);
-        self.draw_aa_capsule(buffer, knee_far_x, knee_far_y, foot_far_x, foot_far_y, 3.4, armor_dark);
+        self.draw_aa_capsule(buffer, hip_far_x, hip_far_y, knee_far_x, knee_far_y, 3.8 * s, armor_dark);
+        self.draw_aa_capsule(buffer, knee_far_x, knee_far_y, foot_far_x, foot_far_y, 3.4 * s, armor_dark);
         // Bota trasera con refuerzo
-        self.draw_aa_capsule(buffer, foot_far_x - 3.0 * dir_sign, foot_far_y, foot_far_x + 5.0 * dir_sign, foot_far_y, 2.4, 0xFF334155);
+        self.draw_aa_capsule(
+            buffer,
+            foot_far_x - 3.0 * s * dir_sign,
+            foot_far_y,
+            foot_far_x + 5.0 * s * dir_sign,
+            foot_far_y,
+            2.4 * s,
+            0xFF334155,
+        );
 
         // =========================================================================
         // 3. MOCHILA JETPACK DE DOBLE TOBERA VECTORIAL (Vectoring Thrusters)
         // =========================================================================
         let (pack_top_x, pack_top_y) = xf(-14.0, -11.0);
         let (pack_bot_x, pack_bot_y) = xf(-16.0, 8.0);
-        self.draw_aa_capsule(buffer, pack_top_x, pack_top_y, pack_bot_x, pack_bot_y, 5.8, 0xFF0F172A);
-        self.draw_aa_capsule(buffer, pack_top_x, pack_top_y, pack_bot_x, pack_bot_y, 3.8, armor_dark);
+        self.draw_aa_capsule(buffer, pack_top_x, pack_top_y, pack_bot_x, pack_bot_y, 5.8 * s, 0xFF0F172A);
+        self.draw_aa_capsule(buffer, pack_top_x, pack_top_y, pack_bot_x, pack_bot_y, 3.8 * s, armor_dark);
 
         // Aletas estabilizadoras superiores del jetpack
         let strake_deploy = (player.flight_thrust * 6.0).clamp(2.0, 8.0);
         let (strake_x, strake_y) = xf(-18.0 - strake_deploy, -14.0);
-        self.draw_aa_capsule(buffer, pack_top_x, pack_top_y, strake_x, strake_y, 2.2, armor_trim);
+        self.draw_aa_capsule(buffer, pack_top_x, pack_top_y, strake_x, strake_y, 2.2 * s, armor_trim);
 
         // Toberas vectoriales basculantes (Gimbaled Nozzles)
         let (noz1_x, noz1_y) = xf(-17.0, -6.0);
         let (noz2_x, noz2_y) = xf(-19.0, 5.0);
 
         // Dirección de la pluma de plasma opuesta al empuje
-        let base_plume_len = if player.jetpack_active {
+        let base_plume_len = (if player.jetpack_active {
             26.0 + player.flight_thrust * 14.0
         } else {
             14.0
-        };
+        }) * s;
 
         // Vector de salida de las toberas
         let noz_angle = if backpedal {
@@ -137,8 +170,8 @@ impl Renderer {
         let plume_dy = noz_angle.sin();
 
         // Anillos de tobera cromados
-        self.draw_aa_circle(buffer, noz1_x, noz1_y, 3.8, 0xFF0F172A, armor_trim, 1.2);
-        self.draw_aa_circle(buffer, noz2_x, noz2_y, 3.8, 0xFF0F172A, armor_trim, 1.2);
+        self.draw_aa_circle(buffer, noz1_x, noz1_y, 3.8 * s, 0xFF0F172A, armor_trim, (1.2 * s).max(0.6));
+        self.draw_aa_circle(buffer, noz2_x, noz2_y, 3.8 * s, 0xFF0F172A, armor_trim, (1.2 * s).max(0.6));
 
         // Plumas dobles de plasma multicapa
         self.draw_plasma_plume(
@@ -148,7 +181,7 @@ impl Renderer {
             plume_dx,
             plume_dy,
             base_plume_len,
-            5.8,
+            5.8 * s,
             plume_core,
             plume_outer,
         );
@@ -159,7 +192,7 @@ impl Renderer {
             plume_dx,
             plume_dy,
             base_plume_len * 0.88,
-            5.0,
+            5.0 * s,
             plume_core,
             plume_outer,
         );
@@ -167,9 +200,32 @@ impl Renderer {
         // Micro-jets de contra-empuje en el pecho / talones al hacer backpedal (Final Mission)
         if backpedal {
             let (retro_x, retro_y) = xf(7.0, -1.0);
-            self.draw_aa_capsule(buffer, retro_x, retro_y, retro_x + 9.0 * dir_sign, retro_y + 3.0, 1.8, 0xFFFFFFFF);
-            self.draw_aa_capsule(buffer, retro_x, retro_y, retro_x + 12.0 * dir_sign, retro_y + 4.0, 1.0, plume_outer);
-            self.draw_point_light(buffer, retro_x as isize, retro_y as isize, 14, plume_outer, 0.6);
+            self.draw_aa_capsule(
+                buffer,
+                retro_x,
+                retro_y,
+                retro_x + 9.0 * s * dir_sign,
+                retro_y + 3.0 * s,
+                1.8 * s,
+                0xFFFFFFFF,
+            );
+            self.draw_aa_capsule(
+                buffer,
+                retro_x,
+                retro_y,
+                retro_x + 12.0 * s * dir_sign,
+                retro_y + 4.0 * s,
+                1.0 * s,
+                plume_outer,
+            );
+            self.draw_point_light(
+                buffer,
+                retro_x as isize,
+                retro_y as isize,
+                (14.0 * s).round().max(1.0) as usize,
+                plume_outer,
+                0.6,
+            );
         }
 
         // =========================================================================
@@ -179,25 +235,33 @@ impl Renderer {
         let (torso_bot_x, torso_bot_y) = xf(1.0, 7.0);
 
         // Chasis del exoesqueleto (columna y placas laterales moduladas en 3D por turn_factor)
-        let torso_r = 7.8 + turn_factor * 1.6;
-        let torso_inner_r = 6.2 + turn_factor * 1.4;
+        let torso_r = (7.8 + turn_factor * 1.6) * s;
+        let torso_inner_r = (6.2 + turn_factor * 1.4) * s;
         self.draw_aa_capsule(buffer, torso_top_x, torso_top_y, torso_bot_x, torso_bot_y, torso_r, armor_dark);
         self.draw_aa_capsule(buffer, torso_top_x, torso_top_y, torso_bot_x, torso_bot_y, torso_inner_r, armor_base);
 
         // Placas pectorales anguladas con filigrana
         let (pect_x, pect_y) = xf(3.0, -4.0);
-        self.draw_aa_capsule(buffer, torso_top_x, torso_top_y, pect_x, pect_y, 3.2 + turn_factor * 0.8, armor_trim);
+        self.draw_aa_capsule(
+            buffer,
+            torso_top_x,
+            torso_top_y,
+            pect_x,
+            pect_y,
+            (3.2 + turn_factor * 0.8) * s,
+            armor_trim,
+        );
 
         // Reactor Arc torácico central (proyectado hacia el frente según giro)
         let (reactor_x, reactor_y) = xf(2.0, -1.0);
-        let reactor_size = 3.6 + (t * 6.0).sin().abs() * 0.8;
-        self.draw_aa_circle(buffer, reactor_x, reactor_y, reactor_size, 0xFFFFFFFF, visor_glow, 1.4);
-        self.draw_volumetric_light(buffer, reactor_x, reactor_y, 22.0, visor_glow, 0.75);
+        let reactor_size = (3.6 + (t * 6.0).sin().abs() * 0.8) * s;
+        self.draw_aa_circle(buffer, reactor_x, reactor_y, reactor_size, 0xFFFFFFFF, visor_glow, (1.4 * s).max(0.6));
+        self.draw_volumetric_light(buffer, reactor_x, reactor_y, 22.0 * s, visor_glow, 0.75);
 
         // Pistones hidráulicos laterales visibles en el torso
         let (piston_x1, piston_y1) = xf(-4.0, -2.0);
         let (piston_x2, piston_y2) = xf(-2.0, 5.0);
-        self.draw_aa_capsule(buffer, piston_x1, piston_y1, piston_x2, piston_y2, 1.4, 0xFF94A3B8);
+        self.draw_aa_capsule(buffer, piston_x1, piston_y1, piston_x2, piston_y2, (1.4 * s).max(0.7), 0xFF94A3B8);
 
         // =========================================================================
         // 5. PIERNA DELANTERA (Near Leg - mayor detalle y volumen)
@@ -215,25 +279,57 @@ impl Renderer {
         };
 
         // Muslo acorazado con pistón exterior
-        self.draw_aa_capsule(buffer, hip_near_x, hip_near_y, knee_near_x, knee_near_y, 4.4, armor_base);
-        self.draw_aa_capsule(buffer, hip_near_x, hip_near_y, knee_near_x, knee_near_y, 2.0, armor_trim);
+        self.draw_aa_capsule(buffer, hip_near_x, hip_near_y, knee_near_x, knee_near_y, 4.4 * s, armor_base);
+        self.draw_aa_capsule(buffer, hip_near_x, hip_near_y, knee_near_x, knee_near_y, 2.0 * s, armor_trim);
         // Rodillera esférica blindada
-        self.draw_aa_circle(buffer, knee_near_x, knee_near_y, 3.6, armor_dark, armor_trim, 1.2);
+        self.draw_aa_circle(buffer, knee_near_x, knee_near_y, 3.6 * s, armor_dark, armor_trim, (1.2 * s).max(0.6));
 
         // Espinilla y pantorrilla con exo-varilla
-        self.draw_aa_capsule(buffer, knee_near_x, knee_near_y, foot_near_x, foot_near_y, 3.8, armor_base);
-        self.draw_aa_capsule(buffer, knee_near_x - 1.0 * dir_sign, knee_near_y, foot_near_x - 1.0 * dir_sign, foot_near_y, 1.6, 0xFF94A3B8);
+        self.draw_aa_capsule(buffer, knee_near_x, knee_near_y, foot_near_x, foot_near_y, 3.8 * s, armor_base);
+        self.draw_aa_capsule(
+            buffer,
+            knee_near_x - 1.0 * s * dir_sign,
+            knee_near_y,
+            foot_near_x - 1.0 * s * dir_sign,
+            foot_near_y,
+            1.6 * s,
+            0xFF94A3B8,
+        );
 
         // Bota de combate táctica con suela y micro-tobera de talón
-        self.draw_aa_capsule(buffer, foot_near_x - 4.0 * dir_sign, foot_near_y, foot_near_x + 7.0 * dir_sign, foot_near_y, 2.8, 0xFF1E293B);
-        self.draw_aa_capsule(buffer, foot_near_x - 2.0 * dir_sign, foot_near_y - 1.0, foot_near_x + 6.0 * dir_sign, foot_near_y - 1.0, 1.4, armor_trim);
+        self.draw_aa_capsule(
+            buffer,
+            foot_near_x - 4.0 * s * dir_sign,
+            foot_near_y,
+            foot_near_x + 7.0 * s * dir_sign,
+            foot_near_y,
+            2.8 * s,
+            0xFF1E293B,
+        );
+        self.draw_aa_capsule(
+            buffer,
+            foot_near_x - 2.0 * s * dir_sign,
+            foot_near_y - 1.0 * s,
+            foot_near_x + 6.0 * s * dir_sign,
+            foot_near_y - 1.0 * s,
+            1.4 * s,
+            armor_trim,
+        );
 
         // Micro-jet del talón cuando vuela rápido
         if player.jetpack_active && !backpedal {
-            let heel_x = foot_near_x - 6.0 * dir_sign;
+            let heel_x = foot_near_x - 6.0 * s * dir_sign;
             let heel_y = foot_near_y;
-            self.draw_aa_capsule(buffer, heel_x, heel_y, heel_x - 7.0 * dir_sign, heel_y + 1.0, 1.4, plume_outer);
-            self.draw_aa_circle(buffer, heel_x, heel_y, 1.2, 0xFFFFFFFF, plume_core, 0.4);
+            self.draw_aa_capsule(
+                buffer,
+                heel_x,
+                heel_y,
+                heel_x - 7.0 * s * dir_sign,
+                heel_y + 1.0 * s,
+                1.4 * s,
+                plume_outer,
+            );
+            self.draw_aa_circle(buffer, heel_x, heel_y, 1.2 * s, 0xFFFFFFFF, plume_core, (0.4 * s).max(0.3));
         }
 
         // =========================================================================
@@ -241,44 +337,51 @@ impl Renderer {
         // =========================================================================
         let (head_x, head_y) = xf(2.0, -16.0);
         // Cúpula del casco
-        self.draw_aa_circle(buffer, head_x, head_y, 7.5, armor_base, armor_dark, 1.6);
+        self.draw_aa_circle(buffer, head_x, head_y, 7.5 * s, armor_base, armor_dark, (1.6 * s).max(0.7));
         // Cresta aerodinámica superior
         let (crest_x1, crest_y1) = xf(-2.0, -21.0);
         let (crest_x2, crest_y2) = xf(4.0, -20.0);
-        self.draw_aa_capsule(buffer, crest_x1, crest_y1, crest_x2, crest_y2, 1.8, armor_trim);
+        self.draw_aa_capsule(buffer, crest_x1, crest_y1, crest_x2, crest_y2, 1.8 * s, armor_trim);
 
         // Visor HUD táctico panorámico (se adapta a la perspectiva frontal durante el giro)
         let (visor_base_x, visor_base_y) = xf(4.5, -16.5);
-        let visor_w = 4.2 * abs_scale.max(0.35);
-        let (visor_end_x, visor_end_y) = (visor_base_x + visor_w * dir_sign, visor_base_y + 0.8);
+        let visor_w = 4.2 * abs_scale.max(0.35) * s;
+        let (visor_end_x, visor_end_y) = (visor_base_x + visor_w * dir_sign, visor_base_y + 0.8 * s);
 
-        self.draw_aa_capsule(buffer, visor_base_x, visor_base_y, visor_end_x, visor_end_y, 2.8, visor_glow);
-        self.draw_aa_capsule(buffer, visor_base_x + 0.8 * dir_sign, visor_base_y, visor_end_x, visor_end_y, 1.4, 0xFFFFFFFF);
-        self.draw_volumetric_light(buffer, visor_end_x, visor_end_y, 20.0, visor_glow, 0.65);
+        self.draw_aa_capsule(buffer, visor_base_x, visor_base_y, visor_end_x, visor_end_y, 2.8 * s, visor_glow);
+        self.draw_aa_capsule(
+            buffer,
+            visor_base_x + 0.8 * s * dir_sign,
+            visor_base_y,
+            visor_end_x,
+            visor_end_y,
+            1.4 * s,
+            0xFFFFFFFF,
+        );
+        self.draw_volumetric_light(buffer, visor_end_x, visor_end_y, 20.0 * s, visor_glow, 0.65);
 
         // Mascarilla respiratoria inferior de titanio
         let (jaw_x1, jaw_y1) = xf(3.0, -12.0);
         let (jaw_x2, jaw_y2) = xf(6.0, -12.0);
-        self.draw_aa_capsule(buffer, jaw_x1, jaw_y1, jaw_x2, jaw_y2, 1.8, 0xFF64748B);
+        self.draw_aa_capsule(buffer, jaw_x1, jaw_y1, jaw_x2, jaw_y2, 1.8 * s, 0xFF64748B);
 
         // =========================================================================
         // 7. HOMBRERA / PAULDRON DELANTERA Y BRAZO
         // =========================================================================
         let (sh_x, sh_y) = xf(-1.0, -8.0);
-        let pauldron_size = 4.8;
-        self.draw_aa_circle(buffer, sh_x, sh_y, pauldron_size, armor_base, armor_trim, 1.6);
-        self.draw_aa_circle(buffer, sh_x, sh_y, 2.2, 0xFFFFFFFF, armor_trim, 0.6);
+        let pauldron_size = 4.8 * s;
+        self.draw_aa_circle(buffer, sh_x, sh_y, pauldron_size, armor_base, armor_trim, (1.6 * s).max(0.7));
+        self.draw_aa_circle(buffer, sh_x, sh_y, 2.2 * s, 0xFFFFFFFF, armor_trim, (0.6 * s).max(0.4));
 
         // Brazo delantero empuñando la culata y gatillo del fusil
         let (near_el_x, near_el_y) = xf(6.0, -2.0);
         let (near_hn_x, near_hn_y) = xf(13.0 - recoil_gun * 0.9, -1.0);
-        self.draw_aa_capsule(buffer, sh_x, sh_y, near_el_x, near_el_y, 3.8, armor_dark);
-        self.draw_aa_capsule(buffer, near_el_x, near_el_y, near_hn_x, near_hn_y, 3.2, armor_base);
+        self.draw_aa_capsule(buffer, sh_x, sh_y, near_el_x, near_el_y, 3.8 * s, armor_dark);
+        self.draw_aa_capsule(buffer, near_el_x, near_el_y, near_hn_x, near_hn_y, 3.2 * s, armor_base);
 
         // =========================================================================
         // 8. FUSIL DE ASALTO PESADO ANTI-IA (Heavy Battle Rifle)
         // =========================================================================
-        // El rifle se amortigua hacia atrás con recoil_gun
         let (gun_rx_x, gun_rx_y) = xf(8.0 - recoil_gun, -1.0);
         let (gun_muzzle_x, gun_muzzle_y) = xf(32.0 - recoil_gun, -1.5);
 
@@ -287,55 +390,69 @@ impl Renderer {
             // Receptor / Chasis del arma
             let (rec_start_x, rec_start_y) = xf(6.0 - recoil_gun, 1.0);
             let (rec_end_x, rec_end_y) = xf(18.0 - recoil_gun, 1.0);
-            self.draw_aa_capsule(buffer, rec_start_x, rec_start_y, rec_end_x, rec_end_y, 3.8, 0xFF0F172A);
+            self.draw_aa_capsule(buffer, rec_start_x, rec_start_y, rec_end_x, rec_end_y, 3.8 * s, 0xFF0F172A);
 
             // Cañón pesado estriado con camisa térmica
             let (b_start_x, b_start_y) = xf(16.0 - recoil_gun, -1.5);
-            self.draw_aa_capsule(buffer, b_start_x, b_start_y, gun_muzzle_x, gun_muzzle_y, 2.8, 0xFF1E293B);
-            self.draw_aa_capsule(buffer, b_start_x, b_start_y, gun_muzzle_x, gun_muzzle_y, 1.5, 0xFFCBD5E1);
+            self.draw_aa_capsule(buffer, b_start_x, b_start_y, gun_muzzle_x, gun_muzzle_y, 2.8 * s, 0xFF1E293B);
+            self.draw_aa_capsule(buffer, b_start_x, b_start_y, gun_muzzle_x, gun_muzzle_y, 1.5 * s, 0xFFCBD5E1);
 
             // Mira holográfica / Sensor telemétrico sobre el riel superior
             let (optic_x1, optic_y1) = xf(10.0 - recoil_gun, -5.0);
             let (optic_x2, optic_y2) = xf(16.0 - recoil_gun, -5.0);
-            self.draw_aa_capsule(buffer, optic_x1, optic_y1, optic_x2, optic_y2, 1.8, 0xFF0F172A);
-            self.draw_aa_circle(buffer, optic_x2, optic_y2, 2.0, 0xFFFFFFFF, visor_glow, 0.8);
+            self.draw_aa_capsule(buffer, optic_x1, optic_y1, optic_x2, optic_y2, 1.8 * s, 0xFF0F172A);
+            self.draw_aa_circle(buffer, optic_x2, optic_y2, 2.0 * s, 0xFFFFFFFF, visor_glow, (0.8 * s).max(0.5));
 
             // Cargador / Tambor de munición
             let (mag_x, mag_y) = xf(11.0 - recoil_gun, 6.0);
-            self.draw_aa_capsule(buffer, gun_rx_x, gun_rx_y + 1.0, mag_x, mag_y, 2.8, 0xFF334155);
+            self.draw_aa_capsule(buffer, gun_rx_x, gun_rx_y + 1.0 * s, mag_x, mag_y, 2.8 * s, 0xFF334155);
 
             // Freno de boca militar compensador en la punta
             let (brk_top_x, brk_top_y) = xf(31.0 - recoil_gun, -4.0);
             let (brk_bot_x, brk_bot_y) = xf(31.0 - recoil_gun, 1.0);
-            self.draw_aa_capsule(buffer, brk_top_x, brk_top_y, brk_bot_x, brk_bot_y, 2.2, 0xFF475569);
+            self.draw_aa_capsule(buffer, brk_top_x, brk_top_y, brk_bot_x, brk_bot_y, 2.2 * s, 0xFF475569);
         }
 
         // Destello de disparo dinámico multicapa (Muzzle Flash)
         if player.fire_timer > 0.03 || player.recoil_anim > 0.4 {
-            let (m_x, m_y) = (gun_muzzle_x + 3.0 * dir_sign, gun_muzzle_y);
+            let (m_x, m_y) = (gun_muzzle_x + 3.0 * s * dir_sign, gun_muzzle_y);
             // Núcleo blanco ultra-caliente
-            self.draw_aa_circle(buffer, m_x, m_y, 5.5, 0xFFFFFFFF, visor_glow, 1.6);
+            self.draw_aa_circle(buffer, m_x, m_y, 5.5 * s, 0xFFFFFFFF, visor_glow, (1.6 * s).max(0.7));
 
             // Rayos starburst en cruz
-            let ray_len = 9.0;
-            self.draw_aa_capsule(buffer, m_x - ray_len * dir_sign, m_y, m_x + ray_len * dir_sign, m_y, 1.4, visor_glow);
-            self.draw_aa_capsule(buffer, m_x, m_y - ray_len, m_x, m_y + ray_len, 1.4, visor_glow);
+            let ray_len = 9.0 * s;
+            self.draw_aa_capsule(buffer, m_x - ray_len * dir_sign, m_y, m_x + ray_len * dir_sign, m_y, 1.4 * s, visor_glow);
+            self.draw_aa_capsule(buffer, m_x, m_y - ray_len, m_x, m_y + ray_len, 1.4 * s, visor_glow);
 
             // Gases laterales del freno de boca
-            self.draw_aa_capsule(buffer, m_x - 3.0 * dir_sign, m_y - 6.0, m_x - 3.0 * dir_sign, m_y + 6.0, 1.2, visor_glow);
-            self.draw_volumetric_light(buffer, m_x, m_y, 32.0, visor_glow, 0.85);
+            self.draw_aa_capsule(
+                buffer,
+                m_x - 3.0 * s * dir_sign,
+                m_y - 6.0 * s,
+                m_x - 3.0 * s * dir_sign,
+                m_y + 6.0 * s,
+                1.2 * s,
+                visor_glow,
+            );
+            self.draw_volumetric_light(buffer, m_x, m_y, 32.0 * s, visor_glow, 0.85);
         }
 
         // =========================================================================
         // 9. RETÍCULA HUD HOLOGRÁFICA Y SATÉLITES ORBITALES
         // =========================================================================
-        let reticle_dist = 68.0;
-        let reticle_x = px + dir_sign * reticle_dist;
-        let reticle_y = cy + (pitch * 30.0).clamp(-20.0, 20.0);
-        self.draw_holographic_reticle(buffer, reticle_x, reticle_y, 14.0, visor_glow, false);
+        if show_reticle {
+            let reticle_dist = 68.0 * s;
+            let reticle_x = px + dir_sign * reticle_dist;
+            let reticle_y = cy + (pitch * 30.0).clamp(-20.0, 20.0) * s;
+            self.draw_holographic_reticle(buffer, reticle_x, reticle_y, 14.0 * s, visor_glow, false);
+        }
 
-        for sat in player.satellites.iter() {
-            self.draw_modern_satellite(buffer, sat, px, py, visor_glow, t);
+        // En vistas previas compactas de menú (scale < 0.85) omitimos los 2 satélites
+        // orbitales para mantener las tarjetas de operador limpias y sin recortes.
+        if s >= 0.85 {
+            for sat in player.satellites.iter() {
+                self.draw_modern_satellite(buffer, sat, px, py, visor_glow, t);
+            }
         }
     }
 

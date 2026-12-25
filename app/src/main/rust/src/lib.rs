@@ -9,8 +9,11 @@ pub mod level;
 pub mod multiplayer;
 pub mod native_activity;
 pub mod player;
+pub mod portraits;
 pub mod renderer;
+pub mod story;
 pub mod touch;
+pub mod ui;
 
 pub use native_activity::ANativeActivity_onCreate;
 

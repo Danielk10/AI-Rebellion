@@ -99,7 +99,7 @@ pub struct Player {
 
 impl Player {
     pub fn new(id: u8, start_x: f32, start_y: f32) -> Self {
-        Self {
+        let mut p = Self {
             id,
             x: start_x,
             y: start_y,
@@ -130,6 +130,48 @@ impl Player {
             jetpack_active: true,
             recoil_anim: 0.0,
             bank_angle: 0.0,
+        };
+        p.apply_operator_loadout();
+        p
+    }
+
+    /// Aplica el equipamiento sutil de cada operador del Escuadrón EXO (1P–4P)
+    /// manteniendo intactas las físicas de movimiento, satélites y patrones de disparo.
+    pub fn apply_operator_loadout(&mut self) {
+        self.speed = 460.0;
+        self.bombs = 3;
+        match self.id {
+            0 => {
+                // ARNOLD — Líder de asalto blindado (Vulcan + 110 HP)
+                self.max_health = 110.0;
+                self.health = 110.0;
+                self.weapon = WeaponType::Vulcan;
+            }
+            1 => {
+                // SIGOURNEY — Especialista fotónica en haz perforante (Laser)
+                self.max_health = 100.0;
+                self.health = 100.0;
+                self.weapon = WeaponType::Laser;
+            }
+            2 => {
+                // JAX — Táctico ágil de combate cercano (Spread + velocidad 490)
+                self.max_health = 100.0;
+                self.health = 100.0;
+                self.speed = 490.0;
+                self.weapon = WeaponType::Spread;
+            }
+            3 => {
+                // ORION — Demolición orbital y ojivas guiadas (Homing + 4 EMP)
+                self.max_health = 100.0;
+                self.health = 100.0;
+                self.bombs = 4;
+                self.weapon = WeaponType::Homing;
+            }
+            _ => {
+                self.max_health = 100.0;
+                self.health = 100.0;
+                self.weapon = WeaponType::Vulcan;
+            }
         }
     }
 
