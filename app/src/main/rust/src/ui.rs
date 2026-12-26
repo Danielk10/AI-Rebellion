@@ -56,7 +56,12 @@ impl Rect {
 
     /// Área táctil ampliada (los dedos no son un puntero de precisión).
     pub fn expanded(&self, pad: f32) -> Self {
-        Self::new(self.x - pad, self.y - pad, self.w + pad * 2.0, self.h + pad * 2.0)
+        Self::new(
+            self.x - pad,
+            self.y - pad,
+            self.w + pad * 2.0,
+            self.h + pad * 2.0,
+        )
     }
 
     pub fn inset(&self, pad: f32) -> Self {
@@ -105,33 +110,70 @@ pub struct TitleLayout {
     pub settings: Rect,
 }
 impl TitleLayout {
-    pub fn new(w: f32,h: f32) -> Self {
-        let bw = (w*0.36).min(420.);
-        let row = |i:f32| Rect::new(w*0.945-bw,h*0.5-148.+i*66.,bw,54.);
-        Self { resume:row(0.), start:row(1.), multiplayer:row(2.), awards:row(3.), settings:row(4.) }
+    pub fn new(w: f32, h: f32) -> Self {
+        Self::with_checkpoint(w, h, true)
+    }
+
+    /// Sin partida guardada no se reserva el hueco de CONTINUAR: las cuatro
+    /// acciones quedan centradas verticalmente y `resume` queda inerte.
+    pub fn with_checkpoint(w: f32, h: f32, has_checkpoint: bool) -> Self {
+        let bw = (w * 0.36).min(420.0);
+        if has_checkpoint {
+            let row = |i: f32| Rect::new(w * 0.945 - bw, h * 0.5 - 148.0 + i * 66.0, bw, 54.0);
+            Self {
+                resume: row(0.0),
+                start: row(1.0),
+                multiplayer: row(2.0),
+                awards: row(3.0),
+                settings: row(4.0),
+            }
+        } else {
+            let row = |i: f32| Rect::new(w * 0.945 - bw, h * 0.5 - 126.0 + i * 66.0, bw, 54.0);
+            Self {
+                resume: row(4.0),
+                start: row(0.0),
+                multiplayer: row(1.0),
+                awards: row(2.0),
+                settings: row(3.0),
+            }
+        }
     }
 }
 
 pub struct OperatorLayout {
     pub panel: Rect,
-    pub slots: [Rect;4],
+    pub slots: [Rect; 4],
     pub start: Rect,
     pub back: Rect,
 }
 impl OperatorLayout {
-    pub fn new(w:f32,h:f32) -> Self {
-        let panel=centered_panel(w,h,860.,418.);
-        let dx=(panel.w-28.)/4.;
-        let slots=std::array::from_fn(|i| Rect::new(panel.x+18.+dx*i as f32,panel.y+64.,dx-8.,216.));
-        let back=Rect::new(panel.x+18.,panel.bottom()-70.,dx-8.,50.);
-        let start=Rect::new(panel.cx()-dx,back.y,2.*dx,50.);
-        Self { panel,slots,start,back }
+    pub fn new(w: f32, h: f32) -> Self {
+        let panel = centered_panel(w, h, 860.0, 418.0);
+        let dx = (panel.w - 28.0) / 4.0;
+        let slots = std::array::from_fn(|i| {
+            Rect::new(
+                panel.x + 18.0 + dx * i as f32,
+                panel.y + 64.0,
+                dx - 8.0,
+                216.0,
+            )
+        });
+        let half = (panel.w - 48.0) * 0.5;
+        let back = Rect::new(panel.x + 18.0, panel.bottom() - 70.0, half, 50.0);
+        let start = Rect::new(back.right() + 12.0, back.y, half, 50.0);
+        Self {
+            panel,
+            slots,
+            start,
+            back,
+        }
     }
 }
 
 /// Menú multijugador Bluetooth: rol, cuatro operadores con tarjetas amplias y acciones.
 #[derive(Clone, Copy, Debug)]
 pub struct MultiplayerLayout {
+    pub device: Rect,
     pub panel: Rect,
     pub host: Rect,
     pub client: Rect,
@@ -143,33 +185,30 @@ pub struct MultiplayerLayout {
 
 impl MultiplayerLayout {
     pub fn new(screen_w: f32, screen_h: f32) -> Self {
-        let panel = centered_panel(screen_w, screen_h, 740.0, 356.0);
-        let margin = 14.0;
-        let inner_w = panel.w - margin * 2.0;
-
-        let role_y = panel.y + 56.0;
-        let role_w = (inner_w - 10.0) * 0.5;
-        let host = Rect::new(panel.x + margin, role_y, role_w, 46.0);
-        let client = Rect::new(host.right() + 10.0, role_y, role_w, 46.0);
-
-        let action_y = panel.bottom() - 88.0;
-        let slots_y = role_y + 46.0 + 14.0;
-        let slot_h = (action_y - slots_y - 16.0).clamp(78.0, 112.0);
-        let slot_gap = 10.0;
-        let slot_w = (inner_w - slot_gap * 3.0) / 4.0;
-        let slots = [
-            Rect::new(panel.x + margin, slots_y, slot_w, slot_h),
-            Rect::new(panel.x + margin + (slot_w + slot_gap), slots_y, slot_w, slot_h),
-            Rect::new(panel.x + margin + (slot_w + slot_gap) * 2.0, slots_y, slot_w, slot_h),
-            Rect::new(panel.x + margin + (slot_w + slot_gap) * 3.0, slots_y, slot_w, slot_h),
-        ];
-
-        let action_w = (inner_w - 10.0) * 0.5;
-        let start = Rect::new(panel.x + margin, action_y, action_w, 48.0);
-        let back = Rect::new(start.right() + 10.0, action_y, action_w, 48.0);
-        let hint = Rect::new(panel.x + margin, panel.bottom() - 28.0, inner_w, 16.0);
-
-        Self { panel, host, client, slots, start, back, hint }
+        let panel = centered_panel(screen_w, screen_h, 812., 440.);
+        let x = panel.x + 24.;
+        let width = panel.w - 48.;
+        let half = (width - 12.) / 2.;
+        let host = Rect::new(x, panel.y + 65., half, 46.);
+        let client = Rect::new(host.right() + 12., host.y, half, 46.);
+        let sw = (width - 36.) / 4.;
+        let slots = std::array::from_fn(|i| {
+            Rect::new(x + (sw + 12.) * i as f32, host.bottom() + 16., sw, 130.)
+        });
+        let device = Rect::new(x, slots[0].bottom() + 12., width, 42.);
+        let hint = Rect::new(x, device.bottom() + 6., width, 24.);
+        let back = Rect::new(x, panel.bottom() - 74., half, 50.);
+        let start = Rect::new(client.x, back.y, half, 50.);
+        Self {
+            panel,
+            host,
+            client,
+            slots,
+            device,
+            hint,
+            back,
+            start,
+        }
     }
 }
 
@@ -185,15 +224,21 @@ pub struct SettingsLayout {
 
 impl SettingsLayout {
     pub fn new(screen_w: f32, screen_h: f32) -> Self {
-        let panel = centered_panel(screen_w, screen_h, 440.0, 306.0);
+        let panel = centered_panel(screen_w, screen_h, 470.0, 286.0);
         let margin = 20.0;
         let btn_w = panel.w - margin * 2.0;
         let x = panel.x + margin;
-        let music = Rect::new(x, panel.y + 82.0, btn_w, 50.0);
+        let music = Rect::new(x, panel.y + 72.0, btn_w, 50.0);
         let sfx = Rect::new(x, music.bottom() + 12.0, btn_w, 50.0);
         let back = Rect::new(x, sfx.bottom() + 18.0, btn_w, 48.0);
         let hint = Rect::new(x, panel.bottom() - 28.0, btn_w, 16.0);
-        Self { panel, music, sfx, back, hint }
+        Self {
+            panel,
+            music,
+            sfx,
+            back,
+            hint,
+        }
     }
 }
 
@@ -209,15 +254,21 @@ pub struct PauseLayout {
 
 impl PauseLayout {
     pub fn new(screen_w: f32, screen_h: f32) -> Self {
-        let panel = centered_panel(screen_w, screen_h, 430.0, 326.0);
+        let panel = centered_panel(screen_w, screen_h, 510.0, 348.0);
         let margin = 24.0;
         let btn_w = panel.w - margin * 2.0;
         let x = panel.x + margin;
         let resume = Rect::new(x, panel.y + 96.0, btn_w, 48.0);
         let settings = Rect::new(x, resume.bottom() + 12.0, btn_w, 48.0);
         let menu = Rect::new(x, settings.bottom() + 12.0, btn_w, 48.0);
-        let hint = Rect::new(x, panel.bottom() - 30.0, btn_w, 16.0);
-        Self { panel, resume, settings, menu, hint }
+        let hint = Rect::new(x, panel.bottom() - 60.0, btn_w, 40.0);
+        Self {
+            panel,
+            resume,
+            settings,
+            menu,
+            hint,
+        }
     }
 }
 
@@ -249,12 +300,12 @@ impl PrologueLayout {
 
         // Botón compacto OMITIR en esquina superior derecha del marco.
         let skip_w = 112.0;
-        let skip_h = 30.0;
+        let skip_h = 34.0;
         let skip_btn = Rect::new(inner_x + inner_w - skip_w, frame.y + 10.0, skip_w, skip_h);
 
         // Botón SIGUIENTE / indicación de toque en esquina inferior derecha.
         let next_w = (inner_w * 0.24).clamp(176.0, 224.0);
-        let next_h = 34.0;
+        let next_h = 38.0;
         let next_y = frame.bottom() - 12.0 - next_h;
         let next_btn = Rect::new(inner_x + inner_w - next_w, next_y, next_w, next_h);
 
@@ -301,15 +352,15 @@ pub struct GameOverLayout {
 
 impl GameOverLayout {
     pub fn new(screen_w: f32, screen_h: f32) -> Self {
-        let panel = centered_panel(screen_w, screen_h, 600.0, 316.0);
+        let panel = centered_panel(screen_w, screen_h, 600.0, 230.0);
         let margin = 22.0;
         let gap = 14.0;
         let inner_w = panel.w - margin * 2.0;
 
-        let hint = Rect::new(panel.x + margin, panel.bottom() - 28.0, inner_w, 16.0);
+        let hint = Rect::new(panel.x + margin, panel.y + 119., inner_w, 16.0);
 
         let btn_h = 52.0;
-        let btn_y = hint.y - 14.0 - btn_h;
+        let btn_y = panel.bottom() - 24. - btn_h;
         let btn_w = (inner_w - gap) * 0.5;
         let retry_stage = Rect::new(panel.x + margin, btn_y, btn_w, btn_h);
         let main_menu = Rect::new(retry_stage.right() + gap, btn_y, btn_w, btn_h);
@@ -347,7 +398,12 @@ impl VictoryLayout {
 
         let btn_w = (content_w * 0.36).clamp(240.0, 340.0);
         let btn_h = 48.0;
-        let menu_btn = Rect::new((screen_w - btn_w) * 0.5, screen_h - 16.0 - btn_h, btn_w, btn_h);
+        let menu_btn = Rect::new(
+            (screen_w - btn_w) * 0.5,
+            screen_h - 16.0 - btn_h,
+            btn_w,
+            btn_h,
+        );
 
         let dialogue_h = 106.0;
         let dialogue_y = menu_btn.y - gap - dialogue_h;
@@ -380,6 +436,48 @@ impl VictoryLayout {
     }
 }
 
+/// Tarjeta de fase completada sobre la franja de radio de victoria.
+/// El desglose se lee de arriba abajo: bonos, informe de rescate y total.
+#[derive(Clone, Copy, Debug)]
+pub struct StageClearLayout {
+    pub card: Rect,
+    pub title: Rect,
+    pub header: Rect,
+    pub breakdown: Rect,
+    pub report: Rect,
+    pub total: Rect,
+    pub prompt: Rect,
+    pub radio: RadioCommsLayout,
+}
+
+impl StageClearLayout {
+    pub fn new(screen_w: f32, screen_h: f32) -> Self {
+        let radio = RadioCommsLayout::new(screen_w, screen_h);
+        let card_w = 620.0_f32.min((screen_w - 48.0).max(320.0));
+        let card_h = 286.0_f32.min((radio.box_rect.y - 20.0 - 24.0).max(210.0));
+        let x = (screen_w - card_w) * 0.5;
+        let y = ((radio.box_rect.y - 12.0 - card_h) * 0.5).max(12.0);
+        let card = Rect::new(x, y, card_w, card_h);
+        let pad = 32.0;
+        let title = Rect::new(card.x + pad, card.y + 12.0, card.w - pad * 2.0, 32.0);
+        let header = Rect::new(card.x + pad, card.y + 48.0, card.w - pad * 2.0, 16.0);
+        let breakdown = Rect::new(card.x + pad, card.y + 72.0, card.w - pad * 2.0, 66.0);
+        let report = Rect::new(card.x + pad, card.y + 144.0, card.w - pad * 2.0, 18.0);
+        let total = Rect::new(card.x + pad, card.y + 166.0, card.w - pad * 2.0, 28.0);
+        let prompt = Rect::new(card.x + pad, card.bottom() - 46.0, card.w - pad * 2.0, 30.0);
+        Self {
+            card,
+            title,
+            header,
+            breakdown,
+            report,
+            total,
+            prompt,
+            radio,
+        }
+    }
+}
+
 /// Franja compacta de transmisión de radio táctica en el borde inferior central.
 /// Usada en `BossIntro`, `BossDying`, `StageClear` y alertas en mitad de fase:
 /// nunca solapa el HUD superior (`y = 0..54`) ni la barra de vida del Jefe (`y = 58..84`).
@@ -402,7 +500,12 @@ impl RadioCommsLayout {
 
         let pad = 8.0;
         let portrait_size = (h - pad * 2.0).max(48.0);
-        let portrait = Rect::new(box_rect.x + pad, box_rect.y + pad, portrait_size, portrait_size);
+        let portrait = Rect::new(
+            box_rect.x + pad,
+            box_rect.y + pad,
+            portrait_size,
+            portrait_size,
+        );
 
         let text_x = portrait.right() + 10.0;
         let text_w = (box_rect.right() - pad - text_x).max(120.0);
@@ -468,21 +571,22 @@ impl StageIntroLayout {
     }
 }
 
-/// Barra de vida del Jefe centrada bajo el HUD superior (`y = 58`, `h = 26`).
+/// Barra de vida del Jefe centrada bajo el HUD superior (`y = 80`, `h = 26`),
+/// dejando libre el techo acorazado de la cámara (`y = 52..76`).
 pub fn boss_hp_bar_rect(screen_w: f32) -> Rect {
     let w = (screen_w - 220.0)
         .clamp(320.0, 480.0)
         .min((screen_w - 32.0).max(200.0));
-    Rect::new((screen_w - w) * 0.5, 58.0, w, 26.0)
+    Rect::new((screen_w - w) * 0.5, 80.0, w, 26.0)
 }
 
-/// Aviso flotante de recogida/evento: bajo la barra del Jefe (`y = 92`) cuando
-/// hay jefe activo, o justo bajo el HUD (`y = 60`) en combate regular.
+/// Aviso flotante de recogida/evento: bajo la barra del Jefe (`y = 110`) cuando
+/// hay jefe activo, o justo bajo el HUD (`y = 58`) en combate regular.
 pub fn notice_bar_rect(screen_w: f32, has_boss: bool) -> Rect {
     let w = (screen_w * 0.36)
         .clamp(240.0, 380.0)
         .min((screen_w - 32.0).max(180.0));
-    let y = if has_boss { 92.0 } else { 60.0 };
+    let y = if has_boss { 110.0 } else { 58.0 };
     Rect::new((screen_w - w) * 0.5, y, w, 20.0)
 }
 
@@ -497,7 +601,7 @@ pub fn phase_banner_rect(screen_w: f32) -> Rect {
 
 /// Botón de pausa del HUD (dibujo y toque comparten este rectángulo).
 pub fn pause_button(screen_w: f32) -> Rect {
-    Rect::new(screen_w - 72.0, 12.0, 56.0, 34.0)
+    Rect::new(screen_w - 90.0, 5.0, 50.0, 34.0)
 }
 
 pub fn pause_touch(screen_w: f32) -> Rect {
@@ -514,14 +618,62 @@ mod tests {
 
     #[test]
     fn layouts_never_overlap_across_resolutions() {
-        for &(w, h) in &[(960.0, 540.0), (1210.0, 540.0)] {
-            let title=TitleLayout::new(w,h);
-            for pair in [title.resume,title.start,title.multiplayer,title.awards,title.settings].windows(2) {
-                assert!(!overlaps(pair[0],pair[1]));
+        for &(w, h) in &[(960.0, 540.0), (1209.0, 540.0), (1440.0, 540.0)] {
+            let title = TitleLayout::new(w, h);
+            for pair in [
+                title.resume,
+                title.start,
+                title.multiplayer,
+                title.awards,
+                title.settings,
+            ]
+            .windows(2)
+            {
+                assert!(!overlaps(pair[0], pair[1]));
             }
-            let op=OperatorLayout::new(w,h);
-            assert!(!overlaps(op.back,op.start));
-            assert!(op.slots.iter().all(|r| r.bottom()<op.start.y));
+            let title_none = TitleLayout::with_checkpoint(w, h, false);
+            for pair in [
+                title_none.start,
+                title_none.multiplayer,
+                title_none.awards,
+                title_none.settings,
+            ]
+            .windows(2)
+            {
+                assert!(!overlaps(pair[0], pair[1]));
+            }
+            assert!(!overlaps(title_none.start, title_none.resume));
+            assert!(title_none.resume.x == title_none.settings.x);
+            let op = OperatorLayout::new(w, h);
+            assert!(!overlaps(op.back, op.start));
+            assert!((op.back.w - op.start.w).abs() < 0.01);
+            assert!(op.slots.iter().all(|r| r.bottom() < op.start.y));
+            let mp = MultiplayerLayout::new(w, h);
+            for pair in [
+                mp.host,
+                mp.client,
+                mp.slots[0],
+                mp.slots[3],
+                mp.device,
+                mp.hint,
+                mp.back,
+                mp.start,
+            ]
+            .windows(2)
+            {
+                assert!(!overlaps(pair[0], pair[1]));
+            }
+            assert!(!overlaps(mp.host, mp.client));
+            assert!(!overlaps(mp.back, mp.start));
+            assert!(!overlaps(mp.hint, mp.back));
+            let st = SettingsLayout::new(w, h);
+            assert!(!overlaps(st.music, st.sfx));
+            assert!(!overlaps(st.sfx, st.back));
+            assert!(!overlaps(st.back, st.hint));
+            let pz = PauseLayout::new(w, h);
+            assert!(!overlaps(pz.resume, pz.settings));
+            assert!(!overlaps(pz.settings, pz.menu));
+            assert!(!overlaps(pz.menu, pz.hint));
             let p = PrologueLayout::new(w, h);
             assert!(!overlaps(p.skip_btn, p.art_box));
             assert!(!overlaps(p.art_box, p.dialogue_box));
@@ -533,6 +685,14 @@ mod tests {
             assert!(!overlaps(g.retry_stage, g.main_menu));
             assert!(!overlaps(g.retry_stage, g.hint));
             assert!(!overlaps(g.main_menu, g.hint));
+            let gs = StageClearLayout::new(w, h);
+            assert!(!overlaps(gs.card, gs.radio.box_rect));
+            assert!(!overlaps(gs.title, gs.header));
+            assert!(!overlaps(gs.breakdown, gs.report));
+            assert!(!overlaps(gs.report, gs.total));
+            assert!(!overlaps(gs.total, gs.prompt));
+            assert!(gs.report.y < gs.total.y);
+            assert!(gs.total.bottom() < gs.prompt.y);
 
             let v = VictoryLayout::new(w, h);
             assert!(!overlaps(v.top_banner, v.art_box));
@@ -542,7 +702,8 @@ mod tests {
             assert!(!overlaps(v.credits_box, v.menu_btn));
 
             let r = RadioCommsLayout::new(w, h);
-            let hud = Rect::new(0.0, 0.0, w, 54.0);
+            let hud = Rect::new(0.0, 0.0, w, 52.0);
+            let deck_ceiling = Rect::new(0.0, 52.0, w, 24.0);
             let boss_hp = boss_hp_bar_rect(w);
             let notice_boss = notice_bar_rect(w, true);
             let notice_normal = notice_bar_rect(w, false);
@@ -554,13 +715,14 @@ mod tests {
             assert!(!overlaps(r.box_rect, hud));
             assert!(!overlaps(r.box_rect, boss_hp));
             assert!(!overlaps(boss_hp, hud));
+            assert!(!overlaps(boss_hp, deck_ceiling));
             assert!(!overlaps(boss_hp, notice_boss));
             assert!(!overlaps(notice_normal, hud));
             assert!(!overlaps(phase, hud));
-            assert!((boss_hp.y - 58.0).abs() < 0.01);
+            assert!((boss_hp.y - 80.0).abs() < 0.01);
             assert!((boss_hp.h - 26.0).abs() < 0.01);
-            assert!((notice_boss.y - 92.0).abs() < 0.01);
-            assert!((notice_normal.y - 60.0).abs() < 0.01);
+            assert!((notice_boss.y - 110.0).abs() < 0.01);
+            assert!((notice_normal.y - 58.0).abs() < 0.01);
             assert!((phase.y - 60.0).abs() < 0.01);
             assert!((phase.h - 24.0).abs() < 0.01);
 
@@ -570,7 +732,10 @@ mod tests {
             assert!((s.dossier.y - 114.0).abs() < 0.01 && (s.dossier.h - 264.0).abs() < 0.01);
             assert!((s.gantry.y - 114.0).abs() < 0.01 && (s.gantry.h - 264.0).abs() < 0.01);
             assert!((s.radio.y - 388.0).abs() < 0.01 && (s.radio.h - 84.0).abs() < 0.01);
-            assert!((s.launch_hint.y - (h - 32.0)).abs() < 0.01 && (s.launch_hint.h - 20.0).abs() < 0.01);
+            assert!(
+                (s.launch_hint.y - (h - 32.0)).abs() < 0.01
+                    && (s.launch_hint.h - 20.0).abs() < 0.01
+            );
             assert!(!overlaps(s.header, s.map_bar));
             assert!(!overlaps(s.map_bar, s.dossier));
             assert!(!overlaps(s.dossier, s.gantry));

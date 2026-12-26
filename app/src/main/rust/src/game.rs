@@ -5,7 +5,9 @@ use crate::audio::{AudioEngine, MusicTrack, SoundEffect};
 use crate::boss::Boss;
 use crate::bullet::{Bullet, BulletOwner, BulletType};
 use crate::campaign::{Checkpoint, Mission, Profile, RESCUE_BONUS};
-use crate::enemy::{Enemy, EnemyAnchor, EnemyType, Item, ItemType};
+#[cfg(test)]
+use crate::enemy::EnemyAnchor;
+use crate::enemy::{Enemy, EnemyType, Item, ItemType};
 use crate::level::{LevelManager, StagePhase};
 use crate::multiplayer::MultiplayerManager;
 use crate::player::{Player, WeaponType};
@@ -83,6 +85,7 @@ pub struct Game {
     // Suministro periódico directo para que las armas no queden encapsuladas
     pub item_supply_timer: f32,
     pub kill_count: u32,
+    next_tracking_id: u32,
 }
 
 impl Game {
@@ -137,6 +140,7 @@ impl Game {
             pickup_notice_color: ui::GOLD,
             item_supply_timer: 6.0,
             kill_count: 0,
+            next_tracking_id: 1,
         }
     }
 
@@ -669,17 +673,24 @@ impl Game {
                     let l = ui::PauseLayout::new(w_f, h_f);
                     if l.menu.contains(x, y) {
                         self.return_to_title_menu();
-                    } else if l.resume.contains(x, y) || ui::pause_touch(w_f).contains(x, y) {
+                    } else if l.resume.contains(x, y) {
+                        self.multiplayer.resume();
+                    } else if self.multiplayer.is_host && l.settings.contains(x, y) {
+                        // En equipo la casilla de AJUSTES muestra "SALIR CIERRA LA SALA".
+                        self.return_to_title_menu();
+                    } else if !self.multiplayer.is_host && ui::pause_touch(w_f).contains(x, y) {
                         self.multiplayer.resume();
                     }
                     return;
                 }
                 GameState::GameOver => {
-                    let l = ui::GameOverLayout::new(w_f, h_f);
-                    if l.main_menu.contains(x, y) {
-                        self.return_to_title_menu();
-                    } else if l.retry_stage.contains(x, y) {
-                        self.multiplayer.retry();
+                    if self.state_timer >= 0.45 {
+                        let l = ui::GameOverLayout::new(w_f, h_f);
+                        if l.main_menu.contains(x, y) {
+                            self.return_to_title_menu();
+                        } else if l.retry_stage.contains(x, y) {
+                            self.multiplayer.retry();
+                        }
                     }
                     return;
                 }
@@ -689,7 +700,8 @@ impl Game {
         }
         match self.state {
             GameState::TitleMenu => {
-                let layout = ui::TitleLayout::new(w_f, h_f);
+                let layout =
+                    ui::TitleLayout::with_checkpoint(w_f, h_f, self.profile.checkpoint.is_some());
                 if layout.start.contains(x, y) {
                     self.play_sfx(SoundEffect::UiConfirm);
                     self.state = GameState::Operators;
@@ -706,7 +718,7 @@ impl Game {
                 } else if layout.multiplayer.contains(x, y) {
                     self.play_sfx(SoundEffect::UiConfirm);
                     self.multiplayer.reset();
-                    self.multiplayer.refresh();
+                    self.multiplayer.check_permission(false);
                     self.state = GameState::MultiplayerMenu;
                     self.state_timer = 0.0;
                 } else if layout.settings.contains(x, y) {
@@ -786,7 +798,9 @@ impl Game {
                 let layout = ui::PauseLayout::new(w_f, h_f);
 
                 // El botón de pausa del HUD queda visible como [X] durante la pausa.
-                if ui::pause_touch(w_f).contains(x, y) || layout.resume.contains(x, y) {
+                if (!self.multiplayer.is_host && ui::pause_touch(w_f).contains(x, y))
+                    || layout.resume.contains(x, y)
+                {
                     self.resume_game();
                 } else if layout.settings.contains(x, y) {
                     self.play_sfx(SoundEffect::UiConfirm);
@@ -1451,65 +1465,66 @@ impl Game {
         }
 
         // 4. Actualizar proyectiles acotados al tamaño real de pantalla
+        // Índices estables al compactar el vector. La misma salva conserva su objetivo
+        // mientras siga vivo y visible, incluso si otro dron cruza su trayectoria.
+        for e in &mut self.enemies {
+            if e.tracking_id == 0 {
+                e.tracking_id = self.next_tracking_id;
+                self.next_tracking_id = self.next_tracking_id.wrapping_add(1).max(1);
+            }
+        }
         for b in self.bullets.iter_mut() {
             match b.owner {
-                BulletOwner::Player(pid) | BulletOwner::Satellite(pid) => {
+                BulletOwner::Player(_) | BulletOwner::Satellite(_) => {
                     if b.b_type == BulletType::HomingMissile {
-                        let p_facing_dir = if self
-                            .players
-                            .get(pid as usize)
-                            .is_some_and(|p| !p.facing_right)
-                        {
-                            -1.
-                        } else {
-                            1.
-                        };
-                        let mut nearest_target: Option<(f32, f32)> = None;
-                        let mut min_dist_sq = f32::MAX;
-
-                        for e in self.enemies.iter() {
+                        let mut target = None;
+                        let mut best = f32::INFINITY;
+                        let mut id = None;
+                        for e in &self.enemies {
                             if !e.active
                                 || e.is_allied()
-                                || e.x < -20.0
-                                || e.x > w_f + 60.0
-                                || e.y < -20.0
-                                || e.y > h_f + 20.0
+                                || e.latched_player.is_some()
+                                || !(0.0..=w_f).contains(&e.x)
+                                || !(0.0..=h_f).contains(&e.y)
                             {
                                 continue;
                             }
                             let dx = e.x - b.x;
                             let dy = e.y - b.y;
-                            let d2 = dx * dx + dy * dy;
-                            let weight_d2 = if e.is_anchored() { d2 * 0.35 } else { d2 };
-                            if weight_d2 < min_dist_sq {
-                                min_dist_sq = weight_d2;
-                                nearest_target = Some((e.x, e.y));
+                            let facing = if dx * b.vx + dy * b.vy < 0. { 2.5 } else { 1. };
+                            let priority = if Some(e.tracking_id) == b.target_id {
+                                -1.
+                            } else {
+                                (dx * dx + dy * dy)
+                                    * facing
+                                    * if e.is_anchored() { 0.55 } else { 1. }
+                            };
+                            if priority < best {
+                                best = priority;
+                                id = Some(e.tracking_id);
+                                target = Some((e.x, e.y));
                             }
                         }
-
-                        if let Some(boss) = self.boss.as_ref() {
-                            if boss.active && !boss.defeated && self.state == GameState::BossBattle
+                        if let Some(boss) = self.boss.as_ref().filter(|v| {
+                            v.active && !v.defeated && self.state == GameState::BossBattle
+                        }) {
+                            let aim = boss.guidance_target(b.x, b.y);
+                            if b.target_id == Some(0)
+                                || (aim.0 - b.x).powi(2) + (aim.1 - b.y).powi(2) < best
                             {
-                                let target = boss.guidance_target(b.x, b.y);
-                                let d2 = (target.0 - b.x).powi(2) + (target.1 - b.y).powi(2);
-                                if d2 < min_dist_sq {
-                                    nearest_target = Some(target);
-                                }
+                                id = Some(0);
+                                target = Some(aim);
                             }
                         }
-
-                        let (tx, ty) = nearest_target.unwrap_or((b.x + p_facing_dir * 800.0, b.y));
-                        b.update(dt, tx, ty);
-                        if b.x < -120.0 || b.x > w_f + 120.0 || b.y < -120.0 || b.y > h_f + 120.0 {
-                            b.active = false;
-                        }
+                        b.target_id = id;
+                        b.guide(dt, target, w_f, h_f);
                     } else {
                         b.update_bounded(dt, w_f, h_f);
                     }
                 }
                 BulletOwner::Enemy | BulletOwner::Boss => {
                     if matches!(b.b_type, BulletType::EnemyHoming | BulletType::GravityOrb) {
-                        b.update(dt, p_x, p_y);
+                        b.guide(dt, Some((p_x, p_y)), w_f, h_f);
                         if b.x < -120.0 || b.x > w_f + 120.0 || b.y < -120.0 || b.y > h_f + 120.0 {
                             b.active = false;
                         }
@@ -1531,9 +1546,7 @@ impl Game {
         }
 
         // 5. Actualizar enemigos comunes, aliados hackeados y parásitos adheridos
-        let scroll_vx = self.level_manager.scroll_vx;
-        let scroll_vy = self.level_manager.scroll_vy;
-        let current_phase = self.level_manager.current_phase;
+        let (camera_dx, camera_dy) = self.level_manager.camera_delta;
 
         let hostile_positions: Vec<(f32, f32)> = self
             .enemies
@@ -1582,15 +1595,7 @@ impl Game {
                         best_target = Some((hx, hy));
                     }
                 }
-                let expired = e.update_allied(
-                    dt,
-                    ox,
-                    oy,
-                    best_target,
-                    w_f,
-                    h_f,
-                    &mut self.bullets,
-                );
+                let expired = e.update_allied(dt, ox, oy, best_target, w_f, h_f, &mut self.bullets);
                 if expired {
                     self.renderer.add_explosion(e.x, e.y, 10, 0xFF00FFAA);
                 }
@@ -1618,9 +1623,9 @@ impl Game {
                             detach_now = true;
                         } else {
                             // Sacudirse rápido o girar 180° suelta inmediatamente al parásito
-                            let move_spd =
-                                (p.measured_vx * p.measured_vx + p.measured_vy * p.measured_vy)
-                                    .sqrt();
+                            let move_spd = (p.measured_vx * p.measured_vx
+                                + p.measured_vy * p.measured_vy)
+                                .sqrt();
                             if move_spd > 250.0 {
                                 e.latch_timer -= dt * 3.4;
                             }
@@ -1650,36 +1655,10 @@ impl Game {
             }
 
             if e.is_anchored() {
-                e.x -= scroll_vx * dt;
-                e.y -= scroll_vy * dt;
-
-                match e.anchor {
-                    EnemyAnchor::Ceiling => {
-                        if scroll_vy.abs() < 5.0 {
-                            e.y = 82.0;
-                        }
-                    }
-                    EnemyAnchor::Floor => {
-                        if scroll_vy.abs() < 5.0 {
-                            e.y = h_f - 90.0;
-                        }
-                    }
-                    EnemyAnchor::LeftWall => {
-                        if scroll_vx.abs() < 5.0 {
-                            e.x = 52.0;
-                        }
-                    }
-                    EnemyAnchor::RightWall => {
-                        if scroll_vx.abs() < 5.0 {
-                            e.x = w_f - 52.0;
-                        }
-                    }
-                    EnemyAnchor::FreeFlying => {}
-                }
-            } else if current_phase == StagePhase::AscendUp
-                || current_phase == StagePhase::DescendDown
-            {
-                e.y -= scroll_vy * dt * 0.40;
+                e.x -= camera_dx;
+                e.y -= camera_dy;
+            } else {
+                e.y -= camera_dy * 0.40;
             }
             e.update(dt, p_x, p_y, w_f, h_f, &mut self.bullets);
         }
@@ -1772,53 +1751,35 @@ impl Game {
             }
         }
 
-        let mut allied_count = self
-            .enemies
-            .iter()
-            .filter(|e| e.active && e.is_allied())
-            .count();
-        let mut emp_hacked = 0usize;
-
-        for e in self.enemies.iter_mut() {
+        // La descarga anula el blindaje. Los aliados conservan su enlace.
+        for e in &mut self.enemies {
             if !e.active || e.is_allied() {
                 continue;
             }
-            // EMP hackea hasta 2 enemigos hackeables cercanos en lugar de destruirlos
-            if e.hackable && emp_hacked < 2 && allied_count < 3 {
-                e.convert_to_allied(local_id as u8, 13.0);
-                allied_count += 1;
-                emp_hacked += 1;
-                self.renderer.add_explosion(e.x, e.y, 14, 0xFF00FFAA);
-                continue;
+            e.health = 0.;
+            e.front_shield = false;
+            e.latch_timer = 0.;
+            e.active = false;
+            e.latched_player = None;
+            let pts = e.score_value;
+            self.total_score = self.total_score.saturating_add(pts);
+            if let Some(lp) = self.players.get_mut(local_id) {
+                lp.score = lp.score.saturating_add(pts);
             }
-            e.health -= 300.0;
-            e.hit_flash = 1.0;
-            if e.health <= 0.0 {
-                e.active = false;
-                e.latched_player = None;
-                let pts = e.score_value;
-                self.total_score = self.total_score.saturating_add(pts);
-                if let Some(lp) = self.players.get_mut(local_id) {
-                    lp.score = lp.score.saturating_add(pts);
-                }
-                self.renderer.add_explosion(e.x, e.y, 12, 0xFFFF6600);
-                if e.enemy_type == EnemyType::ItemCarrier {
-                    self.items
-                        .push(Self::create_carrier_drop(e.x, e.y, e.item_drop));
+            self.renderer.add_explosion(e.x, e.y, 12, 0xFFFF6600);
+            if e.enemy_type == EnemyType::ItemCarrier {
+                self.items
+                    .push(Self::create_carrier_drop(e.x, e.y, e.item_drop));
+                self.item_supply_timer = self.item_supply_timer.max(12.0);
+            } else {
+                self.kill_count += 1;
+                self.mission.kills = self.kill_count;
+                if self.kill_count % 11 == 0 {
+                    let item_type = self.level_manager.next_stage_item();
+                    self.items.push(Item::new(e.x, e.y, item_type));
                     self.item_supply_timer = self.item_supply_timer.max(12.0);
-                } else {
-                    self.kill_count += 1;
-                    self.mission.kills = self.kill_count;
-                    if self.kill_count % 11 == 0 {
-                        let item_type = self.level_manager.next_stage_item();
-                        self.items.push(Item::new(e.x, e.y, item_type));
-                        self.item_supply_timer = self.item_supply_timer.max(12.0);
-                    }
                 }
             }
-        }
-        if emp_hacked > 0 {
-            self.show_notice("IA HACKEADA POR EMP — APOYO ALIADO", 0xFF00FFAA);
         }
 
         for nest in self.level_manager.swarm_nests.iter_mut() {
@@ -1966,6 +1927,18 @@ impl Game {
                             } else {
                                 b.active = false;
                             }
+                            if b.link_shot
+                                && matches!(b.owner, BulletOwner::Satellite(_))
+                                && e.hackable
+                                && !e.is_parasite
+                                && matches!(
+                                    e.enemy_type,
+                                    EnemyType::PatrolDrone | EnemyType::PredatoryDrone
+                                )
+                            {
+                                e.linked_by = Some(pid);
+                                e.link_timer = 1.5;
+                            }
                             e.health -= b.damage;
                             e.hit_flash = 1.0;
                             self.renderer.add_explosion(b.x, b.y, 4, 0xFFFFFF00);
@@ -1978,6 +1951,9 @@ impl Game {
                                 }
 
                                 if e.hackable
+                                    && e.linked_by == Some(pid)
+                                    && e.link_timer > 0.
+                                    && !e.is_parasite
                                     && allied_count < 3
                                     && e.enemy_type != EnemyType::ItemCarrier
                                 {
@@ -2014,8 +1990,7 @@ impl Game {
                                             e.y,
                                             e.item_drop,
                                         ));
-                                        self.item_supply_timer =
-                                            self.item_supply_timer.max(12.0);
+                                        self.item_supply_timer = self.item_supply_timer.max(12.0);
                                     } else {
                                         self.kill_count += 1;
                                         self.mission.kills = self.kill_count;
@@ -2296,7 +2271,7 @@ impl Game {
             self.bullets.extend(death_burst_queue);
         }
         if hack_notice {
-            self.show_notice("IA HACKEADA — APOYO ALIADO", 0xFF00FFAA);
+            self.show_notice("DRON ENLAZADO", 0xFF00FFAA);
         }
 
         // C. Colisión física Jugador vs Enemigos (adhesión de parásitos o contacto directo)
@@ -2892,7 +2867,7 @@ mod tests {
         );
 
         // TitleMenu -> Prologue tocando INICIAR JUEGO
-        let title_layout = ui::TitleLayout::new(960.0, 540.0);
+        let title_layout = ui::TitleLayout::with_checkpoint(960.0, 540.0, false);
         game.on_touch_down(0, title_layout.start.cx(), title_layout.start.cy());
         assert_eq!(game.state, GameState::Operators);
         let launch = ui::OperatorLayout::new(960., 540.).start;
@@ -3151,6 +3126,118 @@ mod regression {
     }
 
     #[test]
+    fn review_interfaces_at_phone_aspects() {
+        for w in [960, 1209, 1440] {
+            let mut g = new();
+            g.resize(w, 540);
+
+            // Título sin checkpoint y con checkpoint guardado.
+            g.profile.checkpoint = None;
+            capture(&mut g, &format!("title_nocp-{w}"));
+            g.start_new_campaign();
+            g.checkpoint(3);
+            g.return_to_title_menu();
+            capture(&mut g, &format!("title_checkpoint-{w}"));
+
+            // Menús base y overlays de pausa/derrota/limpieza.
+            for state in [
+                GameState::SettingsMenu,
+                GameState::Operators,
+                GameState::Awards,
+                GameState::MultiplayerMenu,
+                GameState::Paused,
+                GameState::GameOver,
+                GameState::StageClear,
+            ] {
+                g.state = state;
+                capture(&mut g, &format!("{state:?}-{w}"));
+            }
+
+            // Lobby multijugador: espera del anfitrión con dos pilotos y espera de cliente.
+            g.state = GameState::MultiplayerMenu;
+            g.multiplayer.reset();
+            g.multiplayer.waiting = true;
+            g.multiplayer.connected_players = [true, true, false, false];
+            capture(&mut g, &format!("lobby_waiting_host-{w}"));
+            g.multiplayer.is_host = false;
+            g.multiplayer.local_player_id = 1;
+            capture(&mut g, &format!("lobby_waiting_client-{w}"));
+
+            // Prólogo: los 4 actos narrativos.
+            g.multiplayer.reset();
+            g.start_prologue();
+            for slide in 0..story::PROLOGUE_SLIDES.len() {
+                g.prologue_slide = slide;
+                g.prologue_timer = 1.2;
+                capture(&mut g, &format!("prologue{slide}-{w}"));
+            }
+
+            // Briefing de sector y juego activo.
+            g.start_new_campaign();
+            g.start_game(2);
+            g.state_timer = 1.2;
+            capture(&mut g, &format!("stage_intro-{w}"));
+            g.begin_stage_gameplay();
+            g.players[0].invulnerable_timer = 500.0;
+            g.enemies
+                .push(Enemy::new(520.0, 220.0, EnemyType::PatrolDrone));
+            g.update(0.35);
+            capture(&mut g, &format!("ingame-{w}"));
+
+            // Jefe: presentación, combate, derrota y pausa en combate.
+            g.enter_boss_intro(w as f32, 540.0);
+            g.update(0.5);
+            capture(&mut g, &format!("boss_intro-{w}"));
+            g.begin_boss_battle();
+            g.update(0.5);
+            capture(&mut g, &format!("boss_battle-{w}"));
+            g.pause_game();
+            capture(&mut g, &format!("paused_boss-{w}"));
+            g.resume_game();
+            g.enter_boss_dying();
+            g.update(0.4);
+            capture(&mut g, &format!("boss_dying-{w}"));
+
+            // Derrota y cierre de sector.
+            g.enter_game_over();
+            g.state_timer = 1.0;
+            capture(&mut g, &format!("gameover-{w}"));
+            g.state = GameState::StageClear;
+            g.state_timer = 1.4;
+            capture(&mut g, &format!("stage_clear-{w}"));
+
+            // Victoria: arte de cierre y créditos finales.
+            g.state = GameState::Victory;
+            g.victory_slide = 0;
+            g.victory_timer = 2.0;
+            g.victory_credits = false;
+            g.state_timer = 1.0;
+            capture(&mut g, &format!("victory_slide-{w}"));
+            g.victory_slide = story::ENDING_SLIDES.len().saturating_sub(1);
+            g.victory_credits = true;
+            g.state_timer = 2.0;
+            capture(&mut g, &format!("victory_credits-{w}"));
+
+            // Escuadrón cooperativo de 3 pilotos y pausa de cliente esperando al anfitrión.
+            g.set_multiplayer(true, 0);
+            g.multiplayer.connected_players = [true, true, true, false];
+            g.start_new_campaign();
+            g.begin_stage_gameplay();
+            g.players[0].invulnerable_timer = 500.0;
+            g.update(0.35);
+            capture(&mut g, &format!("coop_ingame-{w}"));
+            g.multiplayer.playing = true;
+            g.multiplayer.is_host = false;
+            g.multiplayer.local_player_id = 1;
+            g.state = GameState::Paused;
+            g.paused_return_state = GameState::InGame;
+            capture(&mut g, &format!("coop_paused_waiting-{w}"));
+            g.multiplayer.playing = false;
+            g.state = GameState::TitleMenu;
+        }
+    }
+
+    #[test]
     fn rc3_visual_and_linear_camera_check() {
         use crate::level::{ObstacleStyle, StageObstacle};
 
@@ -3194,8 +3281,18 @@ mod regression {
                 hack_target.hackable = true;
                 hack_target
             },
-            Enemy::new_anchored(640.0, g.height as f32 - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor),
-            Enemy::new_anchored(780.0, g.height as f32 - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor),
+            Enemy::new_anchored(
+                640.0,
+                g.height as f32 - 90.0,
+                EnemyType::LaserTurret,
+                EnemyAnchor::Floor,
+            ),
+            Enemy::new_anchored(
+                780.0,
+                g.height as f32 - 90.0,
+                EnemyType::LaserTurret,
+                EnemyAnchor::Floor,
+            ),
         ];
         g.level_manager.swarm_nests = vec![crate::level::SwarmNest {
             x: 845.0,
@@ -3245,7 +3342,15 @@ mod regression {
         let mut checked_turn_continuity = false;
 
         for step in 0..9000 {
-            let (cur_phase, shaft_blend, shaft_scroll_y, stage_progress, inside_chamber, chamber_blend, scroll_y) = {
+            let (
+                cur_phase,
+                shaft_blend,
+                shaft_scroll_y,
+                stage_progress,
+                inside_chamber,
+                chamber_blend,
+                scroll_y,
+            ) = {
                 let lm = &cam.level_manager;
                 (
                     lm.current_phase,
@@ -3299,20 +3404,35 @@ mod regression {
                 capture(&mut cam, "stage1_turn");
                 captured_turn = true;
             }
-            if !captured_up && cur_phase == StagePhase::AscendUp && shaft_blend >= 1.0 && shaft_scroll_y.abs() > 1400.0 {
+            if !captured_up
+                && cur_phase == StagePhase::AscendUp
+                && shaft_blend >= 1.0
+                && shaft_scroll_y.abs() > 1400.0
+            {
                 capture(&mut cam, "stage1_up");
                 captured_up = true;
             }
             if !captured_roof && cur_phase == StagePhase::HorizontalRight && stage_progress > 0.48 {
-                assert!(scroll_y < -4100.0, "Sector 1 debe estar en altura de azoteas ({scroll_y})");
+                assert!(
+                    scroll_y < -4100.0,
+                    "Sector 1 debe estar en altura de azoteas ({scroll_y})"
+                );
                 capture(&mut cam, "stage1_roof");
                 captured_roof = true;
             }
-            if !captured_down && cur_phase == StagePhase::DescendDown && shaft_blend >= 1.0 && shaft_scroll_y.abs() > 1400.0 {
+            if !captured_down
+                && cur_phase == StagePhase::DescendDown
+                && shaft_blend >= 1.0
+                && shaft_scroll_y.abs() > 1400.0
+            {
                 capture(&mut cam, "stage1_down");
                 captured_down = true;
             }
-            if !captured_return && cur_phase == StagePhase::HorizontalRight && stage_progress > 0.77 && !inside_chamber {
+            if !captured_return
+                && cur_phase == StagePhase::HorizontalRight
+                && stage_progress > 0.77
+                && !inside_chamber
+            {
                 assert!(
                     scroll_y.abs() < 40.0,
                     "Sector 1 debe volver linealmente al nivel de calle tras el descenso ({scroll_y})"
@@ -3331,7 +3451,15 @@ mod regression {
             }
         }
         assert!(checked_turn_continuity);
-        assert!(captured_h && captured_turn && captured_up && captured_roof && captured_down && captured_return && captured_chamber);
+        assert!(
+            captured_h
+                && captured_turn
+                && captured_up
+                && captured_roof
+                && captured_down
+                && captured_return
+                && captured_chamber
+        );
     }
 
     #[test]
@@ -3343,7 +3471,7 @@ mod regression {
         g.players[0].x = 220.0;
         g.players[0].y = 260.0;
 
-        // 1. Hackeo al derrotar enemigo hackeable -> lucha como aliado disparando a hostiles y caduca
+        // 1. Sólo un satélite dirigido puede iniciar el enlace.
         let mut target_hack = Enemy::new(360.0, 260.0, EnemyType::PatrolDrone);
         target_hack.hackable = true;
         target_hack.health = 10.0;
@@ -3362,14 +3490,21 @@ mod regression {
             BulletType::NormalVulcan,
             0xFF00FFFF,
         ));
+        let shot = g.bullets.last_mut().unwrap();
+        shot.owner = BulletOwner::Satellite(0);
+        shot.link_shot = true;
         g.check_collisions(g.width as f32, g.height as f32);
-        assert!(g.enemies[0].is_allied(), "El enemigo hackeable debe reiniciarse como aliado");
+        assert!(
+            g.enemies[0].is_allied(),
+            "El enemigo hackeable debe reiniciarse como aliado"
+        );
         let bullets_before = g.bullets.len();
         for _ in 0..40 {
             g.update(1.0 / 60.0);
         }
         assert!(
-            g.bullets.len() > bullets_before || g.enemies.iter().any(|e| !e.is_allied() && e.health < 500.0),
+            g.bullets.len() > bullets_before
+                || g.enemies.iter().any(|e| !e.is_allied() && e.health < 500.0),
             "El aliado hackeado debe abrir fuego contra los hostiles"
         );
         // Caduca limpiamente al finalizar su tiempo límite
@@ -3379,12 +3514,37 @@ mod regression {
         g.update(0.1);
         assert!(!g.enemies.iter().any(|e| e.active && e.is_allied()));
 
-        // 2. Hackeo instantáneo por bomba EMP
-        let mut emp_target = Enemy::new(480.0, 260.0, EnemyType::SynthKatana);
-        emp_target.hackable = true;
-        g.enemies = vec![emp_target];
+        // 2. El EMP destruye hostiles blindados, adheridos y drones sin convertirlos.
+        g.enemies = vec![
+            Enemy::new(260., 220., EnemyType::ShieldedPhalanx),
+            Enemy::new(220., 260., EnemyType::AsteroidLeech),
+            Enemy::new(350., 120., EnemyType::PatrolDrone),
+        ];
+        for e in &mut g.enemies {
+            e.front_shield = true;
+            e.health = 999.;
+        }
+        g.enemies[1].latched_player = Some(0);
+        assert!(!g.enemies[1].is_hit_blocked_by_front_shield(218., 260.));
         g.trigger_bomb(0, 220.0, 260.0);
-        assert!(g.enemies[0].is_allied(), "EMP debe convertir unidades hackeables en aliadas");
+        assert!(g
+            .enemies
+            .iter()
+            .all(|e| !e.active && !e.is_allied() && e.latched_player.is_none()));
+        g.enemies = vec![Enemy::new(330., 220., EnemyType::PatrolDrone)];
+        g.bullets = vec![Bullet::new(
+            330.,
+            220.,
+            0.,
+            0.,
+            6.,
+            900.,
+            BulletOwner::Player(0),
+            BulletType::NormalVulcan,
+            0,
+        )];
+        g.check_collisions(960., 540.);
+        assert!(!g.enemies[0].active && !g.enemies[0].is_allied());
 
         // 3. Parásito adherido drena vida y energía y se suelta al girar 180°
         let mut leech = Enemy::new(226.0, 260.0, EnemyType::AsteroidLeech);
@@ -3394,18 +3554,33 @@ mod regression {
         g.players[0].health = 100.0;
         g.players[0].energy = 100.0;
         g.check_collisions(g.width as f32, g.height as f32);
-        assert_eq!(g.enemies[0].latched_player, Some(0), "El parásito debe adherirse al jugador");
+        assert_eq!(
+            g.enemies[0].latched_player,
+            Some(0),
+            "El parásito debe adherirse al jugador"
+        );
         let hp_after_bite = g.players[0].health;
         let en_after_bite = g.players[0].energy;
         assert!(hp_after_bite < 100.0 && en_after_bite < 100.0);
         for _ in 0..20 {
             g.update(1.0 / 60.0);
         }
-        assert!(g.players[0].health < hp_after_bite, "El parásito adherido debe drenar vida");
-        assert!(g.players[0].energy < en_after_bite, "El parásito adherido debe drenar energía");
+        assert!(
+            g.players[0].health < hp_after_bite,
+            "El parásito adherido debe drenar vida"
+        );
+        assert!(
+            g.players[0].energy < en_after_bite,
+            "El parásito adherido debe drenar energía"
+        );
         g.players[0].facing_scale = 0.0; // giro 180° en progreso
         g.update(1.0 / 60.0);
-        assert!(!g.enemies.iter().any(|e| e.active && e.latched_player.is_some()), "El giro 180° debe soltar el parásito");
+        assert!(
+            !g.enemies
+                .iter()
+                .any(|e| e.active && e.latched_player.is_some()),
+            "El giro 180° debe soltar el parásito"
+        );
 
         // 4. Enjambre de IA saliendo de una cueva (`SwarmNest`)
         g.enemies.clear();
@@ -3424,7 +3599,8 @@ mod regression {
             hit_flash: 0.0,
         }];
         for _ in 0..90 {
-            g.level_manager.update(1.0 / 60.0, g.width as f32, g.height as f32, &mut g.enemies);
+            g.level_manager
+                .update(1.0 / 60.0, g.width as f32, g.height as f32, &mut g.enemies);
         }
         assert!(
             g.enemies.iter().filter(|e| e.is_swarm).count() >= 4,

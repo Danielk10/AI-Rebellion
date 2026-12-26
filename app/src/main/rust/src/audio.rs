@@ -193,22 +193,21 @@ use notes::*;
 
 /// Tabla exacta de frecuencias MIDI (0..127, A4 = 440 Hz) para búsqueda O(1) sin `powf` en caliente.
 const MIDI_FREQ_TABLE: [f32; 128] = [
-    0.0, 8.6620, 9.1770, 9.7227, 10.3009, 10.9134, 11.5623, 12.2499,
-    12.9783, 13.7500, 14.5676, 15.4339, 16.3516, 17.3239, 18.3540, 19.4454,
-    20.6017, 21.8268, 23.1247, 24.4997, 25.9565, 27.5000, 29.1352, 30.8677,
-    32.7032, 34.6478, 36.7081, 38.8909, 41.2034, 43.6535, 46.2493, 48.9994,
-    51.9131, 55.0000, 58.2705, 61.7354, 65.4064, 69.2957, 73.4162, 77.7817,
-    82.4069, 87.3071, 92.4986, 97.9989, 103.8262, 110.0000, 116.5409, 123.4708,
-    130.8128, 138.5913, 146.8324, 155.5635, 164.8138, 174.6141, 184.9972, 195.9977,
-    207.6523, 220.0000, 233.0819, 246.9417, 261.6256, 277.1826, 293.6648, 311.1270,
-    329.6276, 349.2282, 369.9944, 391.9954, 415.3047, 440.0000, 466.1638, 493.8833,
-    523.2511, 554.3653, 587.3295, 622.2540, 659.2551, 698.4565, 739.9888, 783.9909,
-    830.6094, 880.0000, 932.3275, 987.7666, 1046.5023, 1108.7305, 1174.6591, 1244.5079,
-    1318.5102, 1396.9129, 1479.9777, 1567.9817, 1661.2188, 1760.0000, 1864.6550, 1975.5332,
-    2093.0045, 2217.4610, 2349.3181, 2489.0159, 2637.0205, 2793.8259, 2959.9554, 3135.9635,
-    3322.4376, 3520.0000, 3729.3101, 3951.0664, 4186.0090, 4434.9221, 4698.6363, 4978.0317,
-    5274.0409, 5587.6517, 5919.9108, 6271.9270, 6644.8752, 7040.0000, 7458.6202, 7902.1328,
-    8372.0181, 8869.8442, 9397.2726, 9956.0635, 10548.0818, 11175.3034, 11839.8215, 12543.8540,
+    0.0, 8.6620, 9.1770, 9.7227, 10.3009, 10.9134, 11.5623, 12.2499, 12.9783, 13.7500, 14.5676,
+    15.4339, 16.3516, 17.3239, 18.3540, 19.4454, 20.6017, 21.8268, 23.1247, 24.4997, 25.9565,
+    27.5000, 29.1352, 30.8677, 32.7032, 34.6478, 36.7081, 38.8909, 41.2034, 43.6535, 46.2493,
+    48.9994, 51.9131, 55.0000, 58.2705, 61.7354, 65.4064, 69.2957, 73.4162, 77.7817, 82.4069,
+    87.3071, 92.4986, 97.9989, 103.8262, 110.0000, 116.5409, 123.4708, 130.8128, 138.5913,
+    146.8324, 155.5635, 164.8138, 174.6141, 184.9972, 195.9977, 207.6523, 220.0000, 233.0819,
+    246.9417, 261.6256, 277.1826, 293.6648, 311.1270, 329.6276, 349.2282, 369.9944, 391.9954,
+    415.3047, 440.0000, 466.1638, 493.8833, 523.2511, 554.3653, 587.3295, 622.2540, 659.2551,
+    698.4565, 739.9888, 783.9909, 830.6094, 880.0000, 932.3275, 987.7666, 1046.5023, 1108.7305,
+    1174.6591, 1244.5079, 1318.5102, 1396.9129, 1479.9777, 1567.9817, 1661.2188, 1760.0000,
+    1864.6550, 1975.5332, 2093.0045, 2217.4610, 2349.3181, 2489.0159, 2637.0205, 2793.8259,
+    2959.9554, 3135.9635, 3322.4376, 3520.0000, 3729.3101, 3951.0664, 4186.0090, 4434.9221,
+    4698.6363, 4978.0317, 5274.0409, 5587.6517, 5919.9108, 6271.9270, 6644.8752, 7040.0000,
+    7458.6202, 7902.1328, 8372.0181, 8869.8442, 9397.2726, 9956.0635, 10548.0818, 11175.3034,
+    11839.8215, 12543.8540,
 ];
 
 #[inline(always)]
@@ -251,7 +250,11 @@ fn transpose_chord(chord: [u8; 4], semi: i8) -> [u8; 4] {
 fn wrap_phase(p: f32) -> f32 {
     if p >= 1.0 {
         let p2 = p - 1.0;
-        if p2 >= 1.0 { p2 - p2.floor() } else { p2 }
+        if p2 >= 1.0 {
+            p2 - p2.floor()
+        } else {
+            p2
+        }
     } else if p < 0.0 {
         p - p.floor()
     } else {
@@ -361,16 +364,16 @@ impl NesLfsr {
 // Kit de Batería Natsume (Patrones Compartidos de 16 Pasos)
 // ==============================================================================
 
-const DN: u8 = 0;  // Silencio
-const DK: u8 = 1;  // Kick (bombo con barrido de fase)
-const DS: u8 = 2;  // Snare (caja con cuerpo + LFSR)
-const DH: u8 = 3;  // Closed Hat (hi-hat cerrado HPF)
-const DO: u8 = 4;  // Open Hat (hi-hat abierto)
-const DC: u8 = 5;  // Crash Cymbal
-const DR: u8 = 6;  // Rimshot / Sidestick
-const TH: u8 = 7;  // High Tom
-const TM: u8 = 8;  // Mid Tom
-const TL: u8 = 9;  // Low Tom
+const DN: u8 = 0; // Silencio
+const DK: u8 = 1; // Kick (bombo con barrido de fase)
+const DS: u8 = 2; // Snare (caja con cuerpo + LFSR)
+const DH: u8 = 3; // Closed Hat (hi-hat cerrado HPF)
+const DO: u8 = 4; // Open Hat (hi-hat abierto)
+const DC: u8 = 5; // Crash Cymbal
+const DR: u8 = 6; // Rimshot / Sidestick
+const TH: u8 = 7; // High Tom
+const TM: u8 = 8; // Mid Tom
+const TL: u8 = 9; // Low Tom
 const CL: u8 = 10; // Metallic LFSR Clang (Forja / Jefe)
 const KH: u8 = 11; // Kick + Closed Hat
 const SH: u8 = 12; // Snare + Closed Hat
@@ -380,85 +383,137 @@ const SC: u8 = 15; // Snare + Metallic Clang
 
 // Índices de patrones de batería
 const DR_SILENT: u8 = 0;
-const DR_ROCK_A: u8 = 1;       // Groove heroico Final Mission
-const DR_ROCK_CRASH: u8 = 2;   // Igual con Crash en beat 1
-const DR_DRIVE_16: u8 = 3;     // Rock rápido 16th hi-hats
-const DR_DRIVE_CRASH: u8 = 4;  // Drive con Crash en beat 1
-const DR_FILL_TOM1: u8 = 5;    // Fill clásico Natsume de toms (H-H-M-M-L-L)
-const DR_FILL_BIG: u8 = 6;     // Fill explosivo doble snare + cascada toms
-const DR_INDUS_A: u8 = 7;      // Marcha industrial con clangs metálicos
-const DR_INDUS_CRASH: u8 = 8;  // Marcha industrial con Crash
-const DR_INDUS_BRK: u8 = 9;    // Breakdown industrial de yunque
-const DR_RIM_GROOVE: u8 = 10;  // Breakdown elegante con rimshots
-const DR_PROLOGUE: u8 = 11;    // Pulso oscuro cinematográfico
-const DR_ABADOX_CREEP: u8 = 12;// Latido siniestro biomecánico
-const DR_ABADOX_PANIC: u8 = 13;// Clímax barroco frenético Abadox
-const DR_BOSS_FURY: u8 = 14;   // Doble bombo feroz de jefe
-const DR_BOSS_CRASH: u8 = 15;  // Doble bombo jefe con Crash
-const DR_BOSS_FILL: u8 = 16;   // Ráfaga de caja/toms/clang de jefe
-const DR_MILITARY: u8 = 17;    // Cadencia militar Armada Nemesis
+const DR_ROCK_A: u8 = 1; // Groove heroico Final Mission
+const DR_ROCK_CRASH: u8 = 2; // Igual con Crash en beat 1
+const DR_DRIVE_16: u8 = 3; // Rock rápido 16th hi-hats
+const DR_DRIVE_CRASH: u8 = 4; // Drive con Crash en beat 1
+const DR_FILL_TOM1: u8 = 5; // Fill clásico Natsume de toms (H-H-M-M-L-L)
+const DR_FILL_BIG: u8 = 6; // Fill explosivo doble snare + cascada toms
+const DR_INDUS_A: u8 = 7; // Marcha industrial con clangs metálicos
+const DR_INDUS_CRASH: u8 = 8; // Marcha industrial con Crash
+const DR_INDUS_BRK: u8 = 9; // Breakdown industrial de yunque
+const DR_RIM_GROOVE: u8 = 10; // Breakdown elegante con rimshots
+const DR_PROLOGUE: u8 = 11; // Pulso oscuro cinematográfico
+const DR_ABADOX_CREEP: u8 = 12; // Latido siniestro biomecánico
+const DR_ABADOX_PANIC: u8 = 13; // Clímax barroco frenético Abadox
+const DR_BOSS_FURY: u8 = 14; // Doble bombo feroz de jefe
+const DR_BOSS_CRASH: u8 = 15; // Doble bombo jefe con Crash
+const DR_BOSS_FILL: u8 = 16; // Ráfaga de caja/toms/clang de jefe
+const DR_MILITARY: u8 = 17; // Cadencia militar Armada Nemesis
 const DR_INTRO_BUILD: u8 = 18; // Redoble ascendente de entrada
-const DR_FANFARE_A: u8 = 19;   // Fanfarria inicio compás 1
-const DR_FANFARE_B: u8 = 20;   // Fanfarria inicio compás 2 (fill + crash)
-const DR_CLEAR_A: u8 = 21;     // Stage Clear compás 1
-const DR_CLEAR_B: u8 = 22;     // Stage Clear compás 2
-const DR_ENDING: u8 = 23;      // Groove cálido de créditos finales
-const DR_ENDING_CRASH: u8 = 24;// Groove de créditos con Crash
+const DR_FANFARE_A: u8 = 19; // Fanfarria inicio compás 1
+const DR_FANFARE_B: u8 = 20; // Fanfarria inicio compás 2 (fill + crash)
+const DR_CLEAR_A: u8 = 21; // Stage Clear compás 1
+const DR_CLEAR_B: u8 = 22; // Stage Clear compás 2
+const DR_ENDING: u8 = 23; // Groove cálido de créditos finales
+const DR_ENDING_CRASH: u8 = 24; // Groove de créditos con Crash
 const DR_FBOSS_INTRO: u8 = 25; // Tambores de guerra lentos NYX-OVERMIND
 
 const DRUM_PATTERNS: [[u8; 16]; 26] = [
     // 0: DR_SILENT
-    [DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN],
+    [
+        DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN,
+    ],
     // 1: DR_ROCK_A (Natsume heroic syncopated rock)
-    [KH, DH, DH, DK, SH, DH, DO, DH, KH, DH, KH, DH, SH, DH, KO, DH],
+    [
+        KH, DH, DH, DK, SH, DH, DO, DH, KH, DH, KH, DH, SH, DH, KO, DH,
+    ],
     // 2: DR_ROCK_CRASH
-    [KC, DH, DH, DK, SH, DH, DO, DH, KH, DH, KH, DH, SH, DH, KO, DH],
+    [
+        KC, DH, DH, DK, SH, DH, DO, DH, KH, DH, KH, DH, SH, DH, KO, DH,
+    ],
     // 3: DR_DRIVE_16
-    [KH, DH, KO, DH, SH, DH, KH, DH, KH, DH, KH, DH, SH, DH, DH, DO],
+    [
+        KH, DH, KO, DH, SH, DH, KH, DH, KH, DH, KH, DH, SH, DH, DH, DO,
+    ],
     // 4: DR_DRIVE_CRASH
-    [KC, DH, KO, DH, SH, DH, KH, DH, KH, DH, KH, DH, SH, DH, DH, DO],
+    [
+        KC, DH, KO, DH, SH, DH, KH, DH, KH, DH, KH, DH, SH, DH, DH, DO,
+    ],
     // 5: DR_FILL_TOM1 (Bar 4/8 classic tom cascade)
-    [KH, DH, DH, DK, SH, DH, DO, DH, KH, TH, TH, TM, DS, TM, TL, TL],
+    [
+        KH, DH, DH, DK, SH, DH, DO, DH, KH, TH, TH, TM, DS, TM, TL, TL,
+    ],
     // 6: DR_FILL_BIG (Bar 16/32 massive turnaround)
-    [KH, DH, DS, DK, SH, DS, TH, TH, DS, TH, TM, TM, DS, TL, TL, DS],
+    [
+        KH, DH, DS, DK, SH, DS, TH, TH, DS, TH, TM, TM, DS, TL, TL, DS,
+    ],
     // 7: DR_INDUS_A (Drone Forge industrial march)
-    [KH, CL, DH, DK, SC, DH, CL, DH, KH, DH, KH, CL, SC, DH, DK, CL],
+    [
+        KH, CL, DH, DK, SC, DH, CL, DH, KH, DH, KH, CL, SC, DH, DK, CL,
+    ],
     // 8: DR_INDUS_CRASH
-    [KC, CL, DH, DK, SC, DH, CL, DH, KH, DH, KH, CL, SC, DH, DK, CL],
+    [
+        KC, CL, DH, DK, SC, DH, CL, DH, KH, DH, KH, CL, SC, DH, DK, CL,
+    ],
     // 9: DR_INDUS_BRK (Heavy anvil breakdown)
-    [DK, DN, CL, DN, SC, DN, CL, DN, DK, DK, CL, DN, SC, DN, TH, TL],
+    [
+        DK, DN, CL, DN, SC, DN, CL, DN, DK, DK, CL, DN, SC, DN, TH, TL,
+    ],
     // 10: DR_RIM_GROOVE (Cool breakdown / Titan cruise)
-    [KH, DN, DH, DN, DR, DH, DO, DN, KH, DN, DH, DK, DR, DH, DH, DO],
+    [
+        KH, DN, DH, DN, DR, DH, DO, DN, KH, DN, DH, DK, DR, DH, DH, DO,
+    ],
     // 11: DR_PROLOGUE (Ominous narrative pulse)
-    [DK, DN, DN, DH, DR, DN, DN, DN, DK, DN, DH, DN, DR, DN, DH, DN],
+    [
+        DK, DN, DN, DH, DR, DN, DN, DN, DK, DN, DH, DN, DR, DN, DH, DN,
+    ],
     // 12: DR_ABADOX_CREEP (Biomechanical heartbeat + eerie ticks)
-    [DK, DN, DN, CL, DN, DN, DR, DN, DK, DN, DK, DN, DN, CL, DN, DR],
+    [
+        DK, DN, DN, CL, DN, DN, DR, DN, DK, DN, DK, DN, DN, CL, DN, DR,
+    ],
     // 13: DR_ABADOX_PANIC (Sudden frantic baroque horror)
-    [KC, DH, DK, DH, SH, DK, CL, DH, KH, DK, KH, DH, SH, TH, TM, TL],
+    [
+        KC, DH, DK, DH, SH, DK, CL, DH, KH, DK, KH, DH, SH, TH, TM, TL,
+    ],
     // 14: DR_BOSS_FURY (Relentless double-kick boss assault)
-    [KH, DK, KO, DK, SC, DK, KH, DK, KH, DK, KO, DK, SC, DK, KH, DO],
+    [
+        KH, DK, KO, DK, SC, DK, KH, DK, KH, DK, KO, DK, SC, DK, KH, DO,
+    ],
     // 15: DR_BOSS_CRASH
-    [KC, DK, KO, DK, SC, DK, KH, DK, KH, DK, KO, DK, SC, DK, KH, DO],
+    [
+        KC, DK, KO, DK, SC, DK, KH, DK, KH, DK, KO, DK, SC, DK, KH, DO,
+    ],
     // 16: DR_BOSS_FILL (Blistering boss fill)
-    [KH, DK, DS, DS, SC, DS, TH, TH, DS, TM, TM, TL, DS, DS, SC, DS],
+    [
+        KH, DK, DS, DS, SC, DS, TH, TH, DS, TM, TM, TL, DS, DS, SC, DS,
+    ],
     // 17: DR_MILITARY (Nemesis Armada militant cadence)
-    [KC, DH, DS, DH, SH, DH, DS, DK, KH, DS, KH, DH, SH, DS, DS, DO],
+    [
+        KC, DH, DS, DH, SH, DH, DS, DK, KH, DS, KH, DH, SH, DS, DS, DO,
+    ],
     // 18: DR_INTRO_BUILD (Snare & tom launch buildup)
-    [DK, DH, DS, DH, DK, DS, DS, TH, DS, TH, TM, TM, DS, TL, TL, DS],
+    [
+        DK, DH, DS, DH, DK, DS, DS, TH, DS, TH, TM, TM, DS, TL, TL, DS,
+    ],
     // 19: DR_FANFARE_A
-    [KC, DH, DK, DH, SH, DH, DK, DO, KH, DH, DK, DH, SH, TH, TM, TL],
+    [
+        KC, DH, DK, DH, SH, DH, DK, DO, KH, DH, DK, DH, SH, TH, TM, TL,
+    ],
     // 20: DR_FANFARE_B
-    [KH, TH, TM, TL, KC, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN],
+    [
+        KH, TH, TM, TL, KC, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN,
+    ],
     // 21: DR_CLEAR_A
-    [KC, DH, DK, DH, SH, DH, DO, DH, KH, DH, DK, TH, SH, TH, TM, TL],
+    [
+        KC, DH, DK, DH, SH, DH, DO, DH, KH, DH, DK, TH, SH, TH, TM, TL,
+    ],
     // 22: DR_CLEAR_B
-    [KC, DH, DO, DH, KC, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN],
+    [
+        KC, DH, DO, DH, KC, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN, DN,
+    ],
     // 23: DR_ENDING
-    [KH, DN, DH, DK, SH, DN, DO, DN, KH, DN, DH, DK, SH, DN, DH, DO],
+    [
+        KH, DN, DH, DK, SH, DN, DO, DN, KH, DN, DH, DK, SH, DN, DH, DO,
+    ],
     // 24: DR_ENDING_CRASH
-    [KC, DN, DH, DK, SH, DN, DO, DN, KH, DN, DH, DK, SH, DN, DH, DO],
+    [
+        KC, DN, DH, DK, SH, DN, DO, DN, KH, DN, DH, DK, SH, DN, DH, DO,
+    ],
     // 25: DR_FBOSS_INTRO (Liturgical cyber-war drums)
-    [KC, DN, DN, DN, TL, DN, TM, DN, KC, DN, CL, DN, DS, TH, TM, TL],
+    [
+        KC, DN, DN, DN, TL, DN, TM, DN, KC, DN, CL, DN, DS, TH, TM, TL,
+    ],
 ];
 
 // ==============================================================================
@@ -636,15 +691,21 @@ const TITLE_BASS: [[u8; 16]; 10] = [
     // 1: Intro surge Dm
     [D2, H, D3, R, D2, H, D3, R, D2, D2, D3, R, D2, F2, G2, A2],
     // 2: Intro surge Bb -> A7
-    [BB1, H, BB2, R, BB1, H, BB2, R, A1, H, A2, R, A1, B1, CS2, E2],
+    [
+        BB1, H, BB2, R, BB1, H, BB2, R, A1, H, A2, R, A1, B1, CS2, E2,
+    ],
     // 3: Funky heroic Dm
     [D2, R, D3, D2, R, D3, F2, G2, D2, R, D3, D2, R, C3, A2, C2],
     // 4: Bb -> C drive
-    [BB1, R, BB2, BB1, R, BB2, D2, F2, C2, R, C3, C2, R, G2, A2, C3],
+    [
+        BB1, R, BB2, BB1, R, BB2, D2, F2, C2, R, C3, C2, R, G2, A2, C3,
+    ],
     // 5: Gm syncopated
     [G2, R, G3, G2, R, G3, BB2, D3, G2, R, G3, G2, R, F2, G2, GS2],
     // 6: A7 turnaround
-    [A2, R, A3, A2, R, A3, E2, G2, A2, A2, E2, G2, A2, B2, CS3, E3],
+    [
+        A2, R, A3, A2, R, A3, E2, G2, A2, A2, E2, G2, A2, B2, CS3, E3,
+    ],
     // 7: F driving
     [F2, R, F3, F2, R, F3, A2, C3, F2, R, F3, F2, R, E2, F2, FS2],
     // 8: G driving
@@ -838,7 +899,9 @@ const FANFARE_P2: [[u8; 16]; 3] = [
 
 const FANFARE_BASS: [[u8; 16]; 3] = [
     SILENT_PAT,
-    [D2, D3, F2, F3, A2, A3, G2, G3, F2, F3, G2, G3, A2, A3, G2, A2],
+    [
+        D2, D3, F2, F3, A2, A3, G2, G3, F2, F3, G2, G3, A2, A3, G2, A2,
+    ],
     [C2, R, A2, R, D2, H, H, H, H, H, H, H, R, R, R, R],
 ];
 
@@ -939,7 +1002,9 @@ const S1_BASS: [[u8; 16]; 9] = [
     // 1: Funky slap Dm (syncopated rests & octave pops!)
     [D2, R, D3, D2, R, D3, F2, G2, D2, R, D3, D2, R, C3, A2, C2],
     // 2: Funky Bb -> C
-    [BB1, R, BB2, BB1, R, BB2, D2, F2, C2, R, C3, C2, R, G2, C3, G2],
+    [
+        BB1, R, BB2, BB1, R, BB2, D2, F2, C2, R, C3, C2, R, G2, C3, G2,
+    ],
     // 3: Funky Gm -> Dm
     [G2, R, G3, G2, R, G3, BB2, G2, D2, R, D3, D2, R, F2, G2, GS2],
     // 4: Driving A7 chromatic run
@@ -949,7 +1014,9 @@ const S1_BASS: [[u8; 16]; 9] = [
     // 6: Chorus G slap
     [G2, R, G3, G2, R, G3, B2, D3, G2, R, G3, G2, R, G2, A2, B2],
     // 7: Chorus Bb slap
-    [BB1, R, BB2, BB1, R, BB2, D2, F2, BB1, R, BB2, BB1, R, BB1, A1, GS1],
+    [
+        BB1, R, BB2, BB1, R, BB2, D2, F2, BB1, R, BB2, BB1, R, BB1, A1, GS1,
+    ],
     // 8: Breakdown minimal groove
     [D2, R, R, D3, R, F2, G2, R, D2, R, R, C3, R, A2, G2, F2],
 ];
@@ -1026,7 +1093,9 @@ const S2_P1: [[u8; 16]; 15] = [
     // 1: Industrial chug riff Em
     [E5, R, E5, G5, R, E5, F5, E5, B4, R, E5, R, G5, FS5, E5, R],
     // 2: Industrial riff C -> B7
-    [C5, R, C5, E5, R, G5, FS5, E5, DS5, R, FS5, B5, R, B5, A5, FS5],
+    [
+        C5, R, C5, E5, R, G5, FS5, E5, DS5, R, FS5, B5, R, B5, A5, FS5,
+    ],
     // 3: Main March A1 (Em)
     [E5, H, G5, FS5, E5, R, B4, D5, E5, H, B5, A5, G5, H, R, R],
     // 4: A2 (C -> D)
@@ -1034,7 +1103,9 @@ const S2_P1: [[u8; 16]; 15] = [
     // 5: A3 (Am -> Em)
     [A5, H, C6, B5, A5, R, E5, G5, B5, H, A5, G5, E5, H, R, R],
     // 6: A4 (B7 sharp turn)
-    [DS5, R, FS5, B5, DS6, H, C6, B5, A5, R, FS5, DS5, B4, H, R, R],
+    [
+        DS5, R, FS5, B5, DS6, H, C6, B5, A5, R, FS5, DS5, B4, H, R, R,
+    ],
     // 7: Foundry Chorus B1 (C)
     [G5, H, C6, H, B5, G5, E5, G5, C6, H, D6, C6, B5, H, R, R],
     // 8: B2 (Am)
@@ -1042,7 +1113,9 @@ const S2_P1: [[u8; 16]; 15] = [
     // 9: B3 (G -> F#dim -> B7)
     [B5, H, D6, H, C6, B5, A5, G5, FS5, H, A5, C6, B5, H, R, R],
     // 10: B4 (B7 power)
-    [DS6, H, FS6, E6, DS6, H, B5, A5, FS5, R, A5, B5, DS6, H, R, R],
+    [
+        DS6, H, FS6, E6, DS6, H, B5, A5, FS5, R, A5, B5, DS6, H, R, R,
+    ],
     // 11: Assembly breakdown C1
     [E5, R, R, F5, E5, R, R, B4, E5, R, G5, R, FS5, R, R, R],
     // 12: Breakdown C2
@@ -1050,7 +1123,9 @@ const S2_P1: [[u8; 16]; 15] = [
     // 13: Furnace Overdrive D1
     [E6, R, E6, G6, FS6, E6, B5, D6, E6, H, G6, FS6, E6, H, R, R],
     // 14: Furnace Overdrive D2
-    [DS6, R, FS6, B6, A6, FS6, DS6, B5, A5, FS5, DS5, B4, E5, H, R, R],
+    [
+        DS6, R, FS6, B6, A6, FS6, DS6, B5, A5, FS5, DS5, B4, E5, H, R, R,
+    ],
 ];
 
 const S2_P2: [[u8; 16]; 8] = [
@@ -1074,17 +1149,23 @@ const S2_P2: [[u8; 16]; 8] = [
 const S2_BASS: [[u8; 16]; 8] = [
     SILENT_PAT,
     // 1: Heavy industrial Em
-    [E2, E2, E3, R, E2, F2, E2, R, E2, E2, G2, FS2, E2, R, D2, DS2],
+    [
+        E2, E2, E3, R, E2, F2, E2, R, E2, E2, G2, FS2, E2, R, D2, DS2,
+    ],
     // 2: C -> D industrial
     [C2, C2, C3, R, C2, C2, G2, R, D2, D2, D3, R, D2, D2, C2, B1],
     // 3: Am -> Em
     [A2, A2, A3, R, A2, G2, E2, R, E2, E2, E3, R, E2, G2, A2, AS2],
     // 4: B7 pounding
-    [B1, B1, B2, R, B1, B1, FS2, A2, B1, B2, A2, FS2, DS2, FS2, A2, B2],
+    [
+        B1, B1, B2, R, B1, B1, FS2, A2, B1, B2, A2, FS2, DS2, FS2, A2, B2,
+    ],
     // 5: C heavy drive
     [C2, R, C3, C2, C2, R, G2, C3, C2, R, C3, C2, R, B1, A1, G1],
     // 6: G heavy drive
-    [G2, R, G3, G2, G2, R, D2, G2, FS2, R, FS3, FS2, R, FS2, G2, A2],
+    [
+        G2, R, G3, G2, G2, R, D2, G2, FS2, R, FS3, FS2, R, FS2, G2, A2,
+    ],
     // 7: Breakdown chromatic industrial
     [E2, R, E2, F2, E2, R, BB1, B1, E2, R, G2, R, FS2, R, F2, R],
 ];
@@ -1163,13 +1244,19 @@ const S3_P1: [[u8; 16]; 15] = [
     // 2: Phrygian answer
     [AB5, H, G5, F5, EB5, D5, C5, R, D5, R, FS5, A5, D6, H, R, R],
     // 3: Chase A1 (Gm -> Ab Phrygian bite)
-    [G5, R, BB5, D6, C6, BB5, AB5, G5, AB5, H, G5, F5, EB5, H, D5, R],
+    [
+        G5, R, BB5, D6, C6, BB5, AB5, G5, AB5, H, G5, F5, EB5, H, D5, R,
+    ],
     // 4: Chase A2 (Fm -> Gm)
-    [F5, R, AB5, C6, BB5, AB5, G5, F5, G5, H, BB5, D6, G5, H, R, R],
+    [
+        F5, R, AB5, C6, BB5, AB5, G5, F5, G5, H, BB5, D6, G5, H, R, R,
+    ],
     // 5: Chase A3 (Eb -> D7)
     [EB5, H, G5, BB5, EB6, H, D6, C6, D6, H, A5, FS5, D5, H, R, R],
     // 6: Chase A4 (Blistering Phrygian run)
-    [G5, AB5, BB5, C6, D6, EB6, D6, C6, BB5, AB5, G5, F5, EB5, D5, C5, D5],
+    [
+        G5, AB5, BB5, C6, D6, EB6, D6, C6, BB5, AB5, G5, F5, EB5, D5, C5, D5,
+    ],
     // 7: Canyon Chorus B1 (Eb)
     [BB5, H, H, EB6, D6, H, C6, BB5, G5, H, BB5, C6, BB5, H, R, R],
     // 8: B2 (F -> Gm)
@@ -1183,9 +1270,13 @@ const S3_P1: [[u8; 16]; 15] = [
     // 12: Breakdown C2
     [AB5, R, R, G5, F5, R, EB5, R, D5, H, R, R, FS5, R, A5, R],
     // 13: Climax D1 (High Phrygian sprint)
-    [G6, H, AB6, G6, F6, EB6, D6, C6, BB5, H, D6, G6, F6, H, EB6, D6],
+    [
+        G6, H, AB6, G6, F6, EB6, D6, C6, BB5, H, D6, G6, F6, H, EB6, D6,
+    ],
     // 14: Climax D2
-    [AB6, H, G6, F6, EB6, D6, C6, BB5, A5, H, D6, FS6, D6, H, R, R],
+    [
+        AB6, H, G6, F6, EB6, D6, C6, BB5, A5, H, D6, FS6, D6, H, R, R,
+    ],
 ];
 
 const S3_P2: [[u8; 16]; 8] = [
@@ -1193,7 +1284,9 @@ const S3_P2: [[u8; 16]; 8] = [
     // 1: Canyon call harmony
     [D5, H, EB5, D5, C5, BB4, A4, R, D5, H, G5, F5, D5, H, R, R],
     // 2: A1 harmony
-    [D5, R, G5, BB5, A5, G5, F5, D5, EB5, H, EB5, C5, C5, H, BB4, R],
+    [
+        D5, R, G5, BB5, A5, G5, F5, D5, EB5, H, EB5, C5, C5, H, BB4, R,
+    ],
     // 3: Chorus Eb harmony
     [G5, H, H, BB5, BB5, H, AB5, G5, EB5, H, G5, AB5, G5, H, R, R],
     // 4: Chorus F -> Gm harmony
@@ -1203,21 +1296,33 @@ const S3_P2: [[u8; 16]; 8] = [
     // 6: Chorus D7 harmony
     [A5, H, D6, C6, A5, H, A5, FS5, D5, R, FS5, A5, A5, H, R, R],
     // 7: Climax D1 harmony
-    [D6, H, EB6, D6, C6, BB5, A5, G5, G5, H, BB5, D6, C6, H, BB5, A5],
+    [
+        D6, H, EB6, D6, C6, BB5, A5, G5, G5, H, BB5, D6, C6, H, BB5, A5,
+    ],
 ];
 
 const S3_BASS: [[u8; 16]; 8] = [
     SILENT_PAT,
     // 1: Galloping Phrygian Gm -> Ab
-    [G2, G2, G3, G2, AB2, R, G2, F2, G2, G2, G3, G2, AB2, G2, F2, EB2],
+    [
+        G2, G2, G3, G2, AB2, R, G2, F2, G2, G2, G3, G2, AB2, G2, F2, EB2,
+    ],
     // 2: Ab Phrygian drive
-    [AB2, AB2, AB3, AB2, G2, R, F2, EB2, AB2, AB2, AB3, AB2, G2, F2, EB2, D2],
+    [
+        AB2, AB2, AB3, AB2, G2, R, F2, EB2, AB2, AB2, AB3, AB2, G2, F2, EB2, D2,
+    ],
     // 3: Fm -> Gm
-    [F2, R, F3, F2, AB2, R, F2, EB2, G2, R, G3, G2, BB2, G2, F2, D2],
+    [
+        F2, R, F3, F2, AB2, R, F2, EB2, G2, R, G3, G2, BB2, G2, F2, D2,
+    ],
     // 4: Eb -> D7
-    [EB2, R, EB3, EB2, G2, R, BB2, EB2, D2, R, D3, D2, FS2, A2, C3, D3],
+    [
+        EB2, R, EB3, EB2, G2, R, BB2, EB2, D2, R, D3, D2, FS2, A2, C3, D3,
+    ],
     // 5: Chorus Eb
-    [EB2, EB2, EB3, R, EB2, G2, BB2, R, EB2, EB2, EB3, R, EB2, D2, EB2, F2],
+    [
+        EB2, EB2, EB3, R, EB2, G2, BB2, R, EB2, EB2, EB3, R, EB2, D2, EB2, F2,
+    ],
     // 6: Chorus F -> Gm
     [F2, F2, F3, R, F2, A2, C3, R, G2, G2, G3, R, G2, BB2, A2, G2],
     // 7: Breakdown sparse gallop
@@ -1311,13 +1416,21 @@ const S4_P1: [[u8; 16]; 15] = [
     // 8: B4 (G7 screaming harmonic minor)
     [G5, B5, D6, F6, E6, D6, B5, G5, F5, D5, B4, G4, R, R, R, R],
     // 9: Sudden Baroque Frantic Climax C1! (16th-note diminished onslaught!)
-    [C5, EB5, GB5, A5, C6, A5, GB5, EB5, C5, EB5, G5, C6, B5, AB5, G5, F5],
+    [
+        C5, EB5, GB5, A5, C6, A5, GB5, EB5, C5, EB5, G5, C6, B5, AB5, G5, F5,
+    ],
     // 10: Baroque Climax C2
-    [EB5, G5, B5, D6, C6, B5, AB5, G5, FS5, A5, C6, EB6, D6, C6, B5, A5],
+    [
+        EB5, G5, B5, D6, C6, B5, AB5, G5, FS5, A5, C6, EB6, D6, C6, B5, A5,
+    ],
     // 11: Baroque Climax C3
-    [G5, AB5, B5, C6, D6, EB6, F6, D6, B5, G5, F5, D5, B4, D5, G5, B5],
+    [
+        G5, AB5, B5, C6, D6, EB6, F6, D6, B5, G5, F5, D5, B4, D5, G5, B5,
+    ],
     // 12: Baroque Climax C4
-    [C6, G5, EB5, C5, DB6, AB5, F5, DB5, B5, G5, D5, B4, C6, H, R, R],
+    [
+        C6, G5, EB5, C5, DB6, AB5, F5, DB5, B5, G5, D5, B4, C6, H, R, R,
+    ],
     // 13: Terror Finale D1 (Shrieking upper-register dissonance)
     [C6, H, DB6, C6, GB6, H, F6, EB6, D6, H, B5, H, G5, H, R, R],
     // 14: Terror Finale D2
@@ -1351,13 +1464,19 @@ const S4_BASS: [[u8; 16]; 7] = [
     // 2: Tritone crawling ostinato
     [C2, R, GB2, R, F2, R, EB2, R, D2, R, AB2, R, G2, R, B1, R],
     // 3: Gothic Cm -> Ab
-    [C2, C3, R, C2, EB2, R, G2, R, AB1, AB2, R, AB1, C2, R, EB2, R],
+    [
+        C2, C3, R, C2, EB2, R, G2, R, AB1, AB2, R, AB1, C2, R, EB2, R,
+    ],
     // 4: F#dim7 -> G7
     [FS2, FS3, R, FS2, A2, R, C3, R, G2, G3, R, G2, B2, R, D3, F2],
     // 5: Frantic Baroque 16th bass Cm -> Dim
-    [C2, C3, C2, C3, GB2, C3, GB2, C3, F2, F3, F2, F3, G2, G3, B2, G2],
+    [
+        C2, C3, C2, C3, GB2, C3, GB2, C3, F2, F3, F2, F3, G2, G3, B2, G2,
+    ],
     // 6: Frantic Baroque G7 surge
-    [G2, G3, B2, G3, D3, G3, F3, D3, G2, G3, F2, D2, B1, D2, F2, G2],
+    [
+        G2, G3, B2, G3, D3, G3, F3, D3, G2, G3, F2, D2, B1, D2, F2, G2,
+    ],
 ];
 
 const S4_BARS: [BarSlot; 36] = [
@@ -1430,17 +1549,23 @@ const SONG_STAGE_4: SongDef = SongDef {
 const S5_P1: [[u8; 16]; 15] = [
     SILENT_PAT,
     // 1: Solar flare launch
-    [FS5, R, A5, CS6, FS6, H, E6, CS6, D6, H, CS6, A5, FS5, H, R, R],
+    [
+        FS5, R, A5, CS6, FS6, H, E6, CS6, D6, H, CS6, A5, FS5, H, R, R,
+    ],
     // 2: Flare turn
     [E5, R, GS5, B5, E6, H, D6, B5, CS6, H, B5, GS5, CS5, H, R, R],
     // 3: Overdrive A1 (F#m soaring)
-    [FS5, H, A5, CS6, B5, A5, FS5, E5, FS5, H, CS6, D6, CS6, H, R, R],
+    [
+        FS5, H, A5, CS6, B5, A5, FS5, E5, FS5, H, CS6, D6, CS6, H, R, R,
+    ],
     // 4: A2 (D -> E)
     [D6, H, CS6, A5, FS5, H, A5, B5, E6, H, D6, B5, GS5, H, R, R],
     // 5: A3 (Bm -> F#m)
     [B5, H, D6, CS6, B5, H, FS5, A5, CS6, H, B5, A5, FS5, H, R, R],
     // 6: A4 (C#7 blazing)
-    [CS6, R, F6, GS6, FS6, F6, CS6, B5, GS5, R, B5, CS6, F6, H, R, R],
+    [
+        CS6, R, F6, GS6, FS6, F6, CS6, B5, GS5, R, B5, CS6, F6, H, R, R,
+    ],
     // 7: Solar Brass Chorus B1 (D)
     [A5, H, H, D6, CS6, H, A5, FS5, A5, H, D6, E6, D6, H, R, R],
     // 8: B2 (E)
@@ -1454,17 +1579,25 @@ const S5_P1: [[u8; 16]; 15] = [
     // 12: Bridge C2
     [D5, R, FS5, R, A5, H, R, B5, R, R, CS6, B5, GS5, R, R, R],
     // 13: Climax D1
-    [FS6, H, A6, GS6, FS6, H, CS6, E6, FS6, H, A6, B6, A6, H, R, R],
+    [
+        FS6, H, A6, GS6, FS6, H, CS6, E6, FS6, H, A6, B6, A6, H, R, R,
+    ],
     // 14: Climax D2
-    [GS6, H, F6, CS6, B5, H, GS5, B5, CS6, H, F6, GS6, FS6, H, R, R],
+    [
+        GS6, H, F6, CS6, B5, H, GS5, B5, CS6, H, F6, GS6, FS6, H, R, R,
+    ],
 ];
 
 const S5_P2: [[u8; 16]; 8] = [
     SILENT_PAT,
     // 1: Launch harmony
-    [CS5, R, FS5, A5, CS6, H, B5, A5, A5, H, A5, FS5, CS5, H, R, R],
+    [
+        CS5, R, FS5, A5, CS6, H, B5, A5, A5, H, A5, FS5, CS5, H, R, R,
+    ],
     // 2: A1 harmony
-    [CS5, H, FS5, A5, GS5, FS5, CS5, B4, CS5, H, A5, B5, A5, H, R, R],
+    [
+        CS5, H, FS5, A5, GS5, FS5, CS5, B4, CS5, H, A5, B5, A5, H, R, R,
+    ],
     // 3: Chorus D harmony
     [FS5, H, H, A5, A5, H, FS5, D5, FS5, H, A5, B5, A5, H, R, R],
     // 4: Chorus E harmony
@@ -1472,25 +1605,41 @@ const S5_P2: [[u8; 16]; 8] = [
     // 5: Chorus F#m harmony
     [CS6, H, H, B5, A5, H, FS5, GS5, A5, H, CS6, D6, CS6, H, R, R],
     // 6: Chorus C#7 harmony
-    [CS6, H, H, F6, D6, H, CS6, GS5, GS5, H, F5, CS5, GS4, H, R, R],
+    [
+        CS6, H, H, F6, D6, H, CS6, GS5, GS5, H, F5, CS5, GS4, H, R, R,
+    ],
     // 7: Climax D1 harmony
-    [CS6, H, FS6, E6, CS6, H, A5, B5, CS6, H, FS6, GS6, FS6, H, R, R],
+    [
+        CS6, H, FS6, E6, CS6, H, A5, B5, CS6, H, FS6, GS6, FS6, H, R, R,
+    ],
 ];
 
 const S5_BASS: [[u8; 16]; 7] = [
     SILENT_PAT,
     // 1: Blistering F#m octaves
-    [FS2, FS3, FS2, FS3, A2, R, FS2, E2, FS2, FS3, FS2, FS3, E2, FS2, GS2, A2],
+    [
+        FS2, FS3, FS2, FS3, A2, R, FS2, E2, FS2, FS3, FS2, FS3, E2, FS2, GS2, A2,
+    ],
     // 2: D -> E octaves
-    [D2, D3, D2, D3, FS2, R, D2, D3, E2, E3, E2, E3, GS2, B2, E2, E3],
+    [
+        D2, D3, D2, D3, FS2, R, D2, D3, E2, E3, E2, E3, GS2, B2, E2, E3,
+    ],
     // 3: Bm -> F#m
-    [B1, B2, B1, B2, D2, R, FS2, B2, FS2, FS3, FS2, FS3, A2, FS2, E2, D2],
+    [
+        B1, B2, B1, B2, D2, R, FS2, B2, FS2, FS3, FS2, FS3, A2, FS2, E2, D2,
+    ],
     // 4: C#7 overdrive
-    [CS2, CS3, CS2, CS3, F2, R, GS2, CS3, CS2, CS3, B2, GS2, F2, GS2, B2, CS3],
+    [
+        CS2, CS3, CS2, CS3, F2, R, GS2, CS3, CS2, CS3, B2, GS2, F2, GS2, B2, CS3,
+    ],
     // 5: Chorus D
-    [D2, R, D3, D2, FS2, R, A2, D3, D2, R, D3, D2, R, CS2, D2, DS2],
+    [
+        D2, R, D3, D2, FS2, R, A2, D3, D2, R, D3, D2, R, CS2, D2, DS2,
+    ],
     // 6: Chorus E
-    [E2, R, E3, E2, GS2, R, B2, E3, E2, R, E3, E2, R, E2, FS2, GS2],
+    [
+        E2, R, E3, E2, GS2, R, B2, E3, E2, R, E3, E2, R, E2, FS2, GS2,
+    ],
 ];
 
 const S5_BARS: [BarSlot; 36] = [
@@ -1696,39 +1845,63 @@ const S7_P1: [[u8; 16]; 15] = [
     // 1: Militant brass salvo
     [B5, R, B5, B5, D6, H, CS6, B5, FS5, R, FS5, A5, B5, H, R, R],
     // 2: Baroque turn F#7
-    [AS5, R, CS6, FS6, E6, D6, CS6, B5, AS5, H, FS5, CS5, FS5, H, R, R],
+    [
+        AS5, R, CS6, FS6, E6, D6, CS6, B5, AS5, H, FS5, CS5, FS5, H, R, R,
+    ],
     // 3: Armada A1 (Bm baroque)
-    [B5, H, D6, CS6, B5, FS5, A5, B5, CS6, H, E6, D6, CS6, H, R, R],
+    [
+        B5, H, D6, CS6, B5, FS5, A5, B5, CS6, H, E6, D6, CS6, H, R, R,
+    ],
     // 4: A2 (G -> F#7)
-    [D6, H, B5, G5, B5, D6, G6, FS6, E6, H, CS6, AS5, FS5, H, R, R],
+    [
+        D6, H, B5, G5, B5, D6, G6, FS6, E6, H, CS6, AS5, FS5, H, R, R,
+    ],
     // 5: A3 (Em -> Bm)
     [E6, H, G6, FS6, E6, B5, D6, E6, D6, H, B5, FS5, B5, H, R, R],
     // 6: A4 (F#7 urgent baroque scale)
-    [FS5, AS5, CS6, E6, FS6, E6, D6, CS6, B5, AS5, FS5, E5, D5, CS5, FS5, R],
+    [
+        FS5, AS5, CS6, E6, FS6, E6, D6, CS6, B5, AS5, FS5, E5, D5, CS5, FS5, R,
+    ],
     // 7: Chromatic Descent B1 (B -> A#!)
-    [B5, D6, FS6, D6, B5, D6, FS6, D6, AS5, CS6, FS6, CS6, AS5, CS6, FS6, CS6],
+    [
+        B5, D6, FS6, D6, B5, D6, FS6, D6, AS5, CS6, FS6, CS6, AS5, CS6, FS6, CS6,
+    ],
     // 8: Chromatic Descent B2 (A -> G#!)
-    [A5, CS6, E6, CS6, A5, CS6, E6, CS6, GS5, B5, E6, B5, GS5, B5, E6, B5],
+    [
+        A5, CS6, E6, CS6, A5, CS6, E6, CS6, GS5, B5, E6, B5, GS5, B5, E6, B5,
+    ],
     // 9: Chromatic Descent B3 (G -> Em)
-    [G5, B5, D6, B5, G5, B5, D6, B5, E5, G5, B5, E6, G6, FS6, E6, D6],
+    [
+        G5, B5, D6, B5, G5, B5, D6, B5, E5, G5, B5, E6, G6, FS6, E6, D6,
+    ],
     // 10: B4 (F#7 climax)
-    [CS6, H, FS6, E6, D6, H, CS6, B5, AS5, H, CS6, FS6, E6, H, R, R],
+    [
+        CS6, H, FS6, E6, D6, H, CS6, B5, AS5, H, CS6, FS6, E6, H, R, R,
+    ],
     // 11: Fleet Tension C1
     [B5, R, R, D6, CS6, R, B5, R, FS5, H, R, R, A5, R, B5, R],
     // 12: Fleet Tension C2
     [G5, R, R, B5, A5, R, G5, R, FS5, H, CS6, H, E6, H, R, R],
     // 13: Armada Push D1
-    [B6, H, A6, G6, FS6, H, D6, B5, E6, H, G6, FS6, E6, H, D6, CS6],
+    [
+        B6, H, A6, G6, FS6, H, D6, B5, E6, H, G6, FS6, E6, H, D6, CS6,
+    ],
     // 14: Armada Push D2
-    [FS6, H, E6, D6, CS6, H, AS5, FS5, AS5, H, CS6, FS6, B5, H, R, R],
+    [
+        FS6, H, E6, D6, CS6, H, AS5, FS5, AS5, H, CS6, FS6, B5, H, R, R,
+    ],
 ];
 
 const S7_P2: [[u8; 16]; 8] = [
     SILENT_PAT,
     // 1: Salvo harmony
-    [FS5, R, FS5, FS5, B5, H, A5, FS5, D5, R, D5, FS5, FS5, H, R, R],
+    [
+        FS5, R, FS5, FS5, B5, H, A5, FS5, D5, R, D5, FS5, FS5, H, R, R,
+    ],
     // 2: A1 harmony
-    [FS5, H, B5, A5, FS5, D5, FS5, FS5, A5, H, CS6, B5, A5, H, R, R],
+    [
+        FS5, H, B5, A5, FS5, D5, FS5, FS5, A5, H, CS6, B5, A5, H, R, R,
+    ],
     // 3: Chromatic Descent B1 counterpoint!
     [FS5, H, H, D5, FS5, H, B5, H, FS5, H, H, CS5, FS5, H, AS5, H],
     // 4: Chromatic Descent B2 counterpoint!
@@ -1736,29 +1909,49 @@ const S7_P2: [[u8; 16]; 8] = [
     // 5: Chromatic Descent B3 counterpoint!
     [D5, H, H, B4, D5, H, G5, H, G5, H, B5, H, E6, D6, CS6, B5],
     // 6: B4 harmony
-    [AS5, H, CS6, CS6, B5, H, AS5, FS5, FS5, H, AS5, CS6, CS6, H, R, R],
+    [
+        AS5, H, CS6, CS6, B5, H, AS5, FS5, FS5, H, AS5, CS6, CS6, H, R, R,
+    ],
     // 7: Push D1 harmony
-    [FS6, H, E6, D6, D6, H, B5, FS5, B5, H, E6, D6, CS6, H, B5, A5],
+    [
+        FS6, H, E6, D6, D6, H, B5, FS5, B5, H, E6, D6, CS6, H, B5, A5,
+    ],
 ];
 
 const S7_BASS: [[u8; 16]; 9] = [
     SILENT_PAT,
     // 1: Militant Bm
-    [B1, B2, B1, B2, D2, R, FS2, B2, B1, B2, B1, B2, A1, B1, CS2, D2],
+    [
+        B1, B2, B1, B2, D2, R, FS2, B2, B1, B2, B1, B2, A1, B1, CS2, D2,
+    ],
     // 2: G -> F#7
-    [G2, G3, G2, G3, B2, R, G2, D2, FS2, FS3, FS2, FS3, AS2, CS3, E3, FS2],
+    [
+        G2, G3, G2, G3, B2, R, G2, D2, FS2, FS3, FS2, FS3, AS2, CS3, E3, FS2,
+    ],
     // 3: Em -> Bm
-    [E2, E3, E2, E3, G2, R, B2, E2, B1, B2, B1, B2, D2, FS2, A2, B2],
+    [
+        E2, E3, E2, E3, G2, R, B2, E2, B1, B2, B1, B2, D2, FS2, A2, B2,
+    ],
     // 4: F#7 barrage
-    [FS2, FS3, FS2, FS3, AS2, FS2, CS3, FS2, FS2, E2, D2, CS2, B1, AS1, FS1, FS2],
+    [
+        FS2, FS3, FS2, FS3, AS2, FS2, CS3, FS2, FS2, E2, D2, CS2, B1, AS1, FS1, FS2,
+    ],
     // 5: Baroque Chromatic Descent B -> A#!
-    [B2, B2, B3, B2, B2, B3, B2, B2, AS2, AS2, AS3, AS2, AS2, AS3, AS2, AS2],
+    [
+        B2, B2, B3, B2, B2, B3, B2, B2, AS2, AS2, AS3, AS2, AS2, AS3, AS2, AS2,
+    ],
     // 6: Baroque Chromatic Descent A -> G#!
-    [A2, A2, A3, A2, A2, A3, A2, A2, GS2, GS2, GS3, GS2, GS2, GS3, GS2, GS2],
+    [
+        A2, A2, A3, A2, A2, A3, A2, A2, GS2, GS2, GS3, GS2, GS2, GS3, GS2, GS2,
+    ],
     // 7: Baroque Chromatic Descent G -> Em!
-    [G2, G2, G3, G2, G2, G3, G2, G2, E2, E2, E3, E2, G2, B2, E3, G2],
+    [
+        G2, G2, G3, G2, G2, G3, G2, G2, E2, E2, E3, E2, G2, B2, E3, G2,
+    ],
     // 8: Fleet rapid 16th pulse
-    [B1, B1, B2, B1, B1, B2, B1, A1, G1, G1, G2, G1, FS1, FS2, AS1, CS2],
+    [
+        B1, B1, B2, B1, B1, B2, B1, A1, G1, G1, G2, G1, FS1, FS2, AS1, CS2,
+    ],
 ];
 
 const S7_BARS: [BarSlot; 36] = [
@@ -1831,9 +2024,13 @@ const SONG_STAGE_7: SongDef = SongDef {
 const S8_P1: [[u8; 16]; 15] = [
     SILENT_PAT,
     // 1: Quantum vortex arp lead
-    [D5, F5, A5, D6, F6, D6, A5, F5, C6, A5, F5, D5, A5, F5, E5, D5],
+    [
+        D5, F5, A5, D6, F6, D6, A5, F5, C6, A5, F5, D5, A5, F5, E5, D5,
+    ],
     // 2: Vortex build A7
-    [CS5, E5, A5, CS6, E6, CS6, A5, E5, G5, A5, CS6, E6, A6, H, R, R],
+    [
+        CS5, E5, A5, CS6, E6, CS6, A5, E5, G5, A5, CS6, E6, A6, H, R, R,
+    ],
     // 3: Hyper-Speed Title/Stage 1 Leitmotif Reprise! (Dm)
     [D6, H, F6, E6, D6, H, A5, C6, D6, H, F6, G6, F6, H, R, E6],
     // 4: Reprise A2 (Bb -> C)
@@ -1863,7 +2060,9 @@ const S8_P1: [[u8; 16]; 15] = [
 const S8_P2: [[u8; 16]; 8] = [
     SILENT_PAT,
     // 1: Vortex counter
-    [A4, D5, F5, A5, D6, A5, F5, D5, A5, F5, D5, A4, F5, D5, C5, A4],
+    [
+        A4, D5, F5, A5, D6, A5, F5, D5, A5, F5, D5, A4, F5, D5, C5, A4,
+    ],
     // 2: Reprise A1 harmony
     [A5, H, D6, C6, A5, H, F5, A5, A5, H, D6, E6, D6, H, R, C6],
     // 3: Reprise A2 harmony
@@ -1881,17 +2080,29 @@ const S8_P2: [[u8; 16]; 8] = [
 const S8_BASS: [[u8; 16]; 7] = [
     SILENT_PAT,
     // 1: Hyper-octave Dm
-    [D2, D3, D2, D3, D2, D3, F2, G2, D2, D3, D2, D3, C2, D2, E2, F2],
+    [
+        D2, D3, D2, D3, D2, D3, F2, G2, D2, D3, D2, D3, C2, D2, E2, F2,
+    ],
     // 2: Hyper Bb -> C
-    [BB1, BB2, BB1, BB2, D2, BB2, F2, BB2, C2, C3, C2, C3, E2, G2, C3, G2],
+    [
+        BB1, BB2, BB1, BB2, D2, BB2, F2, BB2, C2, C3, C2, C3, E2, G2, C3, G2,
+    ],
     // 3: Hyper Gm -> Dm
-    [G2, G3, G2, G3, BB2, G3, D2, G2, D2, D3, D2, D3, F2, G2, GS2, A2],
+    [
+        G2, G3, G2, G3, BB2, G3, D2, G2, D2, D3, D2, D3, F2, G2, GS2, A2,
+    ],
     // 4: Hyper A7
-    [A2, A3, A2, A3, E2, A2, G2, A2, A2, A3, G2, E2, CS2, E2, G2, A2],
+    [
+        A2, A3, A2, A3, E2, A2, G2, A2, A2, A3, G2, E2, CS2, E2, G2, A2,
+    ],
     // 5: Hyper F
-    [F2, F3, F2, F3, A2, F3, C3, F2, F2, F3, E2, F2, FS2, G2, A2, C3],
+    [
+        F2, F3, F2, F3, A2, F3, C3, F2, F2, F3, E2, F2, FS2, G2, A2, C3,
+    ],
     // 6: Hyper G
-    [G2, G3, G2, G3, B2, G3, D3, G2, G2, G3, G2, A2, B2, C3, D3, G2],
+    [
+        G2, G3, G2, G3, B2, G3, D3, G2, G2, G3, G2, A2, B2, C3, D3, G2,
+    ],
 ];
 
 const S8_BARS: [BarSlot; 40] = [
@@ -1971,27 +2182,47 @@ const BOSS_P1: [[u8; 16]; 13] = [
     // 1: Menacing 16th brass stabs (C#m + G tritone!)
     [CS6, R, CS6, R, G5, R, CS6, R, D6, R, CS6, R, G5, FS5, G5, R],
     // 2: Entry siren stab
-    [GS5, R, GS5, A5, GS5, R, FS5, R, G5, R, FS5, E5, CS5, H, R, R],
+    [
+        GS5, R, GS5, A5, GS5, R, FS5, R, G5, R, FS5, E5, CS5, H, R, R,
+    ],
     // 3: Assault A1 (C#m bite)
-    [CS6, R, E6, CS6, G5, R, CS6, R, D6, CS6, B5, A5, GS5, H, R, R],
+    [
+        CS6, R, E6, CS6, G5, R, CS6, R, D6, CS6, B5, A5, GS5, H, R, R,
+    ],
     // 4: Assault A2 (Tritone crunch)
-    [G5, R, CS6, G5, FS5, R, G5, A5, GS5, R, C6, DS6, GS6, H, R, R],
+    [
+        G5, R, CS6, G5, FS5, R, G5, A5, GS5, R, C6, DS6, GS6, H, R, R,
+    ],
     // 5: Desperation Chorus B1 (A)
     [E6, H, H, CS6, A5, H, B5, CS6, E6, H, FS6, E6, D6, H, R, R],
     // 6: B2 (B)
-    [FS6, H, H, DS6, B5, H, CS6, DS6, FS6, H, GS6, FS6, E6, H, R, R],
+    [
+        FS6, H, H, DS6, B5, H, CS6, DS6, FS6, H, GS6, FS6, E6, H, R, R,
+    ],
     // 7: B3 (C#m)
-    [GS6, H, H, E6, CS6, H, DS6, E6, GS6, H, A6, GS6, FS6, H, R, R],
+    [
+        GS6, H, H, E6, CS6, H, DS6, E6, GS6, H, A6, GS6, FS6, H, R, R,
+    ],
     // 8: B4 (G#7 fury)
-    [GS6, R, FS6, DS6, C6, R, DS6, FS6, GS6, H, C6, DS6, GS5, H, R, R],
+    [
+        GS6, R, FS6, DS6, C6, R, DS6, FS6, GS6, H, C6, DS6, GS5, H, R, R,
+    ],
     // 9: Fury Arpeggio C1
-    [CS5, E5, GS5, CS6, E6, CS6, GS5, E5, D5, F5, A5, D6, F6, D6, A5, F5],
+    [
+        CS5, E5, GS5, CS6, E6, CS6, GS5, E5, D5, F5, A5, D6, F6, D6, A5, F5,
+    ],
     // 10: Fury Arpeggio C2
-    [CS5, G5, CS6, G5, D5, GS5, D6, GS5, C5, DS5, GS5, C6, DS6, C6, GS5, DS5],
+    [
+        CS5, G5, CS6, G5, D5, GS5, D6, GS5, C5, DS5, GS5, C6, DS6, C6, GS5, DS5,
+    ],
     // 11: Final Barrage D1
-    [CS6, R, CS6, R, D6, R, CS6, R, E6, R, D6, R, CS6, B5, A5, GS5],
+    [
+        CS6, R, CS6, R, D6, R, CS6, R, E6, R, D6, R, CS6, B5, A5, GS5,
+    ],
     // 12: Final Barrage D2
-    [GS6, R, G6, R, FS6, R, F6, R, E6, DS6, D6, CS6, C6, DS6, GS6, R],
+    [
+        GS6, R, G6, R, FS6, R, F6, R, E6, DS6, D6, CS6, C6, DS6, GS6, R,
+    ],
 ];
 
 const BOSS_P2: [[u8; 16]; 8] = [
@@ -1999,7 +2230,9 @@ const BOSS_P2: [[u8; 16]; 8] = [
     // 1: Tritone stab harmony
     [G5, R, G5, R, CS5, R, G5, R, GS5, R, G5, R, CS5, C5, CS5, R],
     // 2: Assault A1 dissonance
-    [GS5, R, B5, GS5, CS5, R, G5, R, A5, GS5, FS5, E5, DS5, H, R, R],
+    [
+        GS5, R, B5, GS5, CS5, R, G5, R, A5, GS5, FS5, E5, DS5, H, R, R,
+    ],
     // 3: Chorus A harmony
     [CS6, H, H, A5, E5, H, GS5, A5, CS6, H, D6, CS6, B5, H, R, R],
     // 4: Chorus B harmony
@@ -2007,7 +2240,9 @@ const BOSS_P2: [[u8; 16]; 8] = [
     // 5: Chorus C#m harmony
     [E6, H, H, CS6, GS5, H, B5, CS6, E6, H, FS6, E6, DS6, H, R, R],
     // 6: G#7 harmony
-    [DS6, R, C6, GS5, FS5, R, GS5, C6, DS6, H, GS5, C6, DS5, H, R, R],
+    [
+        DS6, R, C6, GS5, FS5, R, GS5, C6, DS6, H, GS5, C6, DS5, H, R, R,
+    ],
     // 7: Barrage harmony
     [G5, R, G5, R, GS5, R, G5, R, B5, R, A5, R, GS5, FS5, E5, DS5],
 ];
@@ -2015,17 +2250,29 @@ const BOSS_P2: [[u8; 16]; 8] = [
 const BOSS_BASS: [[u8; 16]; 7] = [
     SILENT_PAT,
     // 1: Chromatic tritone bass C# - D - C# - G!
-    [CS2, CS2, D2, CS2, G2, CS2, FS2, G2, CS2, CS2, D2, CS2, B1, A1, GS1, G1],
+    [
+        CS2, CS2, D2, CS2, G2, CS2, FS2, G2, CS2, CS2, D2, CS2, B1, A1, GS1, G1,
+    ],
     // 2: Tritone crunch -> G#7
-    [G2, G2, CS2, G2, FS2, G2, A2, G2, GS2, GS2, GS3, GS2, C2, DS2, FS2, GS2],
+    [
+        G2, G2, CS2, G2, FS2, G2, A2, G2, GS2, GS2, GS3, GS2, C2, DS2, FS2, GS2,
+    ],
     // 3: Chorus A
-    [A2, A3, A2, A3, A2, E2, A2, B2, A2, A3, A2, A3, G2, A2, B2, CS3],
+    [
+        A2, A3, A2, A3, A2, E2, A2, B2, A2, A3, A2, A3, G2, A2, B2, CS3,
+    ],
     // 4: Chorus B
-    [B2, B3, B2, B3, B2, FS2, B2, CS3, B2, B3, B2, B3, A2, B2, CS3, DS3],
+    [
+        B2, B3, B2, B3, B2, FS2, B2, CS3, B2, B3, B2, B3, A2, B2, CS3, DS3,
+    ],
     // 5: Chorus C#m
-    [CS2, CS3, CS2, CS3, CS2, GS2, B2, CS3, CS2, CS3, CS2, CS3, B1, A1, GS1, FS1],
+    [
+        CS2, CS3, CS2, CS3, CS2, GS2, B2, CS3, CS2, CS3, CS2, CS3, B1, A1, GS1, FS1,
+    ],
     // 6: G#7 fury
-    [GS1, GS2, GS1, GS2, C2, GS2, DS2, GS2, GS1, GS2, FS2, DS2, C2, DS2, FS2, GS2],
+    [
+        GS1, GS2, GS1, GS2, C2, GS2, DS2, GS2, GS1, GS2, FS2, DS2, C2, DS2, FS2, GS2,
+    ],
 ];
 
 const BOSS_BARS: [BarSlot; 32] = [
@@ -2100,23 +2347,41 @@ const FBOSS_P1: [[u8; 16]; 17] = [
     // 3: Intro 3 (High gothic dread)
     [D6, H, H, H, EB6, H, D6, H, CS6, H, H, H, BB5, H, A5, H],
     // 4: Intro 4 (Explosive speed-run launch!)
-    [A5, BB5, CS6, D6, E6, F6, G6, A6, G6, F6, E6, D6, CS6, BB5, A5, G5],
+    [
+        A5, BB5, CS6, D6, E6, F6, G6, A6, G6, F6, E6, D6, CS6, BB5, A5, G5,
+    ],
     // 5: Speed Duel A1 (D Phrygian assault!)
-    [D6, EB6, D6, C6, BB5, A5, G5, F5, EB5, G5, BB5, D6, CS6, H, R, R],
+    [
+        D6, EB6, D6, C6, BB5, A5, G5, F5, EB5, G5, BB5, D6, CS6, H, R, R,
+    ],
     // 6: Speed Duel A2
-    [D6, F6, A6, F6, EB6, G6, BB6, G6, CS6, E6, A6, G6, F6, E6, D6, CS6],
+    [
+        D6, F6, A6, F6, EB6, G6, BB6, G6, CS6, E6, A6, G6, F6, E6, D6, CS6,
+    ],
     // 7: Speed Duel A3
-    [D6, H, EB6, D6, C6, H, BB5, A5, G5, H, BB5, D6, C6, H, BB5, A5],
+    [
+        D6, H, EB6, D6, C6, H, BB5, A5, G5, H, BB5, D6, C6, H, BB5, A5,
+    ],
     // 8: Speed Duel A4
-    [A5, CS6, E6, G6, A6, G6, E6, CS6, A5, G5, E5, CS5, A4, H, R, R],
+    [
+        A5, CS6, E6, G6, A6, G6, E6, CS6, A5, G5, E5, CS5, A4, H, R, R,
+    ],
     // 9: Neo-Classical Arpeggio Duel B1 (Dm -> Gm)
-    [D5, F5, A5, D6, A5, F5, D5, A5, G5, BB5, D6, G6, D6, BB5, G5, D6],
+    [
+        D5, F5, A5, D6, A5, F5, D5, A5, G5, BB5, D6, G6, D6, BB5, G5, D6,
+    ],
     // 10: Neo-Classical B2 (C7 -> F)
-    [C5, E5, G5, C6, G5, E5, C5, G5, F5, A5, C6, F6, C6, A5, F5, C6],
+    [
+        C5, E5, G5, C6, G5, E5, C5, G5, F5, A5, C6, F6, C6, A5, F5, C6,
+    ],
     // 11: Neo-Classical B3 (Bb -> Edim)
-    [BB4, D5, F5, BB5, F5, D5, BB4, F5, E5, G5, BB5, CS6, BB5, G5, E5, BB5],
+    [
+        BB4, D5, F5, BB5, F5, D5, BB4, F5, E5, G5, BB5, CS6, BB5, G5, E5, BB5,
+    ],
     // 12: Neo-Classical B4 (A7 shred)
-    [A5, CS6, E6, A6, G6, F6, E6, D6, CS6, BB5, A5, G5, F5, E5, D5, CS5],
+    [
+        A5, CS6, E6, A6, G6, F6, E6, D6, CS6, BB5, A5, G5, F5, E5, D5, CS5,
+    ],
     // 13: Overmind Phase C1 (Heavy halftimes + burst)
     [D6, H, H, R, EB6, H, H, R, CS6, D6, E6, F6, G6, A6, G6, F6],
     // 14: Overmind Phase C2
@@ -2134,17 +2399,27 @@ const FBOSS_P2: [[u8; 16]; 9] = [
     // 2: Intro 2 P2
     [CS5, H, H, H, BB4, H, G4, H, A4, H, H, H, F4, H, R, R],
     // 3: Speed Duel A1 harmony
-    [A5, BB5, A5, G5, F5, E5, D5, C5, BB4, D5, F5, A5, A5, H, R, R],
+    [
+        A5, BB5, A5, G5, F5, E5, D5, C5, BB4, D5, F5, A5, A5, H, R, R,
+    ],
     // 4: Neo-Classical B1 duel counter-arps!
-    [A4, D5, F5, A5, F5, D5, A4, F5, D5, G5, BB5, D6, BB5, G5, D5, BB5],
+    [
+        A4, D5, F5, A5, F5, D5, A4, F5, D5, G5, BB5, D6, BB5, G5, D5, BB5,
+    ],
     // 5: Neo-Classical B2 duel counter-arps!
-    [G4, C5, E5, G5, E5, C5, G4, E5, C5, F5, A5, C6, A5, F5, C5, A5],
+    [
+        G4, C5, E5, G5, E5, C5, G4, E5, C5, F5, A5, C6, A5, F5, C5, A5,
+    ],
     // 6: Neo-Classical B3 duel counter-arps!
-    [F4, BB4, D5, F5, D5, BB4, F4, D5, CS5, E5, G5, BB5, G5, E5, CS5, G5],
+    [
+        F4, BB4, D5, F5, D5, BB4, F4, D5, CS5, E5, G5, BB5, G5, E5, CS5, G5,
+    ],
     // 7: Final Stand D1 harmony
     [A5, H, H, D6, C6, H, A5, G5, F5, H, BB5, D6, E6, H, D6, C6],
     // 8: Final Stand D2 harmony
-    [E6, H, H, D6, CS6, H, BB5, A5, A5, H, CS6, E6, D6, H, CS6, A5],
+    [
+        E6, H, H, D6, CS6, H, BB5, A5, A5, H, CS6, E6, D6, H, CS6, A5,
+    ],
 ];
 
 const FBOSS_BASS: [[u8; 16]; 8] = [
@@ -2154,15 +2429,25 @@ const FBOSS_BASS: [[u8; 16]; 8] = [
     // 2: Liturgical C#dim7 -> Dm
     [CS2, H, H, R, E2, R, G2, R, D2, H, D3, R, A1, B1, CS2, A1],
     // 3: Blistering Phrygian Dm -> Eb
-    [D2, D3, D2, D3, EB2, D3, D2, C2, EB2, EB3, EB2, EB3, CS2, E2, G2, A2],
+    [
+        D2, D3, D2, D3, EB2, D3, D2, C2, EB2, EB3, EB2, EB3, CS2, E2, G2, A2,
+    ],
     // 4: Neo-classical Dm -> Gm
-    [D2, D3, D2, D3, F2, A2, D3, A2, G2, G3, G2, G3, BB2, D3, G2, G3],
+    [
+        D2, D3, D2, D3, F2, A2, D3, A2, G2, G3, G2, G3, BB2, D3, G2, G3,
+    ],
     // 5: Neo-classical C7 -> F
-    [C2, C3, C2, C3, E2, G2, C3, G2, F2, F3, F2, F3, A2, C3, F2, F3],
+    [
+        C2, C3, C2, C3, E2, G2, C3, G2, F2, F3, F2, F3, A2, C3, F2, F3,
+    ],
     // 6: Neo-classical Bb -> Edim
-    [BB1, BB2, BB1, BB2, D2, F2, BB2, F2, E2, E3, E2, E3, G2, BB2, CS3, E2],
+    [
+        BB1, BB2, BB1, BB2, D2, F2, BB2, F2, E2, E3, E2, E3, G2, BB2, CS3, E2,
+    ],
     // 7: Blistering A7
-    [A2, A3, A2, A3, CS2, E2, G2, A2, A2, A3, G2, E2, CS2, E2, G2, A2],
+    [
+        A2, A3, A2, A3, CS2, E2, G2, A2, A2, A3, G2, E2, CS2, E2, G2, A2,
+    ],
 ];
 
 const FBOSS_BARS: [BarSlot; 40] = [
@@ -2249,7 +2534,9 @@ const CLEAR_P2: [[u8; 16]; 3] = [
 
 const CLEAR_BASS: [[u8; 16]; 3] = [
     SILENT_PAT,
-    [D2, D3, FS2, A2, D3, R, D2, R, G2, G3, B2, G2, A2, A3, G2, A2],
+    [
+        D2, D3, FS2, A2, D3, R, D2, R, G2, G3, B2, G2, A2, A3, G2, A2,
+    ],
     [D2, R, A2, R, D2, H, H, H, H, H, H, H, H, H, R, R],
 ];
 
@@ -2711,13 +2998,7 @@ impl ArpVoice {
     }
 
     #[inline(always)]
-    fn render(
-        &mut self,
-        dt: f32,
-        style: ArpStyle,
-        step_progress: f32,
-        lpf_a: f32,
-    ) -> (f32, f32) {
+    fn render(&mut self, dt: f32, style: ArpStyle, step_progress: f32, lpf_a: f32) -> (f32, f32) {
         if style == ArpStyle::Off || self.active_chord[0] == 0 {
             self.env *= 0.995;
             return (0.0, 0.0);
@@ -2742,7 +3023,11 @@ impl ArpVoice {
                 } else {
                     0.0
                 };
-                let p = if self.step_in_bar & 1 == 0 { -0.35 } else { 0.35 };
+                let p = if self.step_in_bar & 1 == 0 {
+                    -0.35
+                } else {
+                    0.35
+                };
                 (idx, env, 0.25, p)
             }
             ArpStyle::Shimmer32nd => {
@@ -2982,7 +3267,9 @@ impl DrumKit {
                 self.kick_phase = wrap_phase(self.kick_phase + freq * dt);
                 let body = fast_sin(self.kick_phase);
                 let click = if self.kick_time < 0.004 {
-                    self.lfsr_white.step_clock(14000.0, dt, false) * (1.0 - self.kick_time / 0.004) * 0.45
+                    self.lfsr_white.step_clock(14000.0, dt, false)
+                        * (1.0 - self.kick_time / 0.004)
+                        * 0.45
                 } else {
                     0.0
                 };
@@ -3005,7 +3292,9 @@ impl DrumKit {
                 self.tom_phase = wrap_phase(self.tom_phase + freq * dt);
                 let body = fast_sin(self.tom_phase) * 0.85 + nes_triangle(self.tom_phase) * 0.25;
                 let snap = if self.tom_time < 0.006 {
-                    self.lfsr_white.step_clock(12000.0, dt, false) * (1.0 - self.tom_time / 0.006) * 0.25
+                    self.lfsr_white.step_clock(12000.0, dt, false)
+                        * (1.0 - self.tom_time / 0.006)
+                        * 0.25
                 } else {
                     0.0
                 };
@@ -3312,8 +3601,10 @@ impl SfxInstance {
                 self.phase1 = wrap_phase(self.phase1 + f * dt);
                 self.phase2 = wrap_phase(self.phase2 + (f * 0.33 + 18.0) * dt);
                 let carrier = fast_sin(self.phase1);
-                let ring = 0.55 + 0.45 * antialiased_pulse(self.phase2, 0.25, (f * 0.33 + 18.0) * dt);
-                let sizzle = self.lfsr.step_clock(18000.0, dt, true) * (1.0 - (p * 1.6).min(1.0)) * 0.35;
+                let ring =
+                    0.55 + 0.45 * antialiased_pulse(self.phase2, 0.25, (f * 0.33 + 18.0) * dt);
+                let sizzle =
+                    self.lfsr.step_clock(18000.0, dt, true) * (1.0 - (p * 1.6).min(1.0)) * 0.35;
                 let env = (self.time / 0.010).min(1.0) * (1.0 - p * 0.85);
                 soft_limit((carrier * ring + sizzle) * 1.2) * env * 0.44
             }
@@ -3325,7 +3616,8 @@ impl SfxInstance {
                 let buzz = (antialiased_pulse(self.phase1, 0.25, f * dt)
                     + antialiased_pulse(self.phase2, 0.125, f * 1.07 * dt))
                     * 0.55;
-                let crunch = self.lfsr.step_clock(4800.0, dt, false) * (1.0 - (p * 1.8).min(1.0)) * 0.65;
+                let crunch =
+                    self.lfsr.step_clock(4800.0, dt, false) * (1.0 - (p * 1.8).min(1.0)) * 0.65;
                 soft_limit(buzz + crunch) * (inv * inv) * 0.46
             }
             SoundEffect::PlayerDeath => {
@@ -3342,7 +3634,9 @@ impl SfxInstance {
                     let f = 28.0 + 70.0 * einv * einv;
                     self.phase2 = wrap_phase(self.phase2 + f * dt);
                     let sub = fast_sin(self.phase2) * 0.72;
-                    let n = self.lfsr.step_clock(1400.0 + 6000.0 * einv * einv, dt, false);
+                    let n = self
+                        .lfsr
+                        .step_clock(1400.0 + 6000.0 * einv * einv, dt, false);
                     let alpha = lpf_alpha(300.0 + 2200.0 * einv, dt);
                     self.lp_state += (n - self.lp_state) * alpha;
                     soft_limit((sub + self.lp_state * 1.05) * 1.35) * (einv * einv) * 0.55
@@ -3698,7 +3992,11 @@ impl AudioEngine {
         let default_pan = match sfx {
             SoundEffect::VulcanShot | SoundEffect::Laser => {
                 self.shot_pan_toggle = !self.shot_pan_toggle;
-                if self.shot_pan_toggle { -0.14 } else { 0.14 }
+                if self.shot_pan_toggle {
+                    -0.14
+                } else {
+                    0.14
+                }
             }
             SoundEffect::Ricochet => -0.22,
             SoundEffect::SatelliteLock => 0.22,
@@ -3933,7 +4231,6 @@ impl AudioEngine {
             let enable_target = if self.music_enabled { 1.0 } else { 0.0 };
             self.music_enable_gain += (enable_target - self.music_enable_gain) * enable_ramp_coeff;
 
-
             // 2. Renderizado del Sintetizador Híbrido Natsume 2A03+
             let mut bgm_l = 0.0f32;
             let mut bgm_r = 0.0f32;
@@ -3983,7 +4280,8 @@ impl AudioEngine {
 
                         // Arpegio / Pad rítmico estéreo con envolvente gated
                         let (arp_l, arp_r) =
-                            self.arp.render(dt, song.arp_style, step_progress, arp_lpf_a);
+                            self.arp
+                                .render(dt, song.arp_style, step_progress, arp_lpf_a);
                         bgm_l += arp_l * song.arp_gain;
                         bgm_r += arp_r * song.arp_gain;
 

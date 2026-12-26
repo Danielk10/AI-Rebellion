@@ -9,11 +9,11 @@
 //! - Intro Splash Cinemática: Diamon Black - Powered by Rust.
 //! - HUD Limpio Superior SIN BOTONES VIRTUALES.
 
-use crate::boss::{Boss, BossId};
+use crate::boss::Boss;
 use crate::bullet::{Bullet, BulletType};
 use crate::enemy::{Enemy, Item, ItemType};
 use crate::level::{ObstacleStyle, StageObstacle, StagePhase, SwarmNest};
-use crate::player::{Player, WeaponType};
+use crate::player::Player;
 use crate::story::{self, DialogueBeat};
 use crate::ui::{self, Rect};
 
@@ -162,17 +162,27 @@ impl Renderer {
         let h_f = self.height as f32;
 
         let rel_vx = -self.scroll_vx / 160.0;
-        let rel_vy = if self.scroll_vy.abs() > 10.0 { -self.scroll_vy / 160.0 } else { 0.0 };
+        let rel_vy = if self.scroll_vy.abs() > 10.0 {
+            -self.scroll_vy / 160.0
+        } else {
+            0.0
+        };
 
         for s in self.stars.iter_mut() {
             s.x += rel_vx * s.speed * dt;
             s.y += rel_vy * s.speed * dt;
 
-            if s.x < 0.0 { s.x += w_f; }
-            else if s.x >= w_f { s.x -= w_f; }
+            if s.x < 0.0 {
+                s.x += w_f;
+            } else if s.x >= w_f {
+                s.x -= w_f;
+            }
 
-            if s.y < 0.0 { s.y += h_f; }
-            else if s.y >= h_f { s.y -= h_f; }
+            if s.y < 0.0 {
+                s.y += h_f;
+            } else if s.y >= h_f {
+                s.y -= h_f;
+            }
         }
 
         for p in self.particles.iter_mut() {
@@ -187,109 +197,30 @@ impl Renderer {
         (text.chars().count() as isize * 6 - 1) * scale.max(1) as isize
     }
 
-    pub fn draw_text_centered(&self, buffer: &mut [u32], text: &str, cx: isize, y: isize, color: u32, scale: usize) {
+    pub fn draw_text_centered(
+        &self,
+        buffer: &mut [u32],
+        text: &str,
+        cx: isize,
+        y: isize,
+        color: u32,
+        scale: usize,
+    ) {
         let x = cx - Self::text_width(text, scale) / 2;
         self.draw_simple_text(buffer, text, x, y, color, scale);
     }
 
-    pub fn draw_text_right(&self, buffer: &mut [u32], text: &str, right: isize, y: isize, color: u32, scale: usize) {
-        let x = right - Self::text_width(text, scale);
-        self.draw_simple_text(buffer, text, x, y, color, scale);
-    }
-
-    /// Fondo común de todos los menús: gradiente, rejilla táctica y líneas de barrido.
-    pub fn draw_menu_backdrop(&self, buffer: &mut [u32], timer: f32, accent: u32) {
-        let w = self.width as isize;
-        let h = self.height as isize;
-        buffer.fill(ui::BG_DEEP);
-
-        let band = 4usize;
-        for y in (0..h).step_by(band as usize) {
-            let t = (y as f32 / h.max(1) as f32).clamp(0.0, 1.0);
-            let col = Self::lerp_color(0xFF04070D, 0xFF0B1524, t);
-            self.draw_rect(buffer, 0, y, w as usize, band, col);
-        }
-
-        for y in (36..h).step_by(64) {
-            self.draw_rect(buffer, 0, y, w as usize, 1, 0x33142033);
-        }
-        for x in (48..w).step_by(72) {
-            self.draw_rect(buffer, x, 0, 1, h as usize, 0x22142033);
-        }
-
-        let sweep = ((timer * 42.0) as isize) % h.max(1);
-        self.draw_rect(buffer, 0, sweep, w as usize, 2, (accent & 0x00FF_FFFF) | 0x2200_0000);
-
-        // Esquinas de consola.
-        let c = accent;
-        self.draw_rect(buffer, 14, 14, 26, 2, c);
-        self.draw_rect(buffer, 14, 14, 2, 26, c);
-        self.draw_rect(buffer, w - 40, 14, 26, 2, c);
-        self.draw_rect(buffer, w - 16, 14, 2, 26, c);
-        self.draw_rect(buffer, 14, h - 16, 26, 2, c);
-        self.draw_rect(buffer, 14, h - 40, 2, 26, c);
-        self.draw_rect(buffer, w - 40, h - 16, 26, 2, c);
-        self.draw_rect(buffer, w - 16, h - 40, 2, 26, c);
-    }
-
-    fn draw_menu_header(&self, buffer: &mut [u32], timer: f32, title: &str, subtitle: &str, accent: u32) {
-        let w = self.width as isize;
-        self.draw_rect(buffer, 0, 0, w as usize, 44, 0xEE08101C);
-        self.draw_rect(buffer, 0, 43, w as usize, 1, accent);
-
-        let blink = (timer * 3.0).sin() > -0.1;
-        let dot = if blink { accent } else { 0xFF1E3A4A };
-        self.draw_circle(buffer, 24, 22, 4, dot);
-        self.draw_point_light(buffer, 24, 22, 12, accent, 0.55);
-        self.draw_simple_text(buffer, title, 38, 10, accent, 1);
-        self.draw_simple_text(buffer, subtitle, 38, 24, ui::TEXT_DIM, 1);
-
-        self.draw_circle(buffer, w - 176, 22, 3, ui::GREEN);
-        self.draw_simple_text(buffer, "SISTEMA ACTIVO", w - 166, 18, ui::GREEN, 1);
-    }
-
-    fn draw_menu_footer(&self, buffer: &mut [u32], text: &str, accent: u32) {
-        let w = self.width as isize;
-        let h = self.height as isize;
-        self.draw_rect(buffer, 24, h - 36, w as usize - 48, 1, 0x332A3A52);
-        self.draw_text_centered(buffer, text, w / 2, h - 26, ui::TEXT_DIM, 1);
-        self.draw_rect(buffer, 24, h - 36, 54, 2, accent);
-    }
-
-    pub fn draw_menu_panel(&self, buffer: &mut [u32], panel: Rect, accent: u32) {
-        self.draw_rect(buffer, panel.ix(), panel.iy(), panel.iw(), panel.ih(), ui::BG_PANEL);
-        self.draw_rect(buffer, panel.ix(), panel.iy(), panel.iw(), 2, accent);
-        self.draw_rect(buffer, panel.ix(), panel.iy() + panel.ih() as isize - 2, panel.iw(), 2, accent);
-        self.draw_rect(buffer, panel.ix(), panel.iy(), 2, panel.ih(), accent);
-        self.draw_rect(buffer, panel.ix() + panel.iw() as isize - 2, panel.iy(), 2, panel.ih(), accent);
-        self.draw_rect(buffer, panel.ix() + 4, panel.iy() + 4, panel.iw().saturating_sub(8), 1, 0x5536C7E8);
-    }
-
-    /// Botón único para todos los menús (mismo alto, borde, tipografía y jerarquía).
-    pub fn draw_menu_button(
+    pub fn draw_text_right(
         &self,
         buffer: &mut [u32],
-        r: Rect,
-        label: &str,
-        sub: Option<&str>,
-        accent: u32,
-        text_color: u32,
-        pulse: f32,
+        text: &str,
+        right: isize,
+        y: isize,
+        color: u32,
+        scale: usize,
     ) {
-        let border = Self::lerp_color(accent, 0xFFFFFFFF, (pulse * 0.35).clamp(0.0, 0.35));
-        self.draw_rect(buffer, r.ix(), r.iy(), r.iw(), r.ih(), ui::BG_BUTTON);
-        self.draw_rect(buffer, r.ix(), r.iy(), r.iw(), 2, border);
-        self.draw_rect(buffer, r.ix(), r.iy() + r.ih() as isize - 2, r.iw(), 2, accent);
-        self.draw_rect(buffer, r.ix(), r.iy(), 4, r.ih(), accent);
-        self.draw_rect(buffer, r.ix() + 4, r.iy() + 3, r.iw().saturating_sub(8), 1, 0x33FFFFFF);
-        self.draw_circle(buffer, r.ix() + 14, r.iy() + r.ih() as isize / 2, 2, accent);
-
-        if let Some(sub_text) = sub {
-            self.draw_text_centered(buffer, label, r.ix() + (r.iw() as isize) / 2, r.iy() + 8, text_color, 2);
-            self.draw_text_centered(buffer, sub_text, r.ix() + (r.iw() as isize) / 2, r.iy() + 30, ui::TEXT_DIM, 1);
-        } else {
-            self.draw_text_centered(buffer, label, r.ix() + (r.iw() as isize) / 2, r.text_y(2), text_color, 2);
-        }
+        let x = right - Self::text_width(text, scale);
+        self.draw_simple_text(buffer, text, x, y, color, scale);
     }
 
     /// Prólogo cinematográfico estilo Famicom (4 actos con arte vectorial y diálogo en español).
@@ -303,196 +234,73 @@ impl Renderer {
         self.draw_menu_backdrop(buffer, slide_elapsed, accent);
         self.draw_menu_panel(buffer, layout.frame, accent);
 
-        // Cabecera superior izquierda dentro del marco (evita el botón OMITIR)
-        let title_x = layout.art_box.ix();
-        let title_y = layout.frame.iy() + 8;
-        let act_tag = format!("ACTO {}/{} // {}", idx + 1, slides.len(), slide.title);
-        self.draw_simple_text(buffer, &act_tag, title_x, title_y, accent, 1);
-        self.draw_simple_text(buffer, slide.subtitle, title_x, title_y + 13, ui::TEXT_DIM, 1);
-
-        // Botón compacto OMITIR (misma área táctil que ui::PrologueLayout::skip_btn)
-        let skip = layout.skip_btn;
-        self.draw_rect(buffer, skip.ix(), skip.iy(), skip.iw(), skip.ih(), ui::BG_BUTTON);
-        self.draw_rect(buffer, skip.ix(), skip.iy(), skip.iw(), 2, ui::RED);
-        self.draw_rect(buffer, skip.ix(), skip.iy() + skip.ih() as isize - 2, skip.iw(), 2, ui::RED);
-        self.draw_rect(buffer, skip.ix(), skip.iy(), 3, skip.ih(), ui::RED);
-        self.draw_text_centered(buffer, "OMITIR >>", skip.cx() as isize, skip.text_y(1), ui::GOLD, 1);
+        let head = Rect::new(
+            layout.art_box.x,
+            layout.skip_btn.y,
+            layout.art_box.w - layout.skip_btn.w - 12.,
+            layout.skip_btn.h,
+        );
+        self.draw_simple_text(
+            buffer,
+            &format!("0{}   {}", idx + 1, slide.title),
+            head.ix(),
+            head.text_y(2),
+            accent,
+            2,
+        );
+        self.draw_menu_button(
+            buffer,
+            layout.skip_btn,
+            "OMITIR",
+            None,
+            ui::TEXT_DARK,
+            ui::TEXT,
+            0.,
+        );
 
         // Ilustración panorámica cinematográfica
         self.draw_prologue_art(buffer, slide.art, layout.art_box, slide_elapsed);
-        self.draw_rect(buffer, layout.art_box.ix(), layout.art_box.iy(), layout.art_box.iw(), 2, accent);
-        self.draw_rect(buffer, layout.art_box.ix(), layout.art_box.iy() + layout.art_box.ih() as isize - 2, layout.art_box.iw(), 2, accent);
-
         // Caja de transmisión con retrato y máquina de escribir
-        self.draw_dialogue_box(buffer, layout.dialogue_box, layout.portrait_box, &slide.beat, slide_elapsed);
-
-        // Indicadores de acto a la izquierda de next_btn
-        let dot_y = layout.next_btn.cy() as isize;
-        let mut dot_x = layout.art_box.ix() + 10;
-        for i in 0..slides.len() {
-            let active = i == idx;
-            let done = i < idx;
-            let c = if active { accent } else if done { ui::GREEN } else { ui::TEXT_DARK };
-            self.draw_circle(buffer, dot_x, dot_y, if active { 5 } else { 3 }, c);
-            if active {
-                self.draw_point_light(buffer, dot_x, dot_y, 12, accent, 0.55);
-            }
-            dot_x += 18;
-        }
-        let prog_bar_x = dot_x + 8;
-        let prog_bar_w = (layout.next_btn.ix() - prog_bar_x - 16).max(40) as usize;
-        let ratio = (slide_elapsed / slide.beat.duration.max(0.1)).clamp(0.0, 1.0);
-        self.draw_rect(buffer, prog_bar_x, dot_y - 2, prog_bar_w, 4, 0xFF1A2538);
-        self.draw_rect(buffer, prog_bar_x, dot_y - 2, (prog_bar_w as f32 * ratio) as usize, 4, accent);
-
-        // Botón SIGUIENTE / DESPLEGAR
-        let next = layout.next_btn;
-        let pulse = ((slide_elapsed * 4.5).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        let next_label = if idx + 1 >= slides.len() { "DESPLEGAR ▶" } else { "SIGUIENTE ▶" };
-        let border = Self::lerp_color(accent, 0xFFFFFFFF, pulse * 0.35);
-        self.draw_rect(buffer, next.ix(), next.iy(), next.iw(), next.ih(), ui::BG_BUTTON);
-        self.draw_rect(buffer, next.ix(), next.iy(), next.iw(), 2, border);
-        self.draw_rect(buffer, next.ix(), next.iy() + next.ih() as isize - 2, next.iw(), 2, accent);
-        self.draw_rect(buffer, next.ix(), next.iy(), 4, next.ih(), accent);
-        self.draw_text_centered(buffer, next_label, next.cx() as isize, next.text_y(1), 0xFFFFFFFF, 1);
-    }
-
-    /// Pantalla de configuración del Multijugador Bluetooth de 4 jugadores (RFCOMM).
-    pub fn render_multiplayer_menu(
-        &self,
-        buffer: &mut [u32],
-        timer: f32,
-        m:&crate::multiplayer::MultiplayerManager,
-    ) {
-        let is_host=m.is_host;
-        let local_player_id=m.local_player_id;
-        let layout = ui::MultiplayerLayout::new(self.width as f32, self.height as f32);
-        let panel = layout.panel;
-
-        self.draw_menu_backdrop(buffer, timer, ui::CYAN_SOFT);
-        self.draw_menu_header(
+        self.draw_dialogue_box(
             buffer,
-            timer,
-            "ENLACE MULTIJUGADOR",
-            "BLUETOOTH // 2 A 4 JUGADORES",
-            ui::CYAN_SOFT,
+            layout.dialogue_box,
+            layout.portrait_box,
+            &slide.beat,
+            slide_elapsed,
         );
-        self.draw_menu_panel(buffer, panel, ui::CYAN_SOFT);
 
-        self.draw_text_centered(buffer, "ESCUADRÓN DE ASALTO", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 12, ui::TEXT, 2);
-        self.draw_text_centered(buffer, m.status, panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 34, ui::TEXT_DIM, 1);
-
-        let host_accent = if is_host { ui::GREEN } else { ui::TEXT_DARK };
-        let client_accent = if !is_host { ui::CYAN } else { ui::TEXT_DARK };
-        let pulse = ((timer * 4.0).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        self.draw_menu_button(buffer, layout.host, "CREAR SALA", Some("ANFITRIÓN  //  ARNOLD"), host_accent, if is_host { 0xFFFFFFFF } else { ui::TEXT_DIM }, if is_host { pulse } else { 0.0 });
-        self.draw_menu_button(buffer, layout.client, "UNIRSE", Some(if is_host {"BUSCAR TELÉFONO VINCULADO"} else {m.device()}), client_accent, if !is_host { 0xFFFFFFFF } else { ui::TEXT_DIM }, 0.0);
-
-        for (i, slot) in layout.slots.iter().enumerate() {
-            let op = story::operator_profile(i as u8);
-            let selected = local_player_id as usize == i;
-            let col = op.accent;
-            let border = if selected { 0xFFFFFFFF } else { ui::TEXT_DARK };
-            let bg = if selected { 0xFF15283D } else { ui::BG_PANEL_INNER };
-            self.draw_rect(buffer, slot.ix(), slot.iy(), slot.iw(), slot.ih(), bg);
-            self.draw_rect(buffer, slot.ix(), slot.iy(), slot.iw(), 2, border);
-            self.draw_rect(buffer, slot.ix(), slot.iy() + slot.ih() as isize - 2, slot.iw(), 2, border);
-            self.draw_rect(buffer, slot.ix(), slot.iy(), 3, slot.ih(), col);
-
-            let tag = format!("P{} // {}", i + 1, op.callsign);
-            self.draw_simple_text(buffer, &tag, slot.ix() + 8, slot.iy() + 6, col, 1);
-            self.draw_simple_text(buffer, op.name, slot.ix() + 8, slot.iy() + 18, if selected { 0xFFFFFFFF } else { ui::TEXT }, 1);
-            let status = if selected { "TU OPERADOR" } else if m.connected_players[i] { "CONECTADO" } else { "DISPONIBLE" };
-            self.draw_simple_text(buffer, status, slot.ix() + 8, slot.iy() + 30, if selected { ui::GREEN } else { ui::TEXT_DIM }, 1);
-
-            // Especialidad compacta en la parte inferior de la tarjeta (sin salirse del recuadro)
-            let short_spec = op.specialty.split("//").next().unwrap_or(op.specialty).trim();
-            self.draw_simple_text(buffer, short_spec, slot.ix() + 8, slot.iy() + slot.ih() as isize - 14, ui::CYAN_SOFT, 1);
-
-            let preview_px = (slot.ix() + slot.iw() as isize - 24) as f32;
-            let preview_py = (slot.iy() + (slot.ih() as isize / 2) + 8) as f32;
-            let mut prev_p = Player::new(i as u8, preview_px, preview_py);
-            prev_p.anim_timer = timer + (i as f32) * 0.8;
-            prev_p.jetpack_active = true;
-            prev_p.facing_right = true;
-            self.draw_modern_commando_opts(buffer, &prev_p, 0.62, false, true);
+        let next = layout.next_btn;
+        let progress = (slide_elapsed / slide.beat.duration).clamp(0., 1.);
+        let span = (next.x - layout.art_box.x - 24.) / slides.len() as f32;
+        for i in 0..slides.len() {
+            let x = (layout.art_box.x + i as f32 * span) as isize;
+            let y = next.cy() as isize - 1;
+            let w = span as usize - 6;
+            self.draw_rect(buffer, x, y, w, 3, 0xff24354b);
+            let k = if i < idx {
+                1.
+            } else if i == idx {
+                progress
+            } else {
+                0.
+            };
+            self.draw_rect(buffer, x, y, (k * w as f32) as usize, 3, accent);
         }
-
-        self.draw_menu_button(buffer, layout.start, if is_host {"INICIAR PARTIDA"} else if m.waiting {"ESPERANDO"} else {"CONECTAR"}, Some(if is_host {"MÍNIMO DOS JUGADORES"} else {"INICIA EL ANFITRIÓN"}), ui::GREEN, ui::GREEN, pulse);
-        self.draw_menu_button(buffer, layout.back, "VOLVER", Some("MENÚ PRINCIPAL"), ui::RED, ui::GOLD, 0.0);
-
-        self.draw_text_centered(buffer, "P1 CREA LA SALA. LOS DEMÁS ELIGEN EL TELÉFONO DE P1 Y PLAZAS DISTINTAS.", panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
-        self.draw_menu_footer(buffer, "VINCULA LOS TELÉFONOS EN LOS AJUSTES DE ANDROID ANTES DE JUGAR", ui::CYAN_SOFT);
+        self.draw_menu_button(
+            buffer,
+            next,
+            if idx + 1 == slides.len() {
+                "DESPEGAR"
+            } else {
+                "SIGUIENTE"
+            },
+            None,
+            accent,
+            ui::TEXT,
+            0.5,
+        );
     }
 
-    /// Pantalla de Configuraciones (Música y Sonidos SFX) con el mismo lenguaje visual.
-    pub fn render_settings_menu(
-        &self,
-        buffer: &mut [u32],
-        timer: f32,
-        music_on: bool,
-        sfx_on: bool,
-    ) {
-        let layout = ui::SettingsLayout::new(self.width as f32, self.height as f32);
-        let panel = layout.panel;
-
-        self.draw_menu_backdrop(buffer, timer, ui::GOLD);
-        self.draw_menu_header(buffer, timer, "AJUSTES", "AUDIO", ui::GOLD);
-        self.draw_menu_panel(buffer, panel, ui::GOLD);
-
-        self.draw_text_centered(buffer, "AUDIO", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 16, ui::TEXT, 2);
-        self.draw_text_centered(buffer, "LOS CAMBIOS SE APLICAN AL INSTANTE", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 38, ui::TEXT_DIM, 1);
-
-        let music_col = if music_on { ui::GREEN } else { ui::RED };
-        let sfx_col = if sfx_on { ui::CYAN } else { ui::RED };
-        let music_sub = if music_on { "ENCENDIDA" } else { "APAGADA" };
-        let sfx_sub = if sfx_on { "ENCENDIDOS" } else { "APAGADOS" };
-        self.draw_menu_button(buffer, layout.music, "MÚSICA", Some(music_sub), music_col, music_col, 0.0);
-        self.draw_menu_button(buffer, layout.sfx, "EFECTOS", Some(sfx_sub), sfx_col, sfx_col, 0.0);
-        self.draw_menu_button(buffer, layout.back, "VOLVER", Some("GUARDAR Y SALIR"), ui::GOLD, ui::GOLD, 0.0);
-
-        self.draw_text_centered(buffer, "TOCA UN INTERRUPTOR PARA CAMBIAR SU ESTADO", panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
-        self.draw_menu_footer(buffer, "MÚSICA Y EFECTOS", ui::GOLD);
-    }
-
-    /// Menú de pausa superpuesto, con el mismo sistema de botones que el resto.
-    pub fn render_pause_menu(&self, buffer: &mut [u32], timer: f32, stage_num: u8, score: u32) {
-        let w = self.width as isize;
-        let h = self.height as isize;
-        let layout = ui::PauseLayout::new(self.width as f32, self.height as f32);
-        let panel = layout.panel;
-
-        self.draw_rect(buffer, 0, 0, w as usize, h as usize, 0xB804070E);
-        self.draw_menu_panel(buffer, panel, ui::CYAN);
-
-        self.draw_text_centered(buffer, "PAUSA TÁCTICA", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 14, ui::TEXT, 2);
-        let info = format!("SECTOR {} // PUNTOS {}", stage_num, score);
-        self.draw_text_centered(buffer, &info, panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 36, ui::CYAN_SOFT, 1);
-        self.draw_rect(buffer, panel.ix() + 24, panel.iy() + 50, panel.iw().saturating_sub(48), 1, 0xFF1E293B);
-        self.draw_rect(buffer, panel.ix() + 24, panel.iy() + 50, 72, 2, ui::CYAN);
-        // Recordatorio compacto de controles multi-táctiles reales
-        self.draw_text_centered(buffer, "DEDO 1: MOVER + AUTO-DISPARO", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 60, ui::TEXT_DIM, 1);
-        self.draw_text_centered(buffer, "DEDO 2: FLICK 180° // ARRASTRE SAT // 2X EMP", panel.ix() + (panel.iw() as isize) / 2, panel.iy() + 74, ui::GOLD, 1);
-
-        let pulse = ((timer * 4.0).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        self.draw_menu_button(buffer, layout.resume, if self.team_host==Some(false) {"ESPERANDO A P1"} else {"CONTINUAR"}, Some("VOLVER A LA MISIÓN"), ui::GREEN, ui::GREEN, pulse);
-        if self.team_host.is_none() { self.draw_menu_button(buffer, layout.settings, "AJUSTES", Some("AUDIO"), ui::CYAN, ui::CYAN, 0.0);
-        } else {
-            self.draw_text_centered(buffer,"EL ANFITRIÓN REANUDA LA PARTIDA",panel.cx() as isize,layout.settings.text_y(1),ui::GOLD,1);
-        }
-        self.draw_menu_button(buffer, layout.menu, "MENÚ PRINCIPAL", Some("SALIR DEL COMBATE"), ui::RED, ui::GOLD, 0.0);
-
-        self.draw_text_centered(buffer, if self.team_host.is_some() {"SALIR CIERRA LA SALA PARA TODOS"} else {"TOCA [X] O ATRÁS PARA REANUDAR"}, panel.ix() + (panel.iw() as isize) / 2, layout.hint.iy(), ui::TEXT_DIM, 1);
-
-        // Mismo botón que el HUD, ahora como cierre rápido [X].
-        let close = ui::pause_button(self.width as f32);
-        self.draw_rect(buffer, close.ix(), close.iy(), close.iw(), close.ih(), 0xEE101C2E);
-        self.draw_rect(buffer, close.ix(), close.iy(), close.iw(), 2, ui::RED);
-        self.draw_rect(buffer, close.ix(), close.iy() + close.ih() as isize - 2, close.iw(), 2, ui::RED);
-        self.draw_text_centered(buffer, "X", close.ix() + (close.iw() as isize) / 2, close.text_y(2), ui::RED, 2);
-    }
-
-    /// Renderiza obstáculos estructurales 2.5D colisionables del escenario según bioma.
     pub fn draw_stage_obstacle(&self, buffer: &mut [u32], obs: &StageObstacle) {
         let ox = (obs.x - obs.width * 0.5) as isize;
         let oy = (obs.y - obs.height * 0.5) as isize;
@@ -500,31 +308,72 @@ impl Renderer {
         let oh = obs.height as usize;
 
         let (top_col, bot_col, hi_col, lo_col, side_col, core_col) = match obs.style {
-            ObstacleStyle::SteelGirder => (0xFF3A485E, 0xFF1A2433, 0xFF94A3B8, 0xFF0A0F18, 0xFF0D1420, 0xFF00E5FF),
-            ObstacleStyle::SmeltingPress => (0xFF5C2816, 0xFF281008, 0xFFFF8800, 0xFF120602, 0xFF170804, 0xFFFFCC00),
-            ObstacleStyle::MarsCanyonRock => (0xFF8C3216, 0xFF421408, 0xFFEA580C, 0xFF1F0803, 0xFF2B0B04, 0xFFFF5500),
-            ObstacleStyle::CryoIcePillar => (0xFF157699, 0xFF073245, 0xFFA5F3FC, 0xFF031822, 0xFF042230, 0xFF00FFFF),
-            ObstacleStyle::SolarShield => (0xFF78350F, 0xFF361704, 0xFFFDE047, 0xFF170801, 0xFF210C02, 0xFFFFEE55),
-            ObstacleStyle::MethaneTank => (0xFF544720, 0xFF261F0C, 0xFFFACC15, 0xFF100C04, 0xFF181408, 0xFF39FF14),
-            ObstacleStyle::ArmadaBulkhead => (0xFF362666, 0xFF181030, 0xFFA855F7, 0xFF090614, 0xFF0E091E, 0xFFFF007F),
-            ObstacleStyle::QuantumMonolith => (0xFF1B1433, 0xFF080614, 0xFFFF0055, 0xFF030208, 0xFF05040C, 0xFF00F0FF),
+            ObstacleStyle::SteelGirder => (
+                0xFF3A485E, 0xFF1A2433, 0xFF94A3B8, 0xFF0A0F18, 0xFF0D1420, 0xFF00E5FF,
+            ),
+            ObstacleStyle::SmeltingPress => (
+                0xFF5C2816, 0xFF281008, 0xFFFF8800, 0xFF120602, 0xFF170804, 0xFFFFCC00,
+            ),
+            ObstacleStyle::MarsCanyonRock => (
+                0xFF8C3216, 0xFF421408, 0xFFEA580C, 0xFF1F0803, 0xFF2B0B04, 0xFFFF5500,
+            ),
+            ObstacleStyle::CryoIcePillar => (
+                0xFF157699, 0xFF073245, 0xFFA5F3FC, 0xFF031822, 0xFF042230, 0xFF00FFFF,
+            ),
+            ObstacleStyle::SolarShield => (
+                0xFF78350F, 0xFF361704, 0xFFFDE047, 0xFF170801, 0xFF210C02, 0xFFFFEE55,
+            ),
+            ObstacleStyle::MethaneTank => (
+                0xFF544720, 0xFF261F0C, 0xFFFACC15, 0xFF100C04, 0xFF181408, 0xFF39FF14,
+            ),
+            ObstacleStyle::ArmadaBulkhead => (
+                0xFF362666, 0xFF181030, 0xFFA855F7, 0xFF090614, 0xFF0E091E, 0xFFFF007F,
+            ),
+            ObstacleStyle::QuantumMonolith => (
+                0xFF1B1433, 0xFF080614, 0xFFFF0055, 0xFF030208, 0xFF05040C, 0xFF00F0FF,
+            ),
         };
 
         // Sombra suave proyectada y cara lateral/inferior extruida en 2.5D
-        self.draw_shadow_ellipse(buffer, obs.x + 5.0, obs.y + 7.0, obs.width * 0.56, obs.height * 0.54, 0.44);
+        self.draw_shadow_ellipse(
+            buffer,
+            obs.x + 5.0,
+            obs.y + 7.0,
+            obs.width * 0.56,
+            obs.height * 0.54,
+            0.44,
+        );
         self.draw_rect(buffer, ox + 5, oy + 5, ow, oh, side_col);
 
         // Detalles morfológicos en 2.5D según el estilo de obstáculo
         match obs.style {
             ObstacleStyle::SteelGirder => {
-                self.draw_beveled_panel(buffer, ox, oy, ow, oh, top_col, bot_col, hi_col, lo_col, 0);
+                self.draw_beveled_panel(
+                    buffer, ox, oy, ow, oh, top_col, bot_col, hi_col, lo_col, 0,
+                );
                 // Celosía reticulada Warren con cruces metálicas biseladas
                 let step = 24;
                 for gy in (4..oh.saturating_sub(step)).step_by(step) {
                     let y0 = oy + gy as isize;
                     let y1 = y0 + step as isize;
-                    self.draw_aa_capsule(buffer, ox as f32 + 5.0, y0 as f32, (ox + ow as isize - 5) as f32, y1 as f32, 1.4, 0xFFC74C0C);
-                    self.draw_aa_capsule(buffer, (ox + ow as isize - 5) as f32, y0 as f32, ox as f32 + 5.0, y1 as f32, 1.4, 0xFFE66A24);
+                    self.draw_aa_capsule(
+                        buffer,
+                        ox as f32 + 5.0,
+                        y0 as f32,
+                        (ox + ow as isize - 5) as f32,
+                        y1 as f32,
+                        1.4,
+                        0xFFC74C0C,
+                    );
+                    self.draw_aa_capsule(
+                        buffer,
+                        (ox + ow as isize - 5) as f32,
+                        y0 as f32,
+                        ox as f32 + 5.0,
+                        y1 as f32,
+                        1.4,
+                        0xFFE66A24,
+                    );
                 }
                 for &(rx, ry) in &[
                     (ox + 5, oy + 5),
@@ -536,14 +385,38 @@ impl Renderer {
                 }
             }
             ObstacleStyle::SmeltingPress => {
-                self.draw_beveled_panel(buffer, ox, oy, ow, oh, top_col, bot_col, hi_col, lo_col, 0);
+                self.draw_beveled_panel(
+                    buffer, ox, oy, ow, oh, top_col, bot_col, hi_col, lo_col, 0,
+                );
                 let pw = (ow / 3).max(8);
                 let px = ox + (ow as isize - pw as isize) / 2;
-                self.draw_rect_hgrad(buffer, px, oy + 4, pw, oh.saturating_sub(8), 0xFF94A3B8, 0xFF334155);
-                self.draw_rect(buffer, px + 2, oy + 4, pw.saturating_sub(4), oh.saturating_sub(8), 0xFFFF6600);
+                self.draw_rect_hgrad(
+                    buffer,
+                    px,
+                    oy + 4,
+                    pw,
+                    oh.saturating_sub(8),
+                    0xFF94A3B8,
+                    0xFF334155,
+                );
+                self.draw_rect(
+                    buffer,
+                    px + 2,
+                    oy + 4,
+                    pw.saturating_sub(4),
+                    oh.saturating_sub(8),
+                    0xFFFF6600,
+                );
                 for ry in (6..oh.saturating_sub(6)).step_by(12) {
                     self.draw_rect(buffer, ox + 3, oy + ry as isize, 5, 3, 0xFFFFCC00);
-                    self.draw_rect(buffer, ox + ow as isize - 8, oy + ry as isize, 5, 3, 0xFFFFCC00);
+                    self.draw_rect(
+                        buffer,
+                        ox + ow as isize - 8,
+                        oy + ry as isize,
+                        5,
+                        3,
+                        0xFFFFCC00,
+                    );
                 }
             }
             ObstacleStyle::MarsCanyonRock => {
@@ -560,10 +433,23 @@ impl Renderer {
                     (fx - hw, fy + hh * 0.20),
                 ];
                 self.draw_poly(buffer, &poly, bot_col);
-                self.draw_poly(buffer, &[poly[0], poly[1], (fx + hw * 0.15, fy - hh * 0.1), poly[5]], top_col);
-                self.draw_aa_capsule(buffer, poly[0].0, poly[0].1, poly[1].0, poly[1].1, 1.3, hi_col);
+                self.draw_poly(
+                    buffer,
+                    &[poly[0], poly[1], (fx + hw * 0.15, fy - hh * 0.1), poly[5]],
+                    top_col,
+                );
+                self.draw_aa_capsule(
+                    buffer, poly[0].0, poly[0].1, poly[1].0, poly[1].1, 1.3, hi_col,
+                );
                 for ry in (10..oh.saturating_sub(8)).step_by(14) {
-                    self.draw_rect(buffer, ox + 6, oy + ry as isize, ow.saturating_sub(14), 4, 0xFF9A3412);
+                    self.draw_rect(
+                        buffer,
+                        ox + 6,
+                        oy + ry as isize,
+                        ow.saturating_sub(14),
+                        4,
+                        0xFF9A3412,
+                    );
                 }
             }
             ObstacleStyle::CryoIcePillar => {
@@ -580,17 +466,53 @@ impl Renderer {
                     (fx - hw * 0.95, fy - hh * 0.42),
                 ];
                 self.draw_poly(buffer, &crystal, bot_col);
-                self.draw_poly(buffer, &[crystal[0], (fx, fy + hh * 0.4), crystal[4], crystal[5]], top_col);
-                self.draw_aa_capsule(buffer, crystal[0].0, crystal[0].1, crystal[5].0, crystal[5].1, 1.2, 0xFFE0F2FE);
-                self.draw_rect(buffer, fx as isize - 2, oy + 6, 4, oh.saturating_sub(12), core_col);
+                self.draw_poly(
+                    buffer,
+                    &[crystal[0], (fx, fy + hh * 0.4), crystal[4], crystal[5]],
+                    top_col,
+                );
+                self.draw_aa_capsule(
+                    buffer,
+                    crystal[0].0,
+                    crystal[0].1,
+                    crystal[5].0,
+                    crystal[5].1,
+                    1.2,
+                    0xFFE0F2FE,
+                );
+                self.draw_rect(
+                    buffer,
+                    fx as isize - 2,
+                    oy + 6,
+                    4,
+                    oh.saturating_sub(12),
+                    core_col,
+                );
             }
             ObstacleStyle::SolarShield => {
-                self.draw_beveled_panel(buffer, ox, oy, ow, oh, top_col, bot_col, hi_col, lo_col, 0);
+                self.draw_beveled_panel(
+                    buffer, ox, oy, ow, oh, top_col, bot_col, hi_col, lo_col, 0,
+                );
                 for rx in (8..ow.saturating_sub(8)).step_by(16) {
-                    self.draw_rect_vgrad(buffer, ox + rx as isize, oy + 4, 10, oh.saturating_sub(8), 0xFFFDE047, 0xFFB45309);
+                    self.draw_rect_vgrad(
+                        buffer,
+                        ox + rx as isize,
+                        oy + 4,
+                        10,
+                        oh.saturating_sub(8),
+                        0xFFFDE047,
+                        0xFFB45309,
+                    );
                 }
                 for ry in (10..oh.saturating_sub(8)).step_by(16) {
-                    self.draw_rect(buffer, ox + 4, oy + ry as isize, ow.saturating_sub(8), 2, 0xFF451A03);
+                    self.draw_rect(
+                        buffer,
+                        ox + 4,
+                        oy + ry as isize,
+                        ow.saturating_sub(8),
+                        2,
+                        0xFF451A03,
+                    );
                 }
             }
             ObstacleStyle::MethaneTank => {
@@ -599,24 +521,53 @@ impl Renderer {
                 self.draw_rect(buffer, ox, oy + oh as isize - 3, ow, 3, lo_col);
                 let tube_x = ox + (ow as isize / 2) - 4;
                 self.draw_rect(buffer, tube_x, oy + 6, 8, oh.saturating_sub(12), 0xFF0E1B0A);
-                self.draw_rect(buffer, tube_x + 2, oy + 8, 4, oh.saturating_sub(16), 0xFF39FF14);
+                self.draw_rect(
+                    buffer,
+                    tube_x + 2,
+                    oy + 8,
+                    4,
+                    oh.saturating_sub(16),
+                    0xFF39FF14,
+                );
                 for ry in (12..oh.saturating_sub(10)).step_by(20) {
-                    self.draw_rect(buffer, ox + 2, oy + ry as isize, ow.saturating_sub(4), 2, 0xFF1E170A);
+                    self.draw_rect(
+                        buffer,
+                        ox + 2,
+                        oy + ry as isize,
+                        ow.saturating_sub(4),
+                        2,
+                        0xFF1E170A,
+                    );
                 }
             }
             ObstacleStyle::ArmadaBulkhead => {
-                self.draw_beveled_panel(buffer, ox, oy, ow, oh, top_col, bot_col, hi_col, lo_col, 0);
+                self.draw_beveled_panel(
+                    buffer, ox, oy, ow, oh, top_col, bot_col, hi_col, lo_col, 0,
+                );
                 for ry in (8..oh.saturating_sub(8)).step_by(16) {
-                    self.draw_rect(buffer, ox + 5, oy + ry as isize, ow.saturating_sub(10), 2, 0xFFFF007F);
+                    self.draw_rect(
+                        buffer,
+                        ox + 5,
+                        oy + ry as isize,
+                        ow.saturating_sub(10),
+                        2,
+                        0xFFFF007F,
+                    );
                     self.draw_circle(buffer, ox + 7, oy + ry as isize + 1, 2, 0xFF00F0FF);
                 }
             }
             ObstacleStyle::QuantumMonolith => {
-                self.draw_beveled_panel(buffer, ox, oy, ow, oh, top_col, bot_col, hi_col, lo_col, 0);
+                self.draw_beveled_panel(
+                    buffer, ox, oy, ow, oh, top_col, bot_col, hi_col, lo_col, 0,
+                );
                 let cx = ox + (ow / 2) as isize;
                 self.draw_rect(buffer, cx - 1, oy + 4, 2, oh.saturating_sub(8), 0xFF00F0FF);
                 for ry in (8..oh.saturating_sub(8)).step_by(14) {
-                    let gw = if (ry / 14) % 2 == 0 { ow.saturating_sub(14) } else { ow.saturating_sub(22) };
+                    let gw = if (ry / 14) % 2 == 0 {
+                        ow.saturating_sub(14)
+                    } else {
+                        ow.saturating_sub(22)
+                    };
                     let gx = ox + (ow as isize - gw as isize) / 2;
                     self.draw_rect(buffer, gx, oy + ry as isize, gw, 2, 0xFFFF0055);
                 }
@@ -637,7 +588,14 @@ impl Renderer {
 
     /// Dibuja la letra o sigla vectorial en relieve (sombra, halo y frente blanco)
     /// para cajas de power-up sin usar fuente pixelada ni rótulos inferiores.
-    fn draw_powerup_letter(&self, buffer: &mut [u32], letter: &str, cx: f32, cy: f32, glow_col: u32) {
+    fn draw_powerup_letter(
+        &self,
+        buffer: &mut [u32],
+        letter: &str,
+        cx: f32,
+        cy: f32,
+        glow_col: u32,
+    ) {
         let mut draw_glyph = |ox: f32, oy: f32, stroke: f32, col: u32| {
             let x = cx + ox;
             let y = cy + oy;
@@ -786,17 +744,45 @@ impl Renderer {
         // Abrazaderas metálicas laterales izquierda/derecha
         for &sgn in &[-1.0f32, 1.0] {
             let clamp_x = ix + sgn * (hw - 1.5);
-            self.draw_aa_capsule(buffer, clamp_x, iy - 4.5, clamp_x, iy + 4.5, 2.2, 0xFF0F172A);
-            self.draw_aa_capsule(buffer, clamp_x - sgn * 0.5, iy - 3.5, clamp_x - sgn * 0.5, iy + 3.5, 1.1, 0xFFE2E8F0);
+            self.draw_aa_capsule(
+                buffer,
+                clamp_x,
+                iy - 4.5,
+                clamp_x,
+                iy + 4.5,
+                2.2,
+                0xFF0F172A,
+            );
+            self.draw_aa_capsule(
+                buffer,
+                clamp_x - sgn * 0.5,
+                iy - 3.5,
+                clamp_x - sgn * 0.5,
+                iy + 3.5,
+                1.1,
+                0xFFE2E8F0,
+            );
         }
 
         // Cantos metálicos especulares arriba y oscuros abajo
-        self.draw_aa_capsule(buffer, hex[0].0, hex[0].1, hex[1].0, hex[1].1, 1.1, 0xFFF1F5F9);
-        self.draw_aa_capsule(buffer, hex[5].0, hex[5].1, hex[0].0, hex[0].1, 0.95, 0xFFCBD5E1);
-        self.draw_aa_capsule(buffer, hex[1].0, hex[1].1, hex[2].0, hex[2].1, 0.95, 0xFF94A3B8);
-        self.draw_aa_capsule(buffer, hex[2].0, hex[2].1, hex[3].0, hex[3].1, 1.0, 0xFF070B14);
-        self.draw_aa_capsule(buffer, hex[3].0, hex[3].1, hex[4].0, hex[4].1, 1.0, 0xFF070B14);
-        self.draw_aa_capsule(buffer, hex[4].0, hex[4].1, hex[5].0, hex[5].1, 1.0, 0xFF0D1422);
+        self.draw_aa_capsule(
+            buffer, hex[0].0, hex[0].1, hex[1].0, hex[1].1, 1.1, 0xFFF1F5F9,
+        );
+        self.draw_aa_capsule(
+            buffer, hex[5].0, hex[5].1, hex[0].0, hex[0].1, 0.95, 0xFFCBD5E1,
+        );
+        self.draw_aa_capsule(
+            buffer, hex[1].0, hex[1].1, hex[2].0, hex[2].1, 0.95, 0xFF94A3B8,
+        );
+        self.draw_aa_capsule(
+            buffer, hex[2].0, hex[2].1, hex[3].0, hex[3].1, 1.0, 0xFF070B14,
+        );
+        self.draw_aa_capsule(
+            buffer, hex[3].0, hex[3].1, hex[4].0, hex[4].1, 1.0, 0xFF070B14,
+        );
+        self.draw_aa_capsule(
+            buffer, hex[4].0, hex[4].1, hex[5].0, hex[5].1, 1.0, 0xFF0D1422,
+        );
 
         // 3. Lente circular acristalado de plasma interior (tipo gema / módulo de poder)
         let lens_r = hr * 0.78;
@@ -871,20 +857,26 @@ impl Renderer {
             (nx - r * 1.12, ny + r * 0.34),
         ];
         self.draw_poly(buffer, &rock_pts, rim_dark);
-        let lit_rim = [
-            rock_pts[0],
-            rock_pts[1],
-            rock_pts[2],
-            rock_pts[3],
-            (nx, ny),
-        ];
+        let lit_rim = [rock_pts[0], rock_pts[1], rock_pts[2], rock_pts[3], (nx, ny)];
         self.draw_poly(buffer, &lit_rim, outer);
-        self.draw_aa_capsule(buffer, rock_pts[1].0, rock_pts[1].1, rock_pts[2].0, rock_pts[2].1, 1.3, rim_hi);
+        self.draw_aa_capsule(
+            buffer,
+            rock_pts[1].0,
+            rock_pts[1].1,
+            rock_pts[2].0,
+            rock_pts[2].1,
+            1.3,
+            rim_hi,
+        );
 
         // Boca oscura profunda de la cueva / brecha con brillo interior del enjambre
         self.draw_aa_circle(buffer, nx, ny, r * 0.70, 0xFF02040A, rim_dark, 2.0);
         if nest.spawn_remaining > 0 {
-            let warn = if nest.telegraph > 0.0 { 0.45 + pulse * 0.35 } else { 0.30 };
+            let warn = if nest.telegraph > 0.0 {
+                0.45 + pulse * 0.35
+            } else {
+                0.30
+            };
             self.draw_volumetric_light(buffer, nx, ny, r * 1.15, glow_col, warn);
             // Pequeños ojos luminosos del enjambre asomando desde la oscuridad de la cueva
             for e_i in 0..3 {
@@ -893,6 +885,47 @@ impl Renderer {
                 let ey = ny + ang.sin() * (r * 0.28);
                 self.draw_circle(buffer, ex as isize, ey as isize, 2, glow_col);
                 self.draw_circle(buffer, ex as isize, ey as isize, 1, 0xFFFFFFFF);
+            }
+        }
+        // Compuertas hidráulicas en hangares, mandíbulas de hielo en Europa.
+        let open = (1. - nest.telegraph / 0.52).clamp(0., 1.);
+        for side in [-1., 1.] {
+            let edge = ny + side * (1. + 15. * open);
+            let rim = ny + side * 23.;
+            self.draw_poly(
+                buffer,
+                &[
+                    (nx - 21., rim),
+                    (nx + 20., rim),
+                    (nx + 16., edge),
+                    (nx - 16., edge),
+                ],
+                outer,
+            );
+            self.draw_aa_capsule(buffer, nx - 15., edge, nx + 15., edge, 1., rim_hi);
+            for i in -1..=1 {
+                let x = nx + 10. * i as f32;
+                if nest.biome_stage == 4 {
+                    self.draw_poly(
+                        buffer,
+                        &[(x - 4., edge), (x + 2., edge - side * 6.), (x + 4., edge)],
+                        rim_hi,
+                    );
+                } else {
+                    self.draw_aa_capsule(
+                        buffer,
+                        x,
+                        edge + side * 2.,
+                        x + 3.,
+                        edge + side * 5.,
+                        1.4,
+                        if nest.spawn_remaining > 0 {
+                            glow_col
+                        } else {
+                            rim_dark
+                        },
+                    );
+                }
             }
         }
         // Barra discreta de daño si el jugador dispara a la cueva para sellarla
@@ -935,24 +968,7 @@ impl Renderer {
         // 1. Escenario multidireccional lineal continuo (Tierra, Planetas, Lunas y Espacio)
         self.render_route(buffer, stage_num, inside_chamber);
 
-        // 2. Campo de estrellas reactivo al desplazamiento lineal 2D continuo (horizontal y vertical)
-        let show_stars = !inside_chamber
-            && stage_num != 2
-            && !(stage_num == 4 && self.scroll_y > 1400.0);
-
-        if show_stars {
-            for s in self.stars.iter() {
-                let px = s.x as usize;
-                let py = s.y as usize;
-                if px < w && py < h {
-                    let col = 0xFF000000 | ((s.brightness as u32) << 16) | ((s.brightness as u32) << 8) | (s.brightness as u32);
-                    buffer[py * w + px] = col;
-                    if s.size > 1 && px + 1 < w {
-                        buffer[py * w + px + 1] = col;
-                    }
-                }
-            }
-        }
+        // 2. Las estrellas se pintan dentro del cielo de cada escenario, detrás de la escena.
 
         // 3. Obstáculos físicos y cuevas/brechas de enjambres IA del escenario
         for obs in obstacles.iter() {
@@ -982,7 +998,14 @@ impl Renderer {
                     let beam_hw = (beam_w / 2) as isize;
                     let beam_hh = (beam_h / 2) as isize;
                     self.draw_rect(buffer, bx - beam_hw, by - beam_hh, beam_w, beam_h, b.color);
-                    self.draw_rect(buffer, bx - beam_hw + 4, by - beam_hh + 2, beam_w.saturating_sub(8), beam_h.saturating_sub(4), 0xFFFFFFFF);
+                    self.draw_rect(
+                        buffer,
+                        bx - beam_hw + 4,
+                        by - beam_hh + 2,
+                        beam_w.saturating_sub(8),
+                        beam_h.saturating_sub(4),
+                        0xFFFFFFFF,
+                    );
                     self.draw_point_light(buffer, bx, by, beam_w + 8, b.color, 0.45);
                 }
                 BulletType::SpreadWave => {
@@ -991,9 +1014,34 @@ impl Renderer {
                     self.draw_point_light(buffer, bx, by, r + 14, b.color, 0.35);
                 }
                 BulletType::HomingMissile => {
-                    self.draw_rect(buffer, bx - 10, by - 4, 20, 8, b.color);
-                    self.draw_rect(buffer, bx - 14, by - 2, 4, 4, 0xFFFF6600);
-                    self.draw_point_light(buffer, bx - 14, by, 16, 0xFFFF6600, 0.5);
+                    let v = b.vx.hypot(b.vy).max(1.);
+                    let (dx, dy) = (b.vx / v, b.vy / v);
+                    let pt = |u: f32, l: f32| (b.x + u * dx - l * dy, b.y + u * dy + l * dx);
+                    let tail = pt(-9., 0.);
+                    let glow = pt(-23. - (b.age * 41.).sin() * 3., 0.);
+                    self.draw_aa_capsule(buffer, tail.0, tail.1, glow.0, glow.1, 2., 0xffff6738);
+                    self.draw_poly(
+                        buffer,
+                        &[pt(12., 0.), pt(-9., -5.), pt(-6., 0.), pt(-9., 5.)],
+                        b.color,
+                    );
+                    self.draw_aa_capsule(
+                        buffer,
+                        tail.0,
+                        tail.1,
+                        b.x + dx * 5.,
+                        b.y + dy * 5.,
+                        1.6,
+                        0xffecfaff,
+                    );
+                    self.draw_point_light(
+                        buffer,
+                        tail.0 as isize,
+                        tail.1 as isize,
+                        13,
+                        0xffff7928,
+                        0.42,
+                    );
                 }
                 BulletType::BioAcid => {
                     self.draw_circle(buffer, bx, by, r + 2, 0xFF39FF14);
@@ -1010,8 +1058,24 @@ impl Renderer {
                     let tip_y = b.y + uy * len;
                     let tail_x = b.x - ux * (len * 0.85);
                     let tail_y = b.y - uy * (len * 0.85);
-                    self.draw_aa_capsule(buffer, tail_x, tail_y, tip_x, tip_y, (b.radius * 0.55).max(2.6), 0xFF00FFAA);
-                    self.draw_aa_circle(buffer, b.x, b.y, (b.radius * 0.65).max(3.0), 0xFFFFFFFF, 0xFF00E5FF, 1.4);
+                    self.draw_aa_capsule(
+                        buffer,
+                        tail_x,
+                        tail_y,
+                        tip_x,
+                        tip_y,
+                        (b.radius * 0.55).max(2.6),
+                        0xFF00FFAA,
+                    );
+                    self.draw_aa_circle(
+                        buffer,
+                        b.x,
+                        b.y,
+                        (b.radius * 0.65).max(3.0),
+                        0xFFFFFFFF,
+                        0xFF00E5FF,
+                        1.4,
+                    );
                     self.draw_point_light(buffer, bx, by, r + 14, 0xFF00FFCC, 0.42);
                 }
                 BulletType::GravityOrb => {
@@ -1019,7 +1083,15 @@ impl Renderer {
                     let pulse = 1.0 + (self.anim_time * 10.0).sin() * 0.18;
                     let outer_r = (b.radius * 1.45 * pulse).max(7.0);
                     self.draw_aa_circle(buffer, b.x, b.y, outer_r, 0x559333EA, 0xFFFF3388, 1.6);
-                    self.draw_aa_circle(buffer, b.x, b.y, (b.radius * 0.72).max(4.0), 0xFF080014, 0xFF00F0FF, 1.4);
+                    self.draw_aa_circle(
+                        buffer,
+                        b.x,
+                        b.y,
+                        (b.radius * 0.72).max(4.0),
+                        0xFF080014,
+                        0xFF00F0FF,
+                        1.4,
+                    );
                     self.draw_volumetric_light(buffer, b.x, b.y, outer_r + 14.0, 0xFFA855F7, 0.52);
                 }
                 BulletType::EnemyLaser => {
@@ -1028,8 +1100,24 @@ impl Renderer {
                     let ux = b.vx / speed;
                     let uy = b.vy / speed;
                     let half_l = (b.radius * 3.0).max(15.0);
-                    self.draw_aa_capsule(buffer, b.x - ux * half_l, b.y - uy * half_l, b.x + ux * half_l, b.y + uy * half_l, (b.radius * 0.65).max(3.0), 0xFFFF1A40);
-                    self.draw_aa_capsule(buffer, b.x - ux * (half_l * 0.75), b.y - uy * (half_l * 0.75), b.x + ux * (half_l * 0.75), b.y + uy * (half_l * 0.75), 1.4, 0xFFFFFFFF);
+                    self.draw_aa_capsule(
+                        buffer,
+                        b.x - ux * half_l,
+                        b.y - uy * half_l,
+                        b.x + ux * half_l,
+                        b.y + uy * half_l,
+                        (b.radius * 0.65).max(3.0),
+                        0xFFFF1A40,
+                    );
+                    self.draw_aa_capsule(
+                        buffer,
+                        b.x - ux * (half_l * 0.75),
+                        b.y - uy * (half_l * 0.75),
+                        b.x + ux * (half_l * 0.75),
+                        b.y + uy * (half_l * 0.75),
+                        1.4,
+                        0xFFFFFFFF,
+                    );
                     self.draw_point_light(buffer, bx, by, r + 16, 0xFFFF2244, 0.45);
                 }
                 BulletType::EnemyHoming => {
@@ -1039,9 +1127,32 @@ impl Renderer {
                     let uy = b.vy / speed;
                     let tail_x = b.x - ux * 13.0;
                     let tail_y = b.y - uy * 13.0;
-                    self.draw_aa_capsule(buffer, tail_x, tail_y, b.x + ux * 8.0, b.y + uy * 8.0, 3.2, 0xFFFF5500);
-                    self.draw_aa_circle(buffer, b.x + ux * 5.0, b.y + uy * 5.0, 3.0, 0xFFFFFFFF, 0xFFFFD700, 1.2);
-                    self.draw_point_light(buffer, tail_x as isize, tail_y as isize, 14, 0xFFFF6600, 0.5);
+                    self.draw_aa_capsule(
+                        buffer,
+                        tail_x,
+                        tail_y,
+                        b.x + ux * 8.0,
+                        b.y + uy * 8.0,
+                        3.2,
+                        0xFFFF5500,
+                    );
+                    self.draw_aa_circle(
+                        buffer,
+                        b.x + ux * 5.0,
+                        b.y + uy * 5.0,
+                        3.0,
+                        0xFFFFFFFF,
+                        0xFFFFD700,
+                        1.2,
+                    );
+                    self.draw_point_light(
+                        buffer,
+                        tail_x as isize,
+                        tail_y as isize,
+                        14,
+                        0xFFFF6600,
+                        0.5,
+                    );
                 }
                 _ => {
                     self.draw_circle(buffer, bx, by, r, b.color);
@@ -1104,37 +1215,16 @@ impl Renderer {
             }
         }
 
-        // 9.6 Indicadores direccionales sutiles en giros de trayectoria (turn_hint)
-        if self.turn_hint != 0 && boss.is_none() {
-            let blink = (self.anim_time * 8.0).sin() > 0.0;
-            if blink {
-                let w_i = w as isize;
-                let h_i = h as isize;
-                match self.turn_hint {
-                    1 => {
-                        // Ascenso
-                        self.draw_text_centered(buffer, "▲ ASCENSO ▲", w_i / 2, 90, ui::CYAN, 1);
-                    }
-                    -1 => {
-                        // Descenso
-                        self.draw_text_centered(buffer, "▼ DESCENSO ▼", w_i / 2, h_i - 26, ui::ORANGE, 1);
-                    }
-                    2 => {
-                        // Salida horizontal
-                        self.draw_text_right(buffer, "CORREDOR >>>", w_i - 24, h_i / 2, ui::GOLD, 1);
-                    }
-                    3 => {
-                        // Brecha de compuerta interior
-                        self.draw_text_right(buffer, "COMPUERTA >>>", w_i - 24, h_i / 2, ui::RED, 1);
-                    }
-                    _ => {}
-                }
-            }
-        }
-
         // 10. HUD Superior con Botón Virtual de Pausa en esquina superior derecha
         let boss_active = boss.as_ref().map_or(false, |b| !b.defeated);
-        self.render_clean_hud(buffer, players, local_player_id, stage_num, stage_name, score);
+        self.render_clean_hud(
+            buffer,
+            players,
+            local_player_id,
+            stage_num,
+            stage_name,
+            score,
+        );
 
         // 11. Aviso de recogida (power-up, reparación, vida extra) — baja bajo la barra del Jefe si hay jefe.
         if notice_timer > 0.0 && !notice.is_empty() && transition_timer <= 0.0 {
@@ -1169,6 +1259,7 @@ impl Renderer {
             self.distant_battle(buffer, stage, s_x, s_y, t);
         }
 
+        self.distant_patrol(buffer, stage, s_x, s_y, t);
         self.draw_lateral_flanks(buffer, stage, s_y);
     }
 
@@ -1183,7 +1274,16 @@ impl Renderer {
         let sky_bot = Self::lerp_color(0xFF1D1231, 0xFF10172B, alt);
         let mid_y = (h * 56 / 100).max(1);
         self.draw_rect_vgrad(buffer, 0, 0, w, mid_y, sky_top, sky_mid);
-        self.draw_rect_vgrad(buffer, 0, mid_y as isize, w, h.saturating_sub(mid_y), sky_mid, sky_bot);
+        self.draw_rect_vgrad(
+            buffer,
+            0,
+            mid_y as isize,
+            w,
+            h.saturating_sub(mid_y),
+            sky_mid,
+            sky_bot,
+        );
+        self.draw_sky_stars(buffer, 0.85);
 
         // Luna realista con terminador sombreado, cráteres y mares lunares
         let moon_x = w as f32 - 144.0 - s_x * 0.004;
@@ -1207,11 +1307,55 @@ impl Renderer {
         self.lightning(buffer, t, s_x);
         let cloud_scroll = (s_x * 0.08) as isize;
         let cloud_y_off = (-s_y * 0.025).round() as isize;
-        for c in 0..(w / 96 + 3) {
-            let cx = c as isize * 96 - cloud_scroll.rem_euclid(96);
-            let cy = 14 + ((c * 17) % 24) as isize + (cloud_y_off / 3) + ((t * 0.4 + c as f32).sin() * 3.0) as isize;
-            let rim = if storm_flash && c % 2 == 0 { 0x889333EA } else { 0x44312E81 };
-            self.draw_rect_vgrad(buffer, cx, cy, 108, 22, 0xBB0D0A1C, rim);
+        for c in 0..(w / 76 + 3) {
+            let cx = c as isize * 76 - cloud_scroll.rem_euclid(76);
+            let cy = 18
+                + ((c * 17) % 26) as isize
+                + (cloud_y_off / 3)
+                + ((t * 0.4 + c as f32).sin() * 3.0) as isize;
+            let wob = ((c * 7) % 5) as f32 * 1.6;
+            let rim = if storm_flash && c % 2 == 0 {
+                0xAA9333EA
+            } else {
+                0x66312E81
+            };
+            let body = 0xAA0D0A1C;
+            self.draw_aa_circle(
+                buffer,
+                cx as f32 + 12.0 + wob,
+                cy as f32 + 2.0,
+                19.0,
+                body,
+                0,
+                0.0,
+            );
+            self.draw_aa_circle(
+                buffer,
+                cx as f32 + 34.0,
+                cy as f32 - 3.0,
+                15.0,
+                body,
+                0,
+                0.0,
+            );
+            self.draw_aa_circle(
+                buffer,
+                cx as f32 + 54.0 - wob,
+                cy as f32 + 3.0,
+                17.0,
+                body,
+                0,
+                0.0,
+            );
+            self.draw_aa_capsule(
+                buffer,
+                cx as f32 + 6.0,
+                cy as f32 + 12.0,
+                cx as f32 + 62.0,
+                cy as f32 + 12.0,
+                1.4,
+                rim,
+            );
         }
 
         // Capa lejana (0.14x H, 0.14x V): horizonte Art-Deco variado que deja ver cielo, luna y derrumbes
@@ -1222,13 +1366,9 @@ impl Renderer {
         let far_last = far_first + (w as isize / far_sp) + 3;
         for col in far_first..=far_last {
             let bx = col * far_sp - far_vx;
-            let idx = col.rem_euclid(4096) as usize;
-            let h_seed = Self::hash(idx * 37 + 11);
-            let bld_h = if idx % 3 == 0 {
-                630 + (h_seed % 110) as isize
-            } else {
-                235 + (h_seed % 135) as isize
-            };
+            let _idx = col.rem_euclid(4096) as usize;
+            let (height, _, drop) = Self::skyline(col, far_vx as f32, self.width as f32);
+            let bld_h = height - drop.round() as isize;
             let by_raw = h as isize - 46 - bld_h + far_vy;
             if by_raw >= h as isize {
                 continue;
@@ -1239,7 +1379,7 @@ impl Renderer {
             let sw = 18usize;
             self.draw_rect_vgrad(buffer, bx, by, fw, bh, 0xFF111B30, 0xFF0A0F1D);
             self.draw_rect(buffer, bx + fw as isize, by + 6, sw, bh, 0xFF070B15);
-            if by_raw >= -26 {
+            if by_raw >= -26 && drop < 2. {
                 self.draw_rect(buffer, bx, by_raw, fw, 2, 0xFF2B3F66);
                 self.draw_rect(buffer, bx + 14, by_raw - 20, 42, 20, 0xFF0D1526);
                 self.draw_rect(buffer, bx + 34, by_raw - 40, 2, 20, 0xFF334155);
@@ -1284,7 +1424,15 @@ impl Renderer {
             let sw = 18usize;
 
             self.draw_rect_vgrad(buffer, bx, by, fw, draw_h, 0xFF18263E, 0xFF0E1626);
-            self.draw_rect_vgrad(buffer, bx + fw as isize, by + 5, sw, draw_h, 0xFF0B111E, 0xFF060912);
+            self.draw_rect_vgrad(
+                buffer,
+                bx + fw as isize,
+                by + 5,
+                sw,
+                draw_h,
+                0xFF0B111E,
+                0xFF060912,
+            );
             self.draw_rect(buffer, bx + fw as isize - 1, by, 1, draw_h, 0xFF283A56);
 
             // Azotea visible con parapetado 2.5D, depósitos, antenas y helipuerto cuando emerge en pantalla
@@ -1309,14 +1457,41 @@ impl Renderer {
                     self.draw_rect(buffer, bx + 26, by_raw - 3, 3, 3, 0xFF1E293B);
                 } else if idx % 3 == 1 {
                     // Unidad de ventilación + antena de comunicaciones con baliza roja
-                    self.draw_beveled_panel(buffer, bx + 42, by_raw - 12, 22, 12, 0xFF334155, 0xFF1A2434, 0xFF475569, 0xFF080D16, 1);
+                    self.draw_beveled_panel(
+                        buffer,
+                        bx + 42,
+                        by_raw - 12,
+                        22,
+                        12,
+                        0xFF334155,
+                        0xFF1A2434,
+                        0xFF475569,
+                        0xFF080D16,
+                        1,
+                    );
                     self.draw_rect(buffer, bx + 20, by_raw - 28, 2, 28, 0xFF475569);
                     if (t * 3.0 + idx as f32).sin() > 0.0 {
                         self.draw_circle(buffer, bx + 21, by_raw - 29, 2, 0xFFFF3344);
                     }
                 } else {
-                    self.draw_aa_capsule(buffer, bx as f32 + 16.0, by_raw as f32, bx as f32 + 11.0, by_raw as f32 - 18.0, 1.2, 0xFF475569);
-                    self.draw_aa_capsule(buffer, bx as f32 + 36.0, by_raw as f32, bx as f32 + 43.0, by_raw as f32 - 22.0, 1.2, 0xFF64748B);
+                    self.draw_aa_capsule(
+                        buffer,
+                        bx as f32 + 16.0,
+                        by_raw as f32,
+                        bx as f32 + 11.0,
+                        by_raw as f32 - 18.0,
+                        1.2,
+                        0xFF475569,
+                    );
+                    self.draw_aa_capsule(
+                        buffer,
+                        bx as f32 + 36.0,
+                        by_raw as f32,
+                        bx as f32 + 43.0,
+                        by_raw as f32 - 22.0,
+                        1.2,
+                        0xFF64748B,
+                    );
                 }
             }
 
@@ -1334,7 +1509,8 @@ impl Renderer {
                 }
                 for wc in 0..3isize {
                     let wx = bx + 11 + wc * 21;
-                    let w_hash = Self::hash(idx * 97 + st.rem_euclid(512) as usize * 13 + wc as usize * 7);
+                    let w_hash =
+                        Self::hash(idx * 97 + st.rem_euclid(512) as usize * 13 + wc as usize * 7);
                     self.draw_rect(buffer, wx - 1, wy - 1, 11, 12, 0xFF070B14);
                     let wcol = match w_hash % 9 {
                         0 => 0xFF00E5FF,
@@ -1419,13 +1595,31 @@ impl Renderer {
                     // Tejado acorazado con borde luminoso cian, barandilla y equipamiento de azotea
                     self.draw_rect(buffer, bx - 3, by_raw, fw + 6, 4, 0xFF38BDF8);
                     self.draw_rect(buffer, bx - 2, by_raw + 4, fw + 4, 4, 0xFF090E18);
-                    self.draw_rect(buffer, bx + 4, by_raw - 6, fw.saturating_sub(8), 1, 0xFF475569);
+                    self.draw_rect(
+                        buffer,
+                        bx + 4,
+                        by_raw - 6,
+                        fw.saturating_sub(8),
+                        1,
+                        0xFF475569,
+                    );
                     for post in 0..5isize {
                         self.draw_rect(buffer, bx + 6 + post * 20, by_raw - 6, 2, 6, 0xFF334155);
                     }
                     if idx % 2 == 0 {
                         // Helipuerto / unidad técnica en la azotea
-                        self.draw_beveled_panel(buffer, bx + 18, by_raw - 13, 34, 11, 0xFF283548, 0xFF131C2B, 0xFF64748B, 0xFF070B14, 1);
+                        self.draw_beveled_panel(
+                            buffer,
+                            bx + 18,
+                            by_raw - 13,
+                            34,
+                            11,
+                            0xFF283548,
+                            0xFF131C2B,
+                            0xFF64748B,
+                            0xFF070B14,
+                            1,
+                        );
                     }
                 }
             }
@@ -1478,7 +1672,15 @@ impl Renderer {
                 if fx + 84 < 0 || fx >= w as isize {
                     continue;
                 }
-                self.draw_rect_hgrad(buffer, fx + 8, deck_y + 8, 16, slab_h.saturating_sub(8), 0xFF273449, 0xFF0D1420);
+                self.draw_rect_hgrad(
+                    buffer,
+                    fx + 8,
+                    deck_y + 8,
+                    16,
+                    slab_h.saturating_sub(8),
+                    0xFF273449,
+                    0xFF0D1420,
+                );
                 self.draw_beveled_panel(
                     buffer,
                     fx + 28,
@@ -1532,7 +1734,18 @@ impl Renderer {
             let v_off = far_vy.rem_euclid(vent_sp);
             for r in -1..=(h as isize / vent_sp + 2) {
                 let vy = r * vent_sp + v_off;
-                self.draw_beveled_panel(buffer, fx + 8, vy, 40, 20, 0xFFFF6600, 0xFF7C2D12, 0xFFFFCC00, 0xFF1A0A04, 2);
+                self.draw_beveled_panel(
+                    buffer,
+                    fx + 8,
+                    vy,
+                    40,
+                    20,
+                    0xFFFF6600,
+                    0xFF7C2D12,
+                    0xFFFFCC00,
+                    0xFF1A0A04,
+                    2,
+                );
                 self.draw_light_cone(
                     buffer,
                     fx as f32 + 28.0,
@@ -1560,7 +1773,18 @@ impl Renderer {
             let r_off = mid_vy.rem_euclid(ring_sp);
             for g in -1..=(h as isize / ring_sp + 2) {
                 let gy = g * ring_sp + r_off;
-                self.draw_beveled_panel(buffer, rx - 4, gy, 44, 14, 0xFF4A2B1D, 0xFF23130C, 0xFFFF7700, 0xFF0E0704, 2);
+                self.draw_beveled_panel(
+                    buffer,
+                    rx - 4,
+                    gy,
+                    44,
+                    14,
+                    0xFF4A2B1D,
+                    0xFF23130C,
+                    0xFFFF7700,
+                    0xFF0E0704,
+                    2,
+                );
                 self.draw_rect(buffer, rx + 5, gy + 5, 26, 4, 0xFFFF5500);
             }
         }
@@ -1588,37 +1812,62 @@ impl Renderer {
         let v_scroll_fast = (t * 58.0) as isize;
         for fx in [w as isize / 4, w as isize * 5 / 8] {
             let pipe_x = fx - ((s_x * 0.6) as isize % (w as isize + 200));
-            let actual_x = if pipe_x < -40 { pipe_x + w as isize + 200 } else { pipe_x };
+            let actual_x = if pipe_x < -40 {
+                pipe_x + w as isize + 200
+            } else {
+                pipe_x
+            };
             self.draw_rect_hgrad(buffer, actual_x - 2, 0, 22, 54, 0xFF4A2B1D, 0xFF1C0E08);
-            self.draw_rect(buffer, actual_x + 2, 50, 14, h.saturating_sub(50), 0xDDFF4500);
-            self.draw_rect(buffer, actual_x + 5, 50, 8, h.saturating_sub(50), 0xFFFFAA00);
-            self.draw_rect(buffer, actual_x + 7, 50, 4, h.saturating_sub(50), 0xFFFFF3B0);
+            self.draw_rect(
+                buffer,
+                actual_x + 2,
+                50,
+                14,
+                h.saturating_sub(50),
+                0xDDFF4500,
+            );
+            self.draw_rect(
+                buffer,
+                actual_x + 5,
+                50,
+                8,
+                h.saturating_sub(50),
+                0xFFFFAA00,
+            );
+            self.draw_rect(
+                buffer,
+                actual_x + 7,
+                50,
+                4,
+                h.saturating_sub(50),
+                0xFFFFF3B0,
+            );
             self.draw_point_light(buffer, actual_x + 9, (h / 2) as isize, 44, 0xFFFF6600, 0.42);
             for sp in 0..4 {
                 let sp_y = ((sp * 110 + v_scroll_fast) as usize % h.max(1)) as isize;
-                self.draw_circle(buffer, actual_x + 9 + ((sp * 13) % 11 - 5), sp_y, 2, 0xFFFFFBEB);
+                self.draw_circle(
+                    buffer,
+                    actual_x + 9 + ((sp * 13) % 11 - 5),
+                    sp_y,
+                    2,
+                    0xFFFFFBEB,
+                );
             }
         }
 
         // Lago de escoria y lava inferior (borde fijo de 46px; se abre desde el centro al descender)
         let lava_wave = ((t * 4.2).sin() * 3.0) as isize;
-        let (ground_y, deck_x, gap_half) = if s_y >= 0.0 && s_y < 650.0 {
-            let g = if s_y > 1.0 {
-                (s_y * 1.1).min(w as f32 * 0.52).round() as isize
-            } else {
-                0isize
-            };
-            ((h as f32 - 44.0 - s_y).round() as isize + lava_wave, 0isize, g)
-        } else if self.shaft_blend < 0.99 {
-            (h as isize - 44 + lava_wave, (w as f32 * self.shaft_blend).round() as isize, 0isize)
-        } else {
-            (h as isize + 80, w as isize, 0isize)
-        };
+        let ground_y = (h as f32 - 44. - s_y).round() as isize + lava_wave;
+        let deck_x = 0isize;
+        let gap_half = (s_y * 1.1).round() as isize;
         if ground_y < h as isize && ground_y + 48 > 0 && deck_x < w as isize {
             let lh = 48usize.min((h as isize - ground_y).max(0) as usize);
             let cx_mid = w as isize / 2;
             let segs: [(isize, isize); 2] = if gap_half > 0 {
-                [(deck_x, (cx_mid - gap_half).max(deck_x)), ((cx_mid + gap_half).min(w as isize), w as isize)]
+                [
+                    (deck_x, (cx_mid - gap_half).max(deck_x)),
+                    ((cx_mid + gap_half).min(w as isize), w as isize),
+                ]
             } else {
                 [(deck_x, w as isize), (w as isize, w as isize)]
             };
@@ -1651,22 +1900,70 @@ impl Renderer {
         let top_c = Self::lerp_color(0xFF140502, 0xFF090305, alt);
         let bot_c = Self::lerp_color(0xFF471808, 0xFF280C05, alt);
         self.draw_rect_vgrad(buffer, 0, 0, w, h, top_c, bot_c);
+        self.draw_sky_stars(buffer, 0.55);
 
         // Fobos y Deimos con terminador oscuro y rayo extractor orbital
         let phobos_x = (w as isize - 210) as f32 - s_x * 0.004;
         let phobos_y = (106.0 - s_y * 0.015).clamp(72.0, 150.0);
-        self.draw_aa_circle(buffer, phobos_x, phobos_y, 24.0, 0xFF9A3412, 0xFFEA580C, 1.6);
-        self.draw_aa_circle(buffer, phobos_x + 5.0, phobos_y + 2.0, 19.5, 0xFF4A1806, 0, 0.0);
-        self.draw_circle(buffer, (phobos_x - 6.0) as isize, phobos_y as isize - 4, 5, 0xFF321004);
-        self.draw_circle(buffer, (phobos_x + 7.0) as isize, phobos_y as isize + 5, 3, 0xFF321004);
+        self.draw_aa_circle(
+            buffer, phobos_x, phobos_y, 24.0, 0xFF9A3412, 0xFFEA580C, 1.6,
+        );
+        self.draw_aa_circle(
+            buffer,
+            phobos_x + 5.0,
+            phobos_y + 2.0,
+            19.5,
+            0xFF4A1806,
+            0,
+            0.0,
+        );
+        self.draw_circle(
+            buffer,
+            (phobos_x - 6.0) as isize,
+            phobos_y as isize - 4,
+            5,
+            0xFF321004,
+        );
+        self.draw_circle(
+            buffer,
+            (phobos_x + 7.0) as isize,
+            phobos_y as isize + 5,
+            3,
+            0xFF321004,
+        );
         let laser_pulse = (t * 8.0).sin().abs() * 0.35 + 0.65;
-        self.draw_aa_capsule(buffer, phobos_x, phobos_y + 24.0, phobos_x - 36.0, h as f32 - 50.0, 1.2, 0xFF00E5FF);
-        self.draw_volumetric_light(buffer, phobos_x, phobos_y, 44.0, 0xFFFF5500, 0.28 * laser_pulse);
+        self.draw_aa_capsule(
+            buffer,
+            phobos_x,
+            phobos_y + 24.0,
+            phobos_x - 36.0,
+            h as f32 - 50.0,
+            1.2,
+            0xFF00E5FF,
+        );
+        self.draw_volumetric_light(
+            buffer,
+            phobos_x,
+            phobos_y,
+            44.0,
+            0xFFFF5500,
+            0.28 * laser_pulse,
+        );
 
         let deimos_x = (w as isize - 102) as f32 - s_x * 0.003;
         let deimos_y = phobos_y + 34.0;
-        self.draw_aa_circle(buffer, deimos_x, deimos_y, 11.0, 0xFFB45309, 0xFFFDBA74, 1.0);
-        self.draw_aa_circle(buffer, deimos_x + 2.5, deimos_y + 1.5, 8.5, 0xFF5A2208, 0, 0.0);
+        self.draw_aa_circle(
+            buffer, deimos_x, deimos_y, 11.0, 0xFFB45309, 0xFFFDBA74, 1.0,
+        );
+        self.draw_aa_circle(
+            buffer,
+            deimos_x + 2.5,
+            deimos_y + 1.5,
+            8.5,
+            0xFF5A2208,
+            0,
+            0.0,
+        );
 
         // Cordillera lejana de volcanes y mesas marcianas (0.16x)
         let mnt_vx = (s_x * 0.16) as isize;
@@ -1715,7 +2012,11 @@ impl Renderer {
             let cx = col * can_sp - can_vx;
             let idx = col.rem_euclid(2048) as usize;
             let tall = idx % 3 == 0;
-            let ch = if tall { 9500isize } else { 156 + ((idx * 43) % 120) as isize };
+            let ch = if tall {
+                9500isize
+            } else {
+                156 + ((idx * 43) % 120) as isize
+            };
             let cy_raw = h as isize - ch + can_vy;
             if cy_raw >= h as isize {
                 continue;
@@ -1736,7 +2037,11 @@ impl Renderer {
             for st in first_st..=last_st {
                 let sy = st * strata_h + can_vy;
                 if sy > cy_raw + 10 && sy < h as isize {
-                    let band = if st.rem_euclid(2) == 0 { 0xFF9A3412 } else { 0xFF4E1809 };
+                    let band = if st.rem_euclid(2) == 0 {
+                        0xFF9A3412
+                    } else {
+                        0xFF4E1809
+                    };
                     self.draw_rect(buffer, cx + 4, sy, 72, 6, band);
                     if st.rem_euclid(3) == 0 {
                         self.draw_rect(buffer, cx + 18, sy + 12, 44, 3, 0xFF00E5FF);
@@ -1746,14 +2051,8 @@ impl Renderer {
         }
 
         // Meseta minera inferior 2.5D con ductos metálicos de mena
-        let deck_y = if s_y.abs() < 650.0 {
-            (h as f32 - 46.0 - s_y).round() as isize
-        } else if self.shaft_blend < 0.99 {
-            h as isize - 46
-        } else {
-            h as isize + 120
-        };
-        let deck_x = if s_y.abs() < 650.0 { 0isize } else { (w as f32 * self.shaft_blend).round() as isize };
+        let deck_y = (h as f32 - 46. - s_y).round() as isize;
+        let deck_x = 0isize;
         if deck_y < h as isize && deck_x < w as isize {
             let span = (w as isize - deck_x).max(0) as usize;
             let gh = (h as isize - deck_y).max(0) as usize;
@@ -1765,7 +2064,18 @@ impl Renderer {
                 if rx + 60 < deck_x || rx >= w as isize {
                     continue;
                 }
-                self.draw_beveled_panel(buffer, rx, deck_y - 10, 44, 10, 0xFF334155, 0xFF151E2B, 0xFF64748B, 0xFF090D16, 2);
+                self.draw_beveled_panel(
+                    buffer,
+                    rx,
+                    deck_y - 10,
+                    44,
+                    10,
+                    0xFF334155,
+                    0xFF151E2B,
+                    0xFF64748B,
+                    0xFF090D16,
+                    2,
+                );
                 self.draw_circle(buffer, rx + 22, deck_y - 5, 2, 0xFFFF5500);
             }
         }
@@ -1778,6 +2088,8 @@ impl Renderer {
         let sky_top = Self::lerp_color(0xFF020B14, 0xFF010810, depth);
         let sky_bot = Self::lerp_color(0xFF082D44, 0xFF04222D, depth);
         self.draw_rect_vgrad(buffer, 0, 0, w, h, sky_top, sky_bot);
+        let star_vis = ((1600.0 - s_y) / 1050.0).clamp(0.0, 1.0);
+        self.draw_sky_stars(buffer, star_vis);
 
         // Júpiter 2.5D sombreado (bandas recortadas al disco planetario y terminador curvo)
         let jup_y = 112.0 - s_y * 0.14;
@@ -1795,12 +2107,44 @@ impl Renderer {
                 (38.0, 0.77, 4.0, 0xCC78350F),
             ] {
                 let half_span = (jup_r * bw_r) - thick;
-                self.draw_aa_capsule(buffer, jup_x - half_span, jup_y + dy, jup_x + half_span, jup_y + dy, thick, col);
+                self.draw_aa_capsule(
+                    buffer,
+                    jup_x - half_span,
+                    jup_y + dy,
+                    jup_x + half_span,
+                    jup_y + dy,
+                    thick,
+                    col,
+                );
             }
-            self.draw_aa_circle(buffer, jup_x + 18.0, jup_y + 12.0, 14.0, 0xFFDC2626, 0xFFFCA5A5, 1.3);
-            self.draw_aa_circle(buffer, jup_x + 18.0, jup_y + 12.0, 6.0, 0xFF991B1B, 0xFFFECACA, 0.7);
+            self.draw_aa_circle(
+                buffer,
+                jup_x + 18.0,
+                jup_y + 12.0,
+                14.0,
+                0xFFDC2626,
+                0xFFFCA5A5,
+                1.3,
+            );
+            self.draw_aa_circle(
+                buffer,
+                jup_x + 18.0,
+                jup_y + 12.0,
+                6.0,
+                0xFF991B1B,
+                0xFFFECACA,
+                0.7,
+            );
             // Terminador nocturno curvo para volumen esférico real
-            self.draw_aa_circle(buffer, jup_x + 25.0, jup_y + 7.0, jup_r * 0.90, 0x88030A16, 0, 0.0);
+            self.draw_aa_circle(
+                buffer,
+                jup_x + 25.0,
+                jup_y + 7.0,
+                jup_r * 0.90,
+                0x88030A16,
+                0,
+                0.0,
+            );
         }
 
         // Crestados glaciales lejanos en profundidad 2.5D
@@ -1814,15 +2158,23 @@ impl Renderer {
             let idx = col.rem_euclid(2048) as usize;
             let peak_h = (110 + (idx * 53) % 120) as f32;
             let base_y = (h as isize - 38 + far_vy).min(h as isize + 40) as f32;
-            if base_y > 40.0 && s_y < 1500.0 {
+            if base_y > 0.0 {
                 self.draw_poly(
                     buffer,
-                    &[(fx - 24.0, base_y), (fx + 44.0, base_y - peak_h), (fx + 106.0, base_y)],
+                    &[
+                        (fx - 24.0, base_y),
+                        (fx + 44.0, base_y - peak_h),
+                        (fx + 106.0, base_y),
+                    ],
                     0xFF062538,
                 );
                 self.draw_poly(
                     buffer,
-                    &[(fx + 44.0, base_y - peak_h), (fx + 106.0, base_y), (fx + 56.0, base_y)],
+                    &[
+                        (fx + 44.0, base_y - peak_h),
+                        (fx + 106.0, base_y),
+                        (fx + 56.0, base_y),
+                    ],
                     0xFF031724,
                 );
             }
@@ -1838,8 +2190,8 @@ impl Renderer {
             let ix = col * ice_sp - ice_vx;
             let idx = col.rem_euclid(2048) as usize;
             let stalac = 54 + ((idx * 31) % 62) as isize;
-            let top_y = (ice_vy).max(-20);
-            if top_y + stalac > 0 && s_y < 1400.0 {
+            let top_y = ice_vy;
+            if top_y + stalac > 0 {
                 let sy0 = ice_vy;
                 self.draw_poly(
                     buffer,
@@ -1852,8 +2204,23 @@ impl Renderer {
                     ],
                     0xFF0A3A4F,
                 );
-                self.draw_rect_hgrad(buffer, ix + 6, sy0.max(0), 12, stalac.max(1) as usize, 0xFF38BDF8, 0xFF083344);
-                self.draw_rect(buffer, ix + 10, sy0.max(0), 2, stalac.saturating_sub(8) as usize, 0xFFE0F2FE);
+                self.draw_rect_hgrad(
+                    buffer,
+                    ix + 6,
+                    sy0.max(0),
+                    12,
+                    stalac.max(1) as usize,
+                    0xFF38BDF8,
+                    0xFF083344,
+                );
+                self.draw_rect(
+                    buffer,
+                    ix + 10,
+                    sy0.max(0),
+                    2,
+                    stalac.saturating_sub(8) as usize,
+                    0xFFE0F2FE,
+                );
             }
 
             // Columnas subglaciales continuas en descenso
@@ -1870,18 +2237,8 @@ impl Renderer {
 
             // Banco de hielo inferior en superficie (altura fija 48px; se abre en el centro al descender)
             let floor_h = 46 + ((idx * 19) % 38) as isize;
-            let (fy, gap_half) = if s_y >= 0.0 && s_y < 650.0 {
-                let g = if s_y > 1.0 {
-                    (s_y * 1.1).min(w as f32 * 0.52).round() as isize
-                } else {
-                    0isize
-                };
-                (h as isize - floor_h - s_y.round() as isize, g)
-            } else if self.shaft_blend < 0.99 {
-                (h as isize - floor_h, 0isize)
-            } else {
-                (h as isize + 80, 0isize)
-            };
+            let fy = h as isize - floor_h - s_y.round() as isize;
+            let gap_half = (s_y * 1.1).round() as isize;
             let cx_mid = w as isize / 2;
             let in_gap = gap_half > 0 && ix + 42 > cx_mid - gap_half && ix < cx_mid + gap_half;
             if fy < h as isize && fy + floor_h > 0 && !in_gap {
@@ -1898,8 +2255,23 @@ impl Renderer {
             let g_pulse = ((t * 4.0 + gx as f32 * 1.5).sin().abs() * 32.0) as usize;
             if g_pulse > 10 && s_y.abs() < 650.0 {
                 let base_y = h as f32 - 40.0 - s_y;
-                self.draw_aa_capsule(buffer, rx as f32, base_y, rx as f32 + 5.0, base_y - g_pulse as f32, 3.0, 0x8838BDF8);
-                self.draw_volumetric_light(buffer, rx as f32, base_y - 10.0, 24.0, 0xFF00E5FF, 0.32);
+                self.draw_aa_capsule(
+                    buffer,
+                    rx as f32,
+                    base_y,
+                    rx as f32 + 5.0,
+                    base_y - g_pulse as f32,
+                    3.0,
+                    0x8838BDF8,
+                );
+                self.draw_volumetric_light(
+                    buffer,
+                    rx as f32,
+                    base_y - 10.0,
+                    24.0,
+                    0xFF00E5FF,
+                    0.32,
+                );
             }
         }
     }
@@ -1908,12 +2280,21 @@ impl Renderer {
     fn render_stage_5_solar(&self, buffer: &mut [u32], s_x: f32, s_y: f32, t: f32) {
         let (w, h) = (self.width, self.height);
         self.draw_rect_vgrad(buffer, 0, 0, w, h, 0xFF3A1002, 0xFF140601);
+        self.draw_sky_stars(buffer, 0.35);
 
         // Corona solar superior que desciende fuera al subir hacia la espira
         let corona_y = (-s_y * 0.10).round() as isize;
         let flare = ((t * 3.5).sin().abs() * 28.0) as usize;
         if corona_y + 60 > 0 {
-            self.draw_rect_vgrad(buffer, 0, corona_y.max(0), w, 46 + flare, 0xFFFFB703, 0x00FF4500);
+            self.draw_rect_vgrad(
+                buffer,
+                0,
+                corona_y.max(0),
+                w,
+                46 + flare,
+                0xFFFFB703,
+                0x00FF4500,
+            );
             self.draw_rect(buffer, 0, corona_y.max(0), w, 14 + flare / 3, 0xFFFFEE88);
         }
 
@@ -1923,10 +2304,33 @@ impl Renderer {
             let ax = (a_i * 180) as isize - arc_scroll as isize;
             let base_ay = (corona_y as f32).max(0.0);
             let apex_y = base_ay + 22.0 + (t * 2.0 + a_i as f32).sin() * 12.0;
-            self.draw_aa_capsule(buffer, ax as f32, base_ay, ax as f32 + 35.0, apex_y, 2.8, 0xFFFF8800);
-            self.draw_aa_capsule(buffer, ax as f32 + 35.0, apex_y, ax as f32 + 70.0, base_ay, 2.8, 0xFFFF8800);
+            self.draw_aa_capsule(
+                buffer,
+                ax as f32,
+                base_ay,
+                ax as f32 + 35.0,
+                apex_y,
+                2.8,
+                0xFFFF8800,
+            );
+            self.draw_aa_capsule(
+                buffer,
+                ax as f32 + 35.0,
+                apex_y,
+                ax as f32 + 70.0,
+                base_ay,
+                2.8,
+                0xFFFF8800,
+            );
         }
-        self.draw_volumetric_light(buffer, (w / 2) as f32, (corona_y as f32 + 24.0).max(16.0), 170.0, 0xFFFF9900, 0.42);
+        self.draw_volumetric_light(
+            buffer,
+            (w / 2) as f32,
+            (corona_y as f32 + 24.0).max(16.0),
+            170.0,
+            0xFFFF9900,
+            0.42,
+        );
 
         // Colectores Dyson 2.5D asimétricos y torres disipadoras continuas en (s_x, s_y)
         let ring_vx = (s_x * 0.55) as isize;
@@ -1948,7 +2352,11 @@ impl Renderer {
                 let ry = k * tier_sp + t_off;
                 if ry > 36 && ry < h as isize - 18 {
                     let fy = ry as f32;
-                    let tilt = if (idx + k.rem_euclid(4) as usize) % 2 == 0 { -8.0 } else { 8.0 };
+                    let tilt = if (idx + k.rem_euclid(4) as usize) % 2 == 0 {
+                        -8.0
+                    } else {
+                        8.0
+                    };
                     self.draw_poly(
                         buffer,
                         &[
@@ -1980,7 +2388,13 @@ impl Renderer {
                         0xFFD97706,
                     );
                     self.draw_aa_capsule(buffer, fx, fy, fx + 104.0, fy + tilt, 1.4, 0xFFFDE047);
-                    self.draw_circle(buffer, rx + 56, ry + 13 + (tilt as isize / 2), 4, 0xFFFFEE88);
+                    self.draw_circle(
+                        buffer,
+                        rx + 56,
+                        ry + 13 + (tilt as isize / 2),
+                        4,
+                        0xFFFFEE88,
+                    );
                 }
             }
         }
@@ -1993,21 +2407,62 @@ impl Renderer {
         let top_c = Self::lerp_color(0xFF180E04, 0xFF0A0805, alt);
         let bot_c = Self::lerp_color(0xFF352008, 0xFF211405, alt);
         self.draw_rect_vgrad(buffer, 0, 0, w, h, top_c, bot_c);
+        self.draw_sky_stars(buffer, 0.62);
 
         // Saturno realista con anillos traseros -> esfera sombreada -> anillos delanteros
         let sat_x = (w as isize - 190) as f32 - s_x * 0.004;
         let sat_y = (108.0 - s_y * 0.015).clamp(72.0, 150.0);
         self.draw_volumetric_light(buffer, sat_x, sat_y, 96.0, 0xFFF59E0B, 0.30);
         // Arco trasero de anillos
-        self.draw_aa_capsule(buffer, sat_x - 98.0, sat_y + 22.0, sat_x - 30.0, sat_y + 7.0, 7.5, 0xFF92400E);
-        self.draw_aa_capsule(buffer, sat_x + 30.0, sat_y - 7.0, sat_x + 98.0, sat_y - 22.0, 7.5, 0xFF92400E);
+        self.draw_aa_capsule(
+            buffer,
+            sat_x - 98.0,
+            sat_y + 22.0,
+            sat_x - 30.0,
+            sat_y + 7.0,
+            7.5,
+            0xFF92400E,
+        );
+        self.draw_aa_capsule(
+            buffer,
+            sat_x + 30.0,
+            sat_y - 7.0,
+            sat_x + 98.0,
+            sat_y - 22.0,
+            7.5,
+            0xFF92400E,
+        );
         // Globo de Saturno con bandas y terminador oscuro
         self.draw_aa_circle(buffer, sat_x, sat_y, 40.0, 0xFFB45309, 0xFFFDE68A, 1.8);
         self.draw_aa_circle(buffer, sat_x + 9.0, sat_y + 5.0, 34.0, 0x771C0F04, 0, 0.0);
         // Arco delantero cruzando el planeta con división de Cassini
-        self.draw_aa_capsule(buffer, sat_x - 96.0, sat_y + 22.0, sat_x + 96.0, sat_y - 22.0, 5.2, 0xFFD97706);
-        self.draw_aa_capsule(buffer, sat_x - 86.0, sat_y + 20.0, sat_x + 86.0, sat_y - 20.0, 1.8, 0xFF1A1005);
-        self.draw_aa_capsule(buffer, sat_x - 76.0, sat_y + 17.0, sat_x + 76.0, sat_y - 17.0, 3.8, 0xFFFBBF24);
+        self.draw_aa_capsule(
+            buffer,
+            sat_x - 96.0,
+            sat_y + 22.0,
+            sat_x + 96.0,
+            sat_y - 22.0,
+            5.2,
+            0xFFD97706,
+        );
+        self.draw_aa_capsule(
+            buffer,
+            sat_x - 86.0,
+            sat_y + 20.0,
+            sat_x + 86.0,
+            sat_y - 20.0,
+            1.8,
+            0xFF1A1005,
+        );
+        self.draw_aa_capsule(
+            buffer,
+            sat_x - 76.0,
+            sat_y + 17.0,
+            sat_x + 76.0,
+            sat_y - 17.0,
+            3.8,
+            0xFFFBBF24,
+        );
 
         // Refinerías de metano 2.5D y torres de elevador espacial continuas en (s_x, s_y)
         let spire_vx = (s_x * 0.50) as isize;
@@ -2019,7 +2474,11 @@ impl Renderer {
             let sx = col * sp_gap - spire_vx;
             let idx = col.rem_euclid(2048) as usize;
             let is_elev = idx % 3 == 0;
-            let sh = if is_elev { 9500isize } else { 90 + ((idx * 37) % 64) as isize };
+            let sh = if is_elev {
+                9500isize
+            } else {
+                90 + ((idx * 37) % 64) as isize
+            };
             let sy_raw = h as isize - 38 - sh + spire_vy;
             if sy_raw >= h as isize {
                 continue;
@@ -2041,23 +2500,36 @@ impl Renderer {
                 for k in -1..=(h as isize / tank_sp + 2) {
                     let ty = k * tank_sp + t_off;
                     if ty > 40 && ty < h as isize - 30 {
-                        self.draw_beveled_panel(buffer, sx + 10, ty, 48, 22, 0xFF4A371A, 0xFF291D0E, 0xFFEAB308, 0xFF120C05, 2);
+                        self.draw_beveled_panel(
+                            buffer,
+                            sx + 10,
+                            ty,
+                            48,
+                            22,
+                            0xFF4A371A,
+                            0xFF291D0E,
+                            0xFFEAB308,
+                            0xFF120C05,
+                            2,
+                        );
                     }
                 }
             }
         }
 
         // Mar de metano líquido inferior (sale hacia abajo al subir por el elevador)
-        let sea_y = if s_y.abs() < 650.0 {
-            (h as f32 - 38.0 - s_y).round() as isize
-        } else if self.shaft_blend < 0.99 {
-            h as isize - 38
-        } else {
-            h as isize + 80
-        };
+        let sea_y = (h as f32 - 38. - s_y).round() as isize;
         if sea_y < h as isize {
             let sea_scroll = (s_x * 1.0) as usize % 48;
-            self.draw_rect_vgrad(buffer, 0, sea_y, w, (h as isize - sea_y).max(0) as usize, 0xFF2E2108, 0xFF120C03);
+            self.draw_rect_vgrad(
+                buffer,
+                0,
+                sea_y,
+                w,
+                (h as isize - sea_y).max(0) as usize,
+                0xFF2E2108,
+                0xFF120C03,
+            );
             self.draw_rect(buffer, 0, sea_y, w, 3, 0xFFD97706);
             for wx in 0..(w / 48 + 2) {
                 let cx = (wx * 48) as isize - sea_scroll as isize;
@@ -2070,7 +2542,15 @@ impl Renderer {
     fn render_stage_7_armada(&self, buffer: &mut [u32], s_x: f32, s_y: f32, _t: f32) {
         let (w, h) = (self.width, self.height);
         self.draw_rect_vgrad(buffer, 0, 0, w, h, 0xFF05020A, 0xFF110820);
-        self.draw_volumetric_light(buffer, w as f32 * 0.70, h as f32 * 0.35, 210.0, 0xFF9333EA, 0.14);
+        self.draw_sky_stars(buffer, 0.95);
+        self.draw_volumetric_light(
+            buffer,
+            w as f32 * 0.70,
+            h as f32 * 0.35,
+            210.0,
+            0xFF9333EA,
+            0.14,
+        );
 
         // Asteroides rocosos poligonales facetados en paralaje 2D (X e Y)
         let ast_vx = (s_x * 0.25) as isize;
@@ -2096,7 +2576,13 @@ impl Renderer {
             ];
             self.draw_poly(buffer, &pts, 0xFF1A1629);
             self.draw_poly(buffer, &[pts[4], pts[5], pts[6], (ax, ay)], 0xFF332D4D);
-            self.draw_circle(buffer, (ax - 4.0) as isize, (ay - 3.0) as isize, 3, 0xFF0E0B18);
+            self.draw_circle(
+                buffer,
+                (ax - 4.0) as isize,
+                (ay - 3.0) as isize,
+                3,
+                0xFF0E0B18,
+            );
         }
 
         // Super-acorazados de la Armada Némesis con proas en cuña 2.5D y toberas de plasma
@@ -2155,12 +2641,41 @@ impl Renderer {
                     self.draw_rect(buffer, hx + 60, hy as isize - 14, 54, 14, 0xFF2A1D45);
                     self.draw_rect(buffer, hx + 72, hy as isize - 10, 30, 4, 0xFF00F0FF);
                     // Franjas de reactor carmesí y ranuras de hangares
-                    self.draw_aa_capsule(buffer, fx + 44.0, hy + 40.0, fx + 196.0, hy + 42.0, 3.6, 0xFFFF007F);
-                    self.draw_aa_capsule(buffer, fx + 48.0, hy + 40.0, fx + 190.0, hy + 42.0, 1.4, 0xFFFFC0DC);
+                    self.draw_aa_capsule(
+                        buffer,
+                        fx + 44.0,
+                        hy + 40.0,
+                        fx + 196.0,
+                        hy + 42.0,
+                        3.6,
+                        0xFFFF007F,
+                    );
+                    self.draw_aa_capsule(
+                        buffer,
+                        fx + 48.0,
+                        hy + 40.0,
+                        fx + 190.0,
+                        hy + 42.0,
+                        1.4,
+                        0xFFFFC0DC,
+                    );
                     // Toberas de popa
                     for noz in [22.0, 44.0] {
-                        self.draw_circle(buffer, (fx - 2.0) as isize, (hy + noz) as isize, 6, 0xFF00F0FF);
-                        self.draw_point_light(buffer, (fx - 2.0) as isize, (hy + noz) as isize, 18, 0xFF9333EA, 0.45);
+                        self.draw_circle(
+                            buffer,
+                            (fx - 2.0) as isize,
+                            (hy + noz) as isize,
+                            6,
+                            0xFF00F0FF,
+                        );
+                        self.draw_point_light(
+                            buffer,
+                            (fx - 2.0) as isize,
+                            (hy + noz) as isize,
+                            18,
+                            0xFF9333EA,
+                            0.45,
+                        );
                     }
                 }
                 // Fragata superior de escolta en ángulo
@@ -2177,7 +2692,15 @@ impl Renderer {
                         ],
                         0xFF1A132B,
                     );
-                    self.draw_aa_capsule(buffer, fx + 42.0, sy + 22.0, fx + 166.0, sy + 20.0, 2.2, 0xFF38BDF8);
+                    self.draw_aa_capsule(
+                        buffer,
+                        fx + 42.0,
+                        sy + 22.0,
+                        fx + 166.0,
+                        sy + 20.0,
+                        2.2,
+                        0xFF38BDF8,
+                    );
                 }
             }
         }
@@ -2187,6 +2710,7 @@ impl Renderer {
     fn render_stage_8_singularity(&self, buffer: &mut [u32], s_x: f32, s_y: f32, t: f32) {
         let (w, h) = (self.width, self.height);
         self.draw_rect_vgrad(buffer, 0, 0, w, h, 0xFF03000B, 0xFF0A0218);
+        self.draw_sky_stars(buffer, 0.9);
 
         let gx_off = (s_x * 0.65).round() as isize % 52;
         let gy_off = (-s_y * 0.65 + t * 8.0).round() as isize % 52;
@@ -2233,8 +2757,24 @@ impl Renderer {
                 ],
                 0xFF1F143D,
             );
-            self.draw_aa_capsule(buffer, mx + 22.0, my - 38.0, mx + 44.0, my - 10.0, 1.0, 0xFFFF0055);
-            self.draw_aa_capsule(buffer, mx + 22.0, my - 26.0, mx + 21.0, my + 32.0, 1.2, 0xFF00F0FF);
+            self.draw_aa_capsule(
+                buffer,
+                mx + 22.0,
+                my - 38.0,
+                mx + 44.0,
+                my - 10.0,
+                1.0,
+                0xFFFF0055,
+            );
+            self.draw_aa_capsule(
+                buffer,
+                mx + 22.0,
+                my - 26.0,
+                mx + 21.0,
+                my + 32.0,
+                1.2,
+                0xFF00F0FF,
+            );
             self.draw_circle(buffer, mx as isize + 22, my as isize + 2, 3, 0xFFFFFFFF);
         }
 
@@ -2273,7 +2813,15 @@ impl Renderer {
 
         // Sombra proyectada hacia la escena abierta desde ambos flancos
         self.draw_rect_hgrad(buffer, wall_w as isize, 0, 12, h, 0x7702040A, 0x0002040A);
-        self.draw_rect_hgrad(buffer, (w - wall_w) as isize - 12, 0, 12, h, 0x0002040A, 0x7702040A);
+        self.draw_rect_hgrad(
+            buffer,
+            (w - wall_w) as isize - 12,
+            0,
+            12,
+            h,
+            0x0002040A,
+            0x7702040A,
+        );
 
         self.draw_rect_vgrad(buffer, 0, 0, wall_w, h, w_top, w_bot);
         self.draw_rect_vgrad(buffer, (w - wall_w) as isize, 0, wall_w, h, w_top, w_bot);
@@ -2286,37 +2834,146 @@ impl Renderer {
         for i in 0..(h as isize / seam + 3) {
             let sy = i * seam + soff - seam;
             if panel_w > 6 {
-                self.draw_beveled_panel(buffer, 3, sy + 6, panel_w, 56, w_top, w_bot, w_hi, 0xFF04060D, 0);
-                self.draw_beveled_panel(buffer, (w - wall_w) as isize + 7, sy + 6, panel_w, 56, w_top, w_bot, w_hi, 0xFF04060D, 0);
+                self.draw_beveled_panel(
+                    buffer,
+                    3,
+                    sy + 6,
+                    panel_w,
+                    56,
+                    w_top,
+                    w_bot,
+                    w_hi,
+                    0xFF04060D,
+                    0,
+                );
+                self.draw_beveled_panel(
+                    buffer,
+                    (w - wall_w) as isize + 7,
+                    sy + 6,
+                    panel_w,
+                    56,
+                    w_top,
+                    w_bot,
+                    w_hi,
+                    0xFF04060D,
+                    0,
+                );
             }
             match stage {
                 1 => {
-                    self.draw_rect(buffer, 9, sy + 16, panel_w.saturating_sub(12).max(4), 10, 0xAA00E5FF);
-                    self.draw_rect(buffer, (w - wall_w) as isize + 13, sy + 36, panel_w.saturating_sub(12).max(4), 10, 0xAAF59E0B);
+                    self.draw_rect(
+                        buffer,
+                        9,
+                        sy + 16,
+                        panel_w.saturating_sub(12).max(4),
+                        10,
+                        0xAA00E5FF,
+                    );
+                    self.draw_rect(
+                        buffer,
+                        (w - wall_w) as isize + 13,
+                        sy + 36,
+                        panel_w.saturating_sub(12).max(4),
+                        10,
+                        0xAAF59E0B,
+                    );
                 }
                 2 => {
-                    self.draw_rect(buffer, 8, sy + 24, panel_w.saturating_sub(10).max(4), 8, 0xFFFF5500);
-                    self.draw_rect(buffer, (w - wall_w) as isize + 12, sy + 24, panel_w.saturating_sub(10).max(4), 8, 0xFFFF5500);
+                    self.draw_rect(
+                        buffer,
+                        8,
+                        sy + 24,
+                        panel_w.saturating_sub(10).max(4),
+                        8,
+                        0xFFFF5500,
+                    );
+                    self.draw_rect(
+                        buffer,
+                        (w - wall_w) as isize + 12,
+                        sy + 24,
+                        panel_w.saturating_sub(10).max(4),
+                        8,
+                        0xFFFF5500,
+                    );
                 }
                 3 => {
                     self.draw_rect(buffer, 4, sy + 20, panel_w.max(4), 6, 0xFF9A3412);
-                    self.draw_rect(buffer, (w - wall_w) as isize + 7, sy + 42, panel_w.max(4), 6, 0xFF7C2D12);
+                    self.draw_rect(
+                        buffer,
+                        (w - wall_w) as isize + 7,
+                        sy + 42,
+                        panel_w.max(4),
+                        6,
+                        0xFF7C2D12,
+                    );
                 }
                 4 => {
-                    self.draw_aa_capsule(buffer, 6.0, (sy + 14) as f32, (wall_w as f32 - 6.0).max(8.0), (sy + 48) as f32, 1.4, accent);
-                    self.draw_aa_capsule(buffer, (w - wall_w + 6) as f32, (sy + 48) as f32, (w as isize - 6) as f32, (sy + 14) as f32, 1.4, accent);
+                    self.draw_aa_capsule(
+                        buffer,
+                        6.0,
+                        (sy + 14) as f32,
+                        (wall_w as f32 - 6.0).max(8.0),
+                        (sy + 48) as f32,
+                        1.4,
+                        accent,
+                    );
+                    self.draw_aa_capsule(
+                        buffer,
+                        (w - wall_w + 6) as f32,
+                        (sy + 48) as f32,
+                        (w as isize - 6) as f32,
+                        (sy + 14) as f32,
+                        1.4,
+                        accent,
+                    );
                 }
                 5 => {
-                    self.draw_rect(buffer, 6, sy + 18, panel_w.saturating_sub(4).max(4), 3, accent);
-                    self.draw_rect(buffer, (w - wall_w) as isize + 10, sy + 38, panel_w.saturating_sub(4).max(4), 3, accent);
+                    self.draw_rect(
+                        buffer,
+                        6,
+                        sy + 18,
+                        panel_w.saturating_sub(4).max(4),
+                        3,
+                        accent,
+                    );
+                    self.draw_rect(
+                        buffer,
+                        (w - wall_w) as isize + 10,
+                        sy + 38,
+                        panel_w.saturating_sub(4).max(4),
+                        3,
+                        accent,
+                    );
                 }
                 6 => {
-                    self.draw_aa_capsule(buffer, 5.0, (sy + 10) as f32, (wall_w as f32 - 6.0).max(8.0), (sy + 54) as f32, 1.0, w_trim);
+                    self.draw_aa_capsule(
+                        buffer,
+                        5.0,
+                        (sy + 10) as f32,
+                        (wall_w as f32 - 6.0).max(8.0),
+                        (sy + 54) as f32,
+                        1.0,
+                        w_trim,
+                    );
                     self.draw_circle(buffer, 14, sy + 32, 3, accent);
                 }
                 7 => {
-                    self.draw_rect(buffer, 6, sy + 28, panel_w.saturating_sub(4).max(4), 3, accent);
-                    self.draw_rect(buffer, (w - wall_w) as isize + 10, sy + 28, panel_w.saturating_sub(4).max(4), 3, accent);
+                    self.draw_rect(
+                        buffer,
+                        6,
+                        sy + 28,
+                        panel_w.saturating_sub(4).max(4),
+                        3,
+                        accent,
+                    );
+                    self.draw_rect(
+                        buffer,
+                        (w - wall_w) as isize + 10,
+                        sy + 28,
+                        panel_w.saturating_sub(4).max(4),
+                        3,
+                        accent,
+                    );
                 }
                 _ => {
                     self.draw_rect(buffer, 10, sy + 18, 4, 28, accent);
@@ -2334,8 +2991,12 @@ impl Renderer {
     #[inline(always)]
     pub fn blend_alpha(dst: u32, src: u32, alpha: f32) -> u32 {
         let a = (alpha.clamp(0.0, 1.0) * 256.0) as u32;
-        if a == 0 { return dst; }
-        if a >= 256 { return src; }
+        if a == 0 {
+            return dst;
+        }
+        if a >= 256 {
+            return src;
+        }
         let inv_a = 256 - a;
 
         let dr = (dst >> 16) & 0xFF;
@@ -2357,7 +3018,9 @@ impl Renderer {
     #[inline(always)]
     pub fn blend_additive(dst: u32, src: u32, intensity: f32) -> u32 {
         let factor = intensity.clamp(0.0, 1.0);
-        if factor <= 0.001 { return dst; }
+        if factor <= 0.001 {
+            return dst;
+        }
         let dr = (dst >> 16) & 0xFF;
         let dg = (dst >> 8) & 0xFF;
         let db = dst & 0xFF;
@@ -2446,7 +3109,11 @@ impl Renderer {
                             } else {
                                 Self::lerp_color(fill_color, border_color, bf)
                             };
-                            buffer[pixel_idx] = if a >= 0.996 { col } else { Self::blend_alpha(buffer[pixel_idx], col, a) };
+                            buffer[pixel_idx] = if a >= 0.996 {
+                                col
+                            } else {
+                                Self::blend_alpha(buffer[pixel_idx], col, a)
+                            };
                         }
                     } else if fill_a > 0.0 {
                         buffer[pixel_idx] = if fill_a >= 0.996 {
@@ -2501,7 +3168,11 @@ impl Renderer {
         let seg_dx = x1 - x0;
         let seg_dy = y1 - y0;
         let seg_len_sq = seg_dx * seg_dx + seg_dy * seg_dy;
-        let inv_seg_len_sq = if seg_len_sq > 0.0001 { 1.0 / seg_len_sq } else { 0.0 };
+        let inv_seg_len_sq = if seg_len_sq > 0.0001 {
+            1.0 / seg_len_sq
+        } else {
+            0.0
+        };
         let max_d2 = (radius + 0.6) * (radius + 0.6);
 
         for y in min_y..=max_y {
@@ -2509,7 +3180,8 @@ impl Renderer {
             let row_idx = y * w;
             for x in min_x..=max_x {
                 let px = x as f32;
-                let t = (((px - x0) * seg_dx + (py - y0) * seg_dy) * inv_seg_len_sq).clamp(0.0, 1.0);
+                let t =
+                    (((px - x0) * seg_dx + (py - y0) * seg_dy) * inv_seg_len_sq).clamp(0.0, 1.0);
                 let ddx = px - (x0 + t * seg_dx);
                 let ddy = py - (y0 + t * seg_dy);
                 let dist2 = ddx * ddx + ddy * ddy;
@@ -2531,6 +3203,76 @@ impl Renderer {
                     if alpha > 0.0 {
                         let pixel_idx = (row_idx + x) as usize;
                         buffer[pixel_idx] = Self::blend_alpha(buffer[pixel_idx], color, alpha);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Cápsula cónica con radio interpolado `r0 -> r1` y borde SDF suavizado.
+    /// Aporta piernas, antebrazos, cañones, plumas y cuellos orgánicos sin aspecto de salchicha.
+    pub fn draw_tapered_capsule(
+        &self,
+        buffer: &mut [u32],
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        r0: f32,
+        r1: f32,
+        color: u32,
+    ) {
+        let base_a = ((color >> 24) & 0xFF) as f32 / 255.0;
+        if base_a <= 0.0 || self.width == 0 || self.height == 0 {
+            return;
+        }
+        let rmax = r0.max(r1).max(0.35) + 1.0;
+        let w = self.width as isize;
+        let h = self.height as isize;
+        let min_x = (x0.min(x1) - rmax).floor().max(0.0) as isize;
+        let max_x = (x0.max(x1) + rmax).ceil().min(w as f32 - 1.0) as isize;
+        let min_y = (y0.min(y1) - rmax).floor().max(0.0) as isize;
+        let max_y = (y0.max(y1) + rmax).ceil().min(h as f32 - 1.0) as isize;
+        if min_x > max_x || min_y > max_y {
+            return;
+        }
+        let seg_dx = x1 - x0;
+        let seg_dy = y1 - y0;
+        let seg_len_sq = seg_dx * seg_dx + seg_dy * seg_dy;
+        let inv_seg_len_sq = if seg_len_sq > 0.0001 {
+            1.0 / seg_len_sq
+        } else {
+            0.0
+        };
+
+        for y in min_y..=max_y {
+            let py = y as f32 + 0.5;
+            let row_idx = y * w;
+            for x in min_x..=max_x {
+                let px = x as f32 + 0.5;
+                let t =
+                    (((px - x0) * seg_dx + (py - y0) * seg_dy) * inv_seg_len_sq).clamp(0.0, 1.0);
+                let cx = x0 + t * seg_dx;
+                let cy = y0 + t * seg_dy;
+                let dx = px - cx;
+                let dy = py - cy;
+                let dist = (dx * dx + dy * dy).sqrt();
+                let radius = r0 + (r1 - r0) * t;
+                let edge = radius - dist + 0.5;
+                if edge <= 0.0 {
+                    continue;
+                }
+                let idx = (row_idx + x) as usize;
+                if edge >= 1.0 {
+                    buffer[idx] = if base_a >= 0.996 {
+                        color
+                    } else {
+                        Self::blend_alpha(buffer[idx], color, base_a)
+                    };
+                } else {
+                    let alpha = edge * base_a;
+                    if alpha > 0.0 {
+                        buffer[idx] = Self::blend_alpha(buffer[idx], color, alpha);
                     }
                 }
             }
@@ -2589,7 +3331,8 @@ impl Renderer {
         }
     }
 
-    /// Pluma de plasma de doble capa optimizada (7 pasos fluidos + rombos de choque)
+    /// Pluma de plasma cónica continua: cono exterior + núcleo blanco turquesa,
+    /// diamantes de choque Mach y chispas, sin anillos/bolas segmentadas.
     pub fn draw_plasma_plume(
         &self,
         buffer: &mut [u32],
@@ -2602,57 +3345,106 @@ impl Renderer {
         core_color: u32,
         outer_color: u32,
     ) {
-        let steps = 7;
+        if length <= 0.5 {
+            return;
+        }
         let perp_x = -dir_y;
         let perp_y = dir_x;
+        let flick = 1.0 + (self.anim_time * 31.0 + start_x * 0.03).sin() * 0.06;
+        let len = length * flick;
+        let base_r = (max_width * 0.78).max(0.6);
+        let outer_a = 0xB800_0000 | (outer_color & 0x00FF_FFFF);
+        let outer_mid = Self::lerp_color(outer_color, 0xFFFF_FFFF, 0.18);
 
-        for i in 0..steps {
-            let t_ratio = i as f32 / steps as f32;
-            let seg_x = start_x + dir_x * (t_ratio * length);
-            let seg_y = start_y + dir_y * (t_ratio * length);
+        // Cono exterior translúcido y capa media
+        self.draw_tapered_capsule(
+            buffer,
+            start_x,
+            start_y,
+            start_x + dir_x * len,
+            start_y + dir_y * len,
+            base_r,
+            0.55,
+            outer_a,
+        );
+        self.draw_tapered_capsule(
+            buffer,
+            start_x,
+            start_y,
+            start_x + dir_x * len * 0.56,
+            start_y + dir_y * len * 0.56,
+            base_r * 0.72,
+            0.45,
+            outer_color,
+        );
+        // Núcleo incandescente afilado
+        self.draw_tapered_capsule(
+            buffer,
+            start_x + dir_x * 0.5,
+            start_y + dir_y * 0.5,
+            start_x + dir_x * len * 0.78,
+            start_y + dir_y * len * 0.78,
+            base_r * 0.40,
+            0.30,
+            core_color,
+        );
+        self.draw_tapered_capsule(
+            buffer,
+            start_x,
+            start_y,
+            start_x + dir_x * len * 0.34,
+            start_y + dir_y * len * 0.34,
+            base_r * 0.26,
+            0.25,
+            0xFFFFFFFF,
+        );
 
-            let shock = (self.anim_time * 36.0 + i as f32 * 2.1).sin() * 0.24;
-            let w_outer = (max_width * (1.0 - t_ratio * 0.88) * (1.0 + shock)).max(0.7);
-            let w_core = (w_outer * 0.44).max(0.5);
-
+        // Diamantes de choque Mach (rombos transversales brillantes, no husos separados)
+        for (i, frac) in [0.24f32, 0.48, 0.68].iter().enumerate() {
+            let d = len * frac;
+            let sx = start_x + dir_x * d;
+            let sy = start_y + dir_y * d;
+            let w = base_r * (1.0 - frac * 0.72) * (0.72 + 0.10 * i as f32);
             self.draw_aa_capsule(
                 buffer,
-                seg_x + perp_x * w_outer,
-                seg_y + perp_y * w_outer,
-                seg_x - perp_x * w_outer,
-                seg_y - perp_y * w_outer,
-                2.2,
-                outer_color,
+                sx + perp_x * w,
+                sy + perp_y * w,
+                sx - perp_x * w,
+                sy - perp_y * w,
+                0.85,
+                0xCCFFFFFF,
             );
-            self.draw_aa_capsule(
-                buffer,
-                seg_x + perp_x * w_core,
-                seg_y + perp_y * w_core,
-                seg_x - perp_x * w_core,
-                seg_y - perp_y * w_core,
-                1.3,
-                core_color,
-            );
-
-            if i == 1 || i == 4 {
-                let d_size = w_core * 1.25;
-                self.draw_aa_capsule(buffer, seg_x, seg_y - d_size, seg_x, seg_y + d_size, 0.9, 0xFFFFFFFF);
-            }
         }
 
+        // Chispas de plasma veloces
         for s in 0..3 {
             let spark_t = (self.anim_time * 24.0 + s as f32 * 0.63) % 1.0;
-            let sp_dist = length * (0.60 + spark_t * 0.88);
-            let jitter = (self.anim_time * 36.0 + s as f32 * 2.3).sin() * (max_width * 0.72);
+            let sp_dist = len * (0.45 + spark_t * 0.80);
+            let jitter = (self.anim_time * 36.0 + s as f32 * 2.3).sin() * (max_width * 0.42);
             let sp_x = start_x + dir_x * sp_dist + perp_x * jitter;
             let sp_y = start_y + dir_y * sp_dist + perp_y * jitter;
-            let sp_len = (3.4 * (1.0 - spark_t)).max(1.0);
-            let sp_col = if s % 2 == 0 { 0xFFFFFFFF } else { outer_color };
-            self.draw_aa_capsule(buffer, sp_x, sp_y, sp_x + dir_x * sp_len, sp_y + dir_y * sp_len, 0.8, sp_col);
+            let sp_len = (3.2 * (1.0 - spark_t)).max(1.0);
+            let sp_col = if s % 2 == 0 { 0xFFFFFFFF } else { outer_mid };
+            self.draw_aa_capsule(
+                buffer,
+                sp_x,
+                sp_y,
+                sp_x + dir_x * sp_len,
+                sp_y + dir_y * sp_len,
+                0.75,
+                sp_col,
+            );
         }
 
-        self.draw_volumetric_light(buffer, start_x, start_y, max_width * 3.2, outer_color, 0.78);
-        self.draw_volumetric_light(buffer, start_x + dir_x * 4.0, start_y + dir_y * 4.0, max_width * 1.6, 0xFFFFFFFF, 0.88);
+        self.draw_volumetric_light(buffer, start_x, start_y, max_width * 3.0, outer_color, 0.70);
+        self.draw_volumetric_light(
+            buffer,
+            start_x + dir_x * 4.0,
+            start_y + dir_y * 4.0,
+            max_width * 1.5,
+            0xFFFFFFFF,
+            0.82,
+        );
     }
 
     /// Retícula holográfica de puntería HUD proyectada en el espacio de juego
@@ -2682,19 +3474,58 @@ impl Renderer {
 
         let inner_r = radius * 0.55;
         let b_len = 5.0;
-        self.draw_aa_capsule(buffer, cx, cy - inner_r, cx, cy - inner_r + b_len, 1.0, color);
-        self.draw_aa_capsule(buffer, cx, cy + inner_r, cx, cy + inner_r - b_len, 1.0, color);
-        self.draw_aa_capsule(buffer, cx - inner_r, cy, cx - inner_r + b_len, cy, 1.0, color);
-        self.draw_aa_capsule(buffer, cx + inner_r, cy, cx + inner_r - b_len, cy, 1.0, color);
+        self.draw_aa_capsule(
+            buffer,
+            cx,
+            cy - inner_r,
+            cx,
+            cy - inner_r + b_len,
+            1.0,
+            color,
+        );
+        self.draw_aa_capsule(
+            buffer,
+            cx,
+            cy + inner_r,
+            cx,
+            cy + inner_r - b_len,
+            1.0,
+            color,
+        );
+        self.draw_aa_capsule(
+            buffer,
+            cx - inner_r,
+            cy,
+            cx - inner_r + b_len,
+            cy,
+            1.0,
+            color,
+        );
+        self.draw_aa_capsule(
+            buffer,
+            cx + inner_r,
+            cy,
+            cx + inner_r - b_len,
+            cy,
+            1.0,
+            color,
+        );
 
         let dot_col = if is_locked { 0xFFFF0055 } else { 0xFFFFFFFF };
-        self.draw_aa_circle(buffer, cx, cy, if is_locked { 2.5 } else { 1.5 }, dot_col, color, 0.5);
+        self.draw_aa_circle(
+            buffer,
+            cx,
+            cy,
+            if is_locked { 2.5 } else { 1.5 },
+            dot_col,
+            color,
+            0.5,
+        );
     }
 
     // ==============================================================================
     // Renderizado de Arquetipos de Enemigos Avanzados (ver enemy_render.rs)
     // ==============================================================================
-
 
     /// 2. Ciber-Plantas Biomecánicas (Zarcillos Bioluminiscentes estilo Abadox)
     pub fn draw_cyber_vine(
@@ -2726,7 +3557,9 @@ impl Renderer {
             let pulse = ((anim_time * 6.0 - seg_f * 0.8).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
             let sap_radius = (radius * 0.5).max(1.0);
             let pulsed_sap = Self::lerp_color(0xFF022C22, lum_color, pulse);
-            self.draw_aa_capsule(buffer, prev_x, prev_y, curr_x, curr_y, sap_radius, pulsed_sap);
+            self.draw_aa_capsule(
+                buffer, prev_x, prev_y, curr_x, curr_y, sap_radius, pulsed_sap,
+            );
 
             if i % 2 == 0 {
                 let thorn_angle = curr_angle + std::f32::consts::FRAC_PI_2;
@@ -2744,35 +3577,18 @@ impl Renderer {
 
     // Funciones de dibujo de enemigos implementadas en enemy_render.rs
 
-
     // Renderizado del Comando Exosuit y Satélites (implementado en commando.rs)
     // ==============================================================================
 
     /// Renderiza los 8 Jefes Colosales del Sistema Solar (multi-parte, telégrafos, camuflaje y hit_flash)
     pub fn draw_boss(&self, buffer: &mut [u32], b: &Boss) {
-        let bx = b.x as isize;
         let by = b.y as isize;
         let bxf = b.x;
         let byf = b.y;
-        let r = b.radius as usize;
         let rf = b.radius;
         let t = self.anim_time;
         let w = self.width;
         let cloak = b.cloak_alpha.clamp(0.15, 1.0);
-        let alpha_byte = (cloak * 255.0) as u32;
-        let tint_cloak = |col: u32| -> u32 {
-            let ca = ((col >> 24) & 0xFF) * alpha_byte / 255;
-            (col & 0x00FF_FFFF) | (ca << 24)
-        };
-        let flash = b.hit_flash.clamp(0.0, 1.0);
-        let tint_boss = |col: u32| -> u32 {
-            let flashed = if flash > 0.02 {
-                Self::lerp_color(col, 0xFFFFFFFF, flash * 0.72)
-            } else {
-                col
-            };
-            tint_cloak(flashed)
-        };
 
         // 0. Telégrafos de ataque (se dibujan debajo del chasis para máxima legibilidad)
         if b.telegraph_timer > 0.0 {
@@ -2786,7 +3602,14 @@ impl Renderer {
                     self.draw_rect(buffer, 0, ty - 14, w, 28, band_col);
                     self.draw_rect(buffer, 0, ty - 14, w, 2, line_col);
                     self.draw_rect(buffer, 0, ty + 12, w, 2, line_col);
-                    self.draw_text_centered(buffer, "<<< PELIGRO: HAZ DE ENERGÍA <<<", (w / 2) as isize, ty - 3, line_col, 1);
+                    self.draw_text_centered(
+                        buffer,
+                        "<<< PELIGRO: HAZ DE ENERGÍA <<<",
+                        (w / 2) as isize,
+                        ty - 3,
+                        line_col,
+                        1,
+                    );
                 }
                 2 => {
                     // Carril de embestida de taladro (drill charge)
@@ -2796,7 +3619,14 @@ impl Renderer {
                     self.draw_rect(buffer, 24, by - 34, lane_w, 68, lane_col);
                     self.draw_rect(buffer, 24, by - 34, lane_w, 2, edge_col);
                     self.draw_rect(buffer, 24, by + 32, lane_w, 2, edge_col);
-                    self.draw_text_centered(buffer, "<<!<< EMBESTIDA DE TALADRO <<!<<", (24 + lane_w / 2) as isize, by - 3, edge_col, 1);
+                    self.draw_text_centered(
+                        buffer,
+                        "<<!<< EMBESTIDA DE TALADRO <<!<<",
+                        (24 + lane_w / 2) as isize,
+                        by - 3,
+                        edge_col,
+                        1,
+                    );
                 }
                 3 => {
                     // Línea de mira láser dirigida (aimed sniper)
@@ -2805,13 +3635,29 @@ impl Renderer {
                     let ey = byf + ang.sin() * (w as f32);
                     let aim_col = if strobe { 0xDDFF2244 } else { 0x88FFAA00 };
                     self.draw_aa_capsule(buffer, bxf, byf, ex, ey, 1.5, aim_col);
-                    self.draw_aa_circle(buffer, bxf + ang.cos() * (rf + 12.0), byf + ang.sin() * (rf + 12.0), 7.0, 0x88FF2244, 0xFFFFFFFF, 1.2);
+                    self.draw_aa_circle(
+                        buffer,
+                        bxf + ang.cos() * (rf + 12.0),
+                        byf + ang.sin() * (rf + 12.0),
+                        7.0,
+                        0x88FF2244,
+                        0xFFFFFFFF,
+                        1.2,
+                    );
                 }
                 4 => {
                     // Camuflaje de vacío / salto cuántico (anillos violetas concéntricos)
                     let phase_r = rf + ((t * 6.0).fract() * 48.0);
                     self.draw_aa_circle(buffer, bxf, byf, phase_r, 0x00000000, 0xCCA855F7, 2.2);
-                    self.draw_aa_circle(buffer, bxf, byf, (phase_r * 0.72).max(16.0), 0x00000000, 0x9900F0FF, 1.4);
+                    self.draw_aa_circle(
+                        buffer,
+                        bxf,
+                        byf,
+                        (phase_r * 0.72).max(16.0),
+                        0x00000000,
+                        0x9900F0FF,
+                        1.4,
+                    );
                 }
                 _ => {}
             }
@@ -2819,9 +3665,33 @@ impl Renderer {
 
         // Estela de postquemador al embestir (dash_offset_x < -12)
         if b.dash_offset_x < -12.0 {
-            self.draw_aa_capsule(buffer, bxf + rf * 0.6, byf - 18.0, bxf + rf + 56.0, byf - 18.0, 7.0, 0xCCFF5500);
-            self.draw_aa_capsule(buffer, bxf + rf * 0.6, byf + 18.0, bxf + rf + 56.0, byf + 18.0, 7.0, 0xCCFF5500);
-            self.draw_aa_capsule(buffer, bxf - rf - 26.0, byf, bxf - rf * 0.3, byf, 9.0, 0xEEFFFF99);
+            self.draw_aa_capsule(
+                buffer,
+                bxf + rf * 0.6,
+                byf - 18.0,
+                bxf + rf + 56.0,
+                byf - 18.0,
+                7.0,
+                0xCCFF5500,
+            );
+            self.draw_aa_capsule(
+                buffer,
+                bxf + rf * 0.6,
+                byf + 18.0,
+                bxf + rf + 56.0,
+                byf + 18.0,
+                7.0,
+                0xCCFF5500,
+            );
+            self.draw_aa_capsule(
+                buffer,
+                bxf - rf - 26.0,
+                byf,
+                bxf - rf * 0.3,
+                byf,
+                9.0,
+                0xEEFFFF99,
+            );
         }
 
         // 1. Chasis principal del Jefe (con camuflaje y hit_flash)
@@ -2830,310 +3700,48 @@ impl Renderer {
             self.draw_aa_circle(buffer, bxf, byf, rf + 6.0, 0x18A855F7, 0xAAA855F7, 1.8);
         }
 
-        match b.id {
-            BossId::Stage1TitanWarcrawler => {
-                self.draw_rect(buffer, bx - 60, by - 55, 120, 110, tint_boss(0xFF2A2E3B));
-                self.draw_rect(buffer, bx - 70, by + 40, 140, 22, tint_boss(0xFF181C24));
-                self.draw_rect(buffer, bx - 65, by + 45, 130, 4, tint_boss(0xFF737373));
-                self.draw_rect(buffer, bx - 55, by - 48, 100, 20, tint_boss(0xFFC74C0C));
-                self.draw_rect(buffer, bx - 55, by - 48, 100, 4, tint_boss(0xFF111111));
-                self.draw_rect(buffer, bx - 30, by - 70, 40, 18, tint_boss(0xFF4A5568));
-                self.draw_aa_circle(buffer, bxf - 35.0, byf - 62.0, 7.0, tint_boss(0xFFFF2020), tint_boss(0xFFFFFFFF), 1.0);
-
-                let core_color = if b.phase >= 2 { 0xFFFF0055 } else { 0xFFFF5500 };
-                let core_r = 16.0 + (t * 6.0).sin().abs() * 4.0 + if b.weak_open { 4.0 } else { 0.0 };
-                self.draw_aa_circle(buffer, bxf, byf, core_r, tint_boss(core_color), tint_boss(0xFFFFFFFF), 2.0);
-                self.draw_point_light(buffer, bx, by, 65, core_color, 0.34 * cloak);
-            }
-            BossId::Stage2BlazeColossus => {
-                self.draw_aa_circle(buffer, bxf, byf, rf, tint_boss(0xFF3E1809), tint_boss(0xFFFF5500), 4.0);
-                for arm in 0..4 {
-                    let a = t * 1.8 + (arm as f32) * std::f32::consts::FRAC_PI_2;
-                    let ax = bxf + a.cos() * (rf + 22.0);
-                    let ay = byf + a.sin() * (rf + 22.0);
-                    self.draw_aa_capsule(buffer, bxf, byf, ax, ay, 7.0, tint_boss(0xFF7C2D12));
-                    self.draw_aa_circle(buffer, ax, ay, 11.0, tint_boss(0xFFFFCC00), tint_boss(0xFFFF3300), 2.5);
-                }
-                self.draw_aa_circle(buffer, bxf, byf, 24.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFF4500), 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 50.0, 0xFFFF5500, 0.34 * cloak);
-            }
-            BossId::Stage3SentinelHunter => {
-                self.draw_aa_circle(buffer, bxf, byf, rf, tint_boss(0xFF450A0A), tint_boss(0xFFEF4444), 3.5);
-                let jaw = (t * 5.0).sin().abs() * 14.0;
-                self.draw_aa_capsule(buffer, bxf - 20.0, byf - 30.0, bxf - rf - 28.0, byf - 12.0 - jaw, 6.0, tint_boss(0xFF991B1B));
-                self.draw_aa_capsule(buffer, bxf - 20.0, byf + 30.0, bxf - rf - 28.0, byf + 12.0 + jaw, 6.0, tint_boss(0xFF991B1B));
-                self.draw_aa_circle(buffer, bxf, byf, 20.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF00F0FF), 3.5);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 45.0, 0xFFFF2200, 0.34 * cloak);
-            }
-            BossId::Stage4GaiaBioCore => {
-                for tent in 0..5 {
-                    let base_a = std::f32::consts::PI + (tent as f32 - 2.0) * 0.35;
-                    self.draw_cyber_vine(buffer, bxf, byf, rf * 1.45, base_a, t + tent as f32, 0xFF064E3B, 0xFF00F0FF);
-                }
-                self.draw_aa_circle(buffer, bxf, byf, rf * 0.85, tint_boss(0xFF083344), tint_boss(0xFF00E5FF), 3.5);
-                self.draw_aa_circle(buffer, bxf, byf, 24.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF39FF14), 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 55.0, 0xFF00F0FF, 0.34 * cloak);
-            }
-            BossId::Stage5LuxFortress => {
-                for wing in 0..6 {
-                    let a = b.shield_angle + (wing as f32) * (std::f32::consts::PI / 3.0);
-                    let wx = bxf + a.cos() * (rf + 18.0);
-                    let wy = byf + a.sin() * (rf + 18.0);
-                    self.draw_aa_capsule(buffer, bxf, byf, wx, wy, 5.5, tint_boss(0xFFD97706));
-                    self.draw_aa_circle(buffer, wx, wy, 9.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFFD700), 2.0);
-                }
-                self.draw_aa_circle(buffer, bxf, byf, rf * 0.75, tint_boss(0xFF78350F), tint_boss(0xFFFFD700), 4.0);
-                self.draw_aa_circle(buffer, bxf, byf, 26.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFF8800), 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 70.0, 0xFFFFAA00, 0.34 * cloak);
-            }
-            BossId::Stage6KronosStriker => {
-                self.draw_aa_capsule(buffer, bxf - rf - 20.0, byf - 28.0, bxf + rf + 20.0, byf + 28.0, 6.0, tint_boss(0xFFEAB308));
-                self.draw_aa_capsule(buffer, bxf - rf - 20.0, byf + 28.0, bxf + rf + 20.0, byf - 28.0, 6.0, tint_boss(0xFF38BDF8));
-                self.draw_aa_circle(buffer, bxf, byf, rf * 0.8, tint_boss(0xFF1E293B), tint_boss(0xFFFDE047), 3.5);
-                self.draw_aa_circle(buffer, bxf, byf, 20.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF00F0FF), 3.5);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 50.0, 0xFFFACC15, 0.34 * cloak);
-            }
-            BossId::Stage7NebulaDread => {
-                self.draw_rect(buffer, bx - r as isize, by - 56, r * 2, 112, tint_boss(0xFF1E1B4B));
-                self.draw_rect(buffer, bx - r as isize - 24, by - 36, 36, 18, tint_boss(0xFF4C1D95));
-                self.draw_rect(buffer, bx - r as isize - 24, by + 18, 36, 18, tint_boss(0xFF4C1D95));
-                self.draw_aa_circle(buffer, bxf, byf, 26.0, tint_boss(0xFFFFFFFF), tint_boss(0xFFFF007F), 4.5);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 65.0, 0xFFFF007F, 0.34 * cloak);
-            }
-            BossId::Stage8NyxOvermind => {
-                for node in 0..8 {
-                    let a = b.shield_angle + (node as f32) * (std::f32::consts::PI / 4.0);
-                    let nx = bxf + a.cos() * (rf + 20.0);
-                    let ny = byf + a.sin() * (rf + 20.0);
-                    self.draw_aa_capsule(buffer, bxf, byf, nx, ny, 3.5, tint_boss(0xFF9333EA));
-                    self.draw_aa_circle(buffer, nx, ny, 8.0, tint_boss(0xFFFFFFFF), tint_boss(0xFF00F0FF), 2.0);
-                }
-                let pulse_col = if (t * 6.0).sin() > 0.0 { 0xFFFF0055 } else { 0xFF00F0FF };
-                self.draw_aa_circle(buffer, bxf, byf, rf * 0.8, tint_boss(0xFF090014), tint_boss(pulse_col), 4.5);
-                self.draw_aa_circle(buffer, bxf, byf, 28.0, tint_boss(0xFFFFFFFF), tint_boss(pulse_col), 4.0);
-                self.draw_volumetric_light(buffer, bxf, byf, rf + 85.0, pulse_col, 0.34 * cloak);
-            }
-        }
-
+        // Casco, armadura, módulos y escudo unificados viven en armor.rs.
         self.draw_armor(buffer, b);
 
-        // 2. Aura de núcleo vulnerable abierto (`weak_open`)
-        if b.weak_open {
-            let wr = 24.0 + (t * 11.0).sin().abs() * 7.0;
-            self.draw_aa_circle(buffer, bxf, byf, wr, 0x33FFFFFF, 0xFFFFD700, 2.2);
-            self.draw_volumetric_light(buffer, bxf, byf, wr + 26.0, 0xFFFF3366, 0.32 * cloak);
-        }
-
-        // 3. Arco de escudo orbital giratorio en jefes con blindaje angular (Stage 5 y Stage 8)
-        if matches!(b.id, BossId::Stage5LuxFortress | BossId::Stage8NyxOvermind) {
-            let shield_r = rf + 16.0;
-            let s_col = if b.id == BossId::Stage5LuxFortress { 0xCCFFD700 } else { 0xCC00F0FF };
-            for seg in 0..6 {
-                let a0 = b.shield_angle + (seg as f32 - 3.0) * 0.16;
-                let a1 = a0 + 0.16;
-                self.draw_aa_capsule(
-                    buffer,
-                    bxf + a0.cos() * shield_r,
-                    byf + a0.sin() * shield_r,
-                    bxf + a1.cos() * shield_r,
-                    byf + a1.sin() * shield_r,
-                    2.6,
-                    tint_cloak(s_col),
-                );
-            }
-        }
-
-        // 4. Partes destructibles (`b.parts`): módulos blindados con barra de vida o cráter destruido
-        for part in b.parts.iter() {
-            let (px, py) = part.world_pos(bxf, byf);
-            let pr = part.radius.max(10.0);
-            if part.destroyed {
-                // Cráter oscuro humeante con chispas intermitentes
-                self.draw_aa_circle(buffer, px, py, pr * 0.72, 0xCC0B0E14, 0xFF334155, 1.5);
-                if ((t * 12.0 + px * 0.1).sin()) > 0.45 {
-                    self.draw_aa_circle(buffer, px + (t * 19.0).cos() * 4.0, py + (t * 17.0).sin() * 4.0, 3.0, 0xFFFFAA00, 0xFFFFFFFF, 1.0);
-                }
-            } else {
-                let pf = part.hit_flash.clamp(0.0, 1.0);
-                let fill = Self::lerp_color(0xFF1E293B, 0xFFFFFFFF, pf * 0.8);
-                let edge = Self::lerp_color(0xFFFFB703, 0xFFFFFFFF, pf * 0.8);
-                self.draw_aa_circle(buffer, px, py, pr, tint_cloak(fill), tint_cloak(edge), 2.4);
-                self.draw_aa_circle(buffer, px, py, pr * 0.73, tint_cloak(0xff0c1b2d), tint_cloak(0xff465879), 1.8);
-                self.draw_aa_capsule(buffer, px, py, px + pr * 0.56, py, 1.8, tint_cloak(ui::GOLD));
-                self.draw_aa_circle(buffer, px - pr * 0.25, py, (pr * 0.34).max(3.5), tint_cloak(0xFFFF3344), tint_cloak(0xFFFFFFFF), 1.0);
-
-                // Mini barra de integridad de la sub-parte
-                let bar_w = (pr * 2.0) as usize;
-                let bx0 = (px - pr) as isize;
-                let by0 = (py - pr - 7.0) as isize;
-                let ratio = (part.health / part.max_health.max(1.0)).clamp(0.0, 1.0);
-                self.draw_rect(buffer, bx0, by0, bar_w, 4, 0xCC0A0F1A);
-                self.draw_rect(buffer, bx0, by0, (bar_w as f32 * ratio) as usize, 4, if ratio > 0.4 { ui::GOLD } else { ui::RED });
-            }
-        }
-
-        // 5. Barra de vida del Jefe usando el layout compartido ui::boss_hp_bar_rect (y=58, h=26)
         let bar = ui::boss_hp_bar_rect(w as f32);
-        let inner_w = bar.iw().saturating_sub(12);
-        let cur_w = ((b.health / b.max_health.max(1.0)).clamp(0.0, 1.0) * inner_w as f32) as usize;
-        self.draw_rect(buffer, bar.ix(), bar.iy(), bar.iw(), bar.ih(), 0xD805080F);
-        self.draw_rect(buffer, bar.ix(), bar.iy(), bar.iw(), 1, ui::GOLD);
-        self.draw_rect(buffer, bar.ix(), bar.iy() + bar.ih() as isize - 1, bar.iw(), 1, ui::GOLD);
-
-        self.draw_simple_text(buffer, &b.name, bar.ix() + 6, bar.iy() + 3, ui::GOLD, 1);
-        let hp_txt = format!("F{} // {:.0}%", b.phase, (b.health / b.max_health.max(1.0)).clamp(0.0, 1.0) * 100.0);
-        self.draw_text_right(buffer, &hp_txt, bar.ix() + bar.iw() as isize - 6, bar.iy() + 3, 0xFFFF99AA, 1);
-
-        // Pips de sub-partes a la derecha del nombre
-        let mut pip_x = bar.ix() + Self::text_width(&b.name, 1) + 14;
-        for part in b.parts.iter() {
-            if pip_x + 8 < bar.ix() + bar.iw() as isize - 68 {
-                let pc = if part.destroyed { 0xFF334155 } else { ui::CYAN };
-                self.draw_rect(buffer, pip_x, bar.iy() + 4, 6, 5, pc);
-                pip_x += 9;
-            }
-        }
-
-        let fill_x = bar.ix() + 6;
-        let fill_y = bar.iy() + 13;
-        self.draw_rect(buffer, fill_x - 1, fill_y - 1, inner_w + 2, 11, 0xFF550000);
-        self.draw_rect(buffer, fill_x, fill_y, inner_w, 9, 0xFF1A0000);
-        self.draw_rect(buffer, fill_x, fill_y, cur_w, 9, 0xFFFF2244);
-        self.draw_rect(buffer, fill_x, fill_y, cur_w, 2, 0xFFFF99AA);
-    }
-
-    /// HUD superior unificado: vitalidad, arma, vidas, EMP, sector, puntuación,
-    /// progreso de campaña y pausa para el operador local activo (`local_player_id`).
-    fn render_clean_hud(
-        &self,
-        buffer: &mut [u32],
-        players: &[Player],
-        local_player_id: usize,
-        stage_num: u8,
-        stage_name: &str,
-        score: u32,
-    ) {
-        let w = self.width as isize;
-        let band_h = 54usize;
-
-        // Banda superior translúcida con separador luminoso.
-        self.draw_rect(buffer, 0, 0, w as usize, band_h, 0xCC050A12);
-        self.draw_rect(buffer, 0, band_h as isize - 1, w as usize, 1, 0x5500E5FF);
-        self.draw_rect(buffer, 0, band_h as isize, w as usize, 1, 0x33000000);
-
-        let p_local = match players.get(local_player_id).or_else(|| players.first()) {
-            Some(p) => p,
-            None => return,
-        };
-        let op = story::operator_profile(p_local.id);
-
-        // --- Vitalidad + Microbarra de Energía (se drena con parásitos) ---
-        let max_hp_w = 150usize;
-        let hp_w = ((p_local.health / p_local.max_health.max(1.0)).clamp(0.0, 1.0) * max_hp_w as f32) as usize;
-        let hp_col = if p_local.health > 40.0 { ui::GREEN } else { ui::RED };
-        self.draw_simple_text(buffer, "HP", 22, 10, op.accent, 1);
-        self.draw_rect(buffer, 40, 9, max_hp_w + 4, 11, 0xFF1B1B26);
-        self.draw_rect(buffer, 42, 11, max_hp_w, 7, 0xFF3D3D4E);
-        self.draw_rect(buffer, 42, 11, hp_w, 7, hp_col);
-        self.draw_rect(buffer, 42, 11, hp_w, 2, Self::lerp_color(hp_col, 0xFFFFFFFF, 0.35));
-
-        let en_w = ((p_local.energy / p_local.max_energy.max(1.0)).clamp(0.0, 1.0) * max_hp_w as f32) as usize;
-        let en_col = if p_local.parasite_drain_timer > 0.0 {
-            if ((self.anim_time * 16.0) as usize) % 2 == 0 { 0xFFFF00CC } else { 0xFFFF3366 }
-        } else {
-            ui::CYAN
-        };
-        self.draw_rect(buffer, 40, 21, max_hp_w + 4, 5, 0xFF111827);
-        self.draw_rect(buffer, 42, 22, en_w, 3, en_col);
-
-        // --- Arma y potencia ---
-        let (w_name, w_col) = match p_local.weapon {
-            WeaponType::Vulcan => ("VULCAN", ui::GOLD),
-            WeaponType::Laser => ("LÁSER", ui::CYAN),
-            WeaponType::Spread => ("SPREAD", ui::RED),
-            WeaponType::Homing => ("MISILES", ui::GREEN),
-        };
-        let w_box_x = 202;
-        self.draw_rect(buffer, w_box_x, 11, 104, 14, 0xDD111622);
-        self.draw_rect(buffer, w_box_x, 11, 104, 1, w_col);
-        self.draw_rect(buffer, w_box_x, 24, 104, 1, w_col);
-        let w_text = format!("{} L{}", w_name, p_local.weapon_power);
-        self.draw_simple_text(buffer, &w_text, w_box_x + 6, 15, w_col, 1);
-
-        // --- EMP y vidas ---
-        self.draw_simple_text(buffer, "EMP", 22, 34, ui::TEXT_DIM, 1);
-        for b in 0..p_local.bombs.min(6) {
-            let bx = 48 + (b as isize * 15);
-            self.draw_circle(buffer, bx, 38, 4, ui::CYAN);
-            self.draw_circle(buffer, bx, 38, 1, 0xFFFFFFFF);
-        }
-        self.draw_simple_text(buffer, &format!("VIDAS {}",p_local.lives.max(0)), 140, 34, ui::TEXT_DIM, 1);
-
-
-        // Etiqueta del operador local
-        let op_tag = format!("P{} {}", p_local.id + 1, op.name);
-        self.draw_simple_text(buffer, &op_tag, 202, 34, op.accent, 1);
-
-        // --- Sector y puntuación, centrados ---
-        let short_name = stage_name
-            .split(':')
-            .nth(1)
-            .unwrap_or(stage_name)
-            .trim();
-        let sector = format!("SECTOR {} // {}", stage_num, short_name);
-        self.draw_text_centered(buffer, &sector, w / 2, 10, ui::GOLD, 1);
-        let (action,n,goal)=self.mission.target(stage_num);
-        let label=format!("{}  {}/{}",action,n.min(goal),goal);
-        self.draw_text_centered(buffer,&label,w/2,38,if n>=goal {ui::GREEN} else {ui::CYAN},1);
-        self.draw_rect(buffer,0,52,(self.stage_progress*w as f32) as usize,2,op.accent);
-        let score_txt = format!("PUNTOS {:06}", score);
-        self.draw_text_centered(buffer, &score_txt, w / 2, 24, ui::TEXT, 1);
-        let sector_w = Self::text_width(&sector, 1);
-        self.draw_rect(buffer, w / 2 - sector_w / 2, 20, sector_w.max(40) as usize, 1, 0x66FFD700);
-
-        // --- Progreso de los 8 sectores, junto al botón de pausa ---
-        let dots_w = 8 * 12;
-        let st_bar_x = w - 115 - dots_w;
-        for dot in 1..=8 {
-            let dot_col = if dot == stage_num {
-                ui::GOLD
-            } else if dot < stage_num {
-                ui::GREEN
-            } else {
-                0xFF3B4658
-            };
-            self.draw_circle(buffer, st_bar_x + (dot as isize * 12), 18, 3, dot_col);
-        }
-
-        // --- Insignias de otros miembros activos del escuadrón (2P-4P) ---
-        let mut badge_x = w - 250;
-        for (idx, p) in players.iter().enumerate() {
-            if idx == local_player_id || !p.active {
-                continue;
-            }
-            let p_op = story::operator_profile(p.id);
-            let col = if p.lives > 0 { p_op.accent } else { ui::TEXT_DARK };
-            let p_txt = format!("P{}x{}", p.id + 1, p.lives.max(0));
-            let pw = Self::text_width(&p_txt, 1) as usize + 10;
-            self.draw_rect(buffer, badge_x, 32, pw, 13, 0xDD111622);
-            self.draw_rect(buffer, badge_x, 32, pw, 1, col);
-            self.draw_simple_text(buffer, &p_txt, badge_x + 5, 35, col, 1);
-            badge_x += pw as isize + 6;
-        }
-
-        // --- Botón de pausa: mismo rectángulo que usa el toque (ui::pause_button) ---
-        let p_btn = ui::pause_button(self.width as f32);
-        self.draw_rect(buffer, p_btn.ix(), p_btn.iy(), p_btn.iw(), p_btn.ih(), 0xEE101C2E);
-        self.draw_rect(buffer, p_btn.ix(), p_btn.iy(), p_btn.iw(), 2, ui::CYAN);
-        self.draw_rect(buffer, p_btn.ix(), p_btn.iy() + p_btn.ih() as isize - 2, p_btn.iw(), 2, ui::CYAN);
-        self.draw_rect(buffer, p_btn.ix(), p_btn.iy(), 2, p_btn.ih(), ui::CYAN);
-        self.draw_rect(buffer, p_btn.ix() + p_btn.iw() as isize - 2, p_btn.iy(), 2, p_btn.ih(), ui::CYAN);
-        self.draw_rect(buffer, p_btn.ix() + 18, p_btn.iy() + 9, 6, 16, ui::GOLD);
-        self.draw_rect(buffer, p_btn.ix() + 30, p_btn.iy() + 9, 6, 16, ui::GOLD);
+        let progress = (b.health / b.max_health.max(1.)).clamp(0., 1.);
+        self.draw_rect(buffer, bar.ix(), bar.iy(), bar.iw(), bar.ih(), 0xdc090e1b);
+        self.draw_simple_text(buffer, &b.name, bar.ix() + 9, bar.iy() + 4, ui::TEXT, 1);
+        self.draw_text_right(
+            buffer,
+            &format!("FASE {}", b.phase),
+            bar.right() as isize - 9,
+            bar.iy() + 4,
+            ui::GOLD,
+            1,
+        );
+        self.draw_rect(
+            buffer,
+            bar.ix() + 9,
+            bar.iy() + 16,
+            bar.iw() - 18,
+            5,
+            0xff482235,
+        );
+        self.draw_rect(
+            buffer,
+            bar.ix() + 9,
+            bar.iy() + 16,
+            ((bar.iw() - 18) as f32 * progress) as usize,
+            5,
+            ui::RED,
+        );
     }
 
     /// Aviso flotante de recogida usando ui::notice_bar_rect (nunca solapa HUD ni barra del Jefe).
-    fn render_hud_notice(&self, buffer: &mut [u32], text: &str, timer: f32, color: u32, has_boss: bool) {
+    fn render_hud_notice(
+        &self,
+        buffer: &mut [u32],
+        text: &str,
+        timer: f32,
+        color: u32,
+        has_boss: bool,
+    ) {
         let fade = (timer / 0.45).clamp(0.0, 1.0);
         let alpha = (fade * 235.0) as u32;
         if alpha == 0 {
@@ -3141,7 +3749,7 @@ impl Renderer {
         }
         let base = ui::notice_bar_rect(self.width as f32, has_boss);
         let text_w = Self::text_width(text, 1);
-        let box_w = (text_w + 28).max(base.iw() as isize).min(self.width as isize - 32);
+        let box_w = (text_w + 32).max(96).min(self.width as isize - 32);
         let x = (self.width as isize - box_w) / 2;
         let y = base.iy();
         let h = base.ih();
@@ -3149,10 +3757,14 @@ impl Renderer {
         let border = (color & 0x00FF_FFFF) | (alpha << 24);
 
         self.draw_rect(buffer, x, y, box_w as usize, h, fill);
-        self.draw_rect(buffer, x, y, box_w as usize, 1, border);
-        self.draw_rect(buffer, x, y + h as isize - 1, box_w as usize, 1, border);
-        self.draw_rect(buffer, x, y, 3, h, border);
-        self.draw_text_centered(buffer, text, self.width as isize / 2, base.text_y(1), border, 1);
+        self.draw_text_centered(
+            buffer,
+            text,
+            self.width as isize / 2,
+            base.text_y(1),
+            border,
+            1,
+        );
     }
 
     /// Franja táctica de radio en el borde inferior central (InGame mid-stage, BossIntro, BossDying, StageClear).
@@ -3161,7 +3773,15 @@ impl Renderer {
         self.draw_dialogue_box(buffer, layout.box_rect, layout.portrait, beat, elapsed);
     }
 
-    pub fn draw_rect(&self, buffer: &mut [u32], x: isize, y: isize, rw: usize, rh: usize, color: u32) {
+    pub fn draw_rect(
+        &self,
+        buffer: &mut [u32],
+        x: isize,
+        y: isize,
+        rw: usize,
+        rh: usize,
+        color: u32,
+    ) {
         let alpha_u8 = (color >> 24) & 0xFF;
         if alpha_u8 == 0 {
             return;
@@ -3555,7 +4175,15 @@ impl Renderer {
         }
     }
 
-    pub fn draw_point_light(&self, buffer: &mut [u32], lx: isize, ly: isize, radius: usize, color: u32, intensity: f32) {
+    pub fn draw_point_light(
+        &self,
+        buffer: &mut [u32],
+        lx: isize,
+        ly: isize,
+        radius: usize,
+        color: u32,
+        intensity: f32,
+    ) {
         if radius == 0 || intensity <= 0.002 {
             return;
         }
@@ -3600,7 +4228,15 @@ impl Renderer {
     }
 
     /// Renderizador simple de texto en píxeles (fuente matricial 5x7)
-    pub fn draw_simple_text(&self, buffer: &mut [u32], text: &str, start_x: isize, start_y: isize, color: u32, scale: usize) {
+    pub fn draw_simple_text(
+        &self,
+        buffer: &mut [u32],
+        text: &str,
+        start_x: isize,
+        start_y: isize,
+        color: u32,
+        scale: usize,
+    ) {
         let mut cur_x = start_x;
         for ch in text.chars() {
             let glyph = Self::get_char_glyph(ch);
@@ -3623,152 +4259,17 @@ impl Renderer {
     }
 
     /// Banner cinemático de transición de sección usando ui::phase_banner_rect (y=60, nunca pisa el HUD).
-    pub fn render_section_transition(&self, buffer: &mut [u32], timer: f32, text: &str) {
-        let base = ui::phase_banner_rect(self.width as f32);
-        let text_w = Self::text_width(text, 1);
-        let banner_w = (text_w + 48).max(base.iw() as isize).min(self.width as isize - 24) as usize;
-        let banner_h = base.ih();
-        let bx = (self.width as isize - banner_w as isize) / 2;
-        let by = base.iy();
-
-        let pulse = (timer * 6.0).sin().abs();
-        let border_col = if pulse > 0.5 { 0xFFFF3300 } else { 0xFFFFCC00 };
-
-        self.draw_rect(buffer, bx, by, banner_w, banner_h, 0xEE090D16);
-        self.draw_rect(buffer, bx, by, banner_w, 1, border_col);
-        self.draw_rect(buffer, bx, by + banner_h as isize - 1, banner_w, 1, border_col);
-        self.draw_rect(buffer, bx, by, 1, banner_h, border_col);
-        self.draw_rect(buffer, bx + banner_w as isize - 1, by, 1, banner_h, border_col);
-
-        self.draw_circle(buffer, bx + 12, by + (banner_h as isize / 2), 3, border_col);
-        self.draw_circle(buffer, bx + banner_w as isize - 12, by + (banner_h as isize / 2), 3, border_col);
-        self.draw_text_centered(buffer, text, self.width as isize / 2, base.text_y(1), border_col, 1);
-    }
-
-    /// Briefing táctico sin solapamientos en español (usa StageIntroLayout, story::stage_dossier y portraits.rs).
-    pub fn render_stage_intro_scene(
-        &self,
-        buffer: &mut [u32],
-        stage_num: u8,
-        _stage_name: &str,
-        _stage_subtitle: &str,
-        timer: f32,
-        players: &[Player],
-    ) {
-        let dossier = story::stage_dossier(stage_num);
-        let layout = ui::StageIntroLayout::new(self.width as f32, self.height as f32);
-        let accent = dossier.planet_color;
-
-        self.draw_menu_backdrop(buffer, timer, accent);
-
-        // 1. Cabecera táctica (`layout.header`)
-        let hdr = layout.header;
-        self.draw_rect(buffer, hdr.ix(), hdr.iy(), hdr.iw(), hdr.ih(), 0xEE08101E);
-        self.draw_rect(buffer, hdr.ix(), hdr.iy() + hdr.ih() as isize - 2, hdr.iw(), 2, accent);
-        let rec_blink = (timer * 3.5).sin() > -0.2;
-        let rec_col = if rec_blink { ui::RED } else { 0xFF4A0012 };
-        self.draw_circle(buffer, hdr.ix() + 14, hdr.cy() as isize, 4, rec_col);
-        let hdr_left = format!("{} // {}", dossier.code_name, dossier.sector_name);
-        self.draw_simple_text(buffer, &hdr_left, hdr.ix() + 26, hdr.text_y(1), ui::GOLD, 1);
-        let hdr_right = format!("SECTOR 0{}/08 // ENLACE ACTIVO", dossier.stage_num);
-        self.draw_text_right(buffer, &hdr_right, hdr.right() as isize - 12, hdr.text_y(1), ui::GREEN, 1);
-
-        // 2. Mapa de ruta por los 8 sectores del Sistema Solar (`layout.map_bar`)
-        self.draw_solar_route_map(buffer, stage_num, layout.map_bar, timer);
-
-        // 3. Panel de Dossier de Inteligencia (`layout.dossier`)
-        let dos = layout.dossier;
-        self.draw_menu_panel(buffer, dos, accent);
-        self.draw_simple_text(buffer, "DOSSIER DE MISIÓN // PROYECTO FINAL MISSION", dos.ix() + 14, dos.iy() + 12, ui::CYAN_SOFT, 1);
-        self.draw_simple_text(buffer, dossier.sector_name, dos.ix() + 14, dos.iy() + 28, ui::GOLD, 2);
-        self.draw_rect(buffer, dos.ix() + 14, dos.iy() + 48, dos.iw().saturating_sub(28), 1, 0xFF1E293B);
-        self.draw_rect(buffer, dos.ix() + 14, dos.iy() + 48, 84, 2, accent);
-
-        let rows: [(&str, &str, u32); 5] = [
-            ("PLANETA:", dossier.planet_label, accent),
-            ("OBJETIVO:", dossier.boss_name, ui::RED),
-            ("CLASE:", dossier.threat_class, 0xFFFFB703),
-            ("DIRECTIVA:", dossier.directive, ui::GREEN),
-            ("ENTORNO:", dossier.environment, ui::TEXT_DIM),
-        ];
-        let mut ry = dos.iy() + 62;
-        for (label, val, col) in rows {
-            self.draw_rect(buffer, dos.ix() + 14, ry, 4, 8, col);
-            self.draw_simple_text(buffer, label, dos.ix() + 24, ry, ui::TEXT_DIM, 1);
-            let val_x = dos.ix() + 24 + Self::text_width(label, 1) + 8;
-            self.draw_simple_text(buffer, val, val_x, ry, col, 1);
-            ry += 24;
+    pub fn render_section_transition(&self, b: &mut [u32], timer: f32, text: &str) {
+        // Un giro ordinario sólo requiere la flecha en la barra de ruta.
+        if self.chamber_blend > 0.0 {
+            self.render_hud_notice(
+                b,
+                text.trim_matches(&['<', '>', ' '][..]),
+                timer,
+                ui::GOLD,
+                false,
+            );
         }
-        let (action,_,goal) = self.mission.target(stage_num);
-        let task = format!("RESCATE // {}  {}  (+7500)", action,goal);
-        self.draw_simple_text(buffer,&task,dos.ix()+14,dos.iy()+188,ui::GOLD,1);
-        // Subtítulo del jefe objetivo en caja de alerta
-        let boss_box_y = dos.bottom() as isize - 46;
-        self.draw_rect(buffer, dos.ix() + 14, boss_box_y, dos.iw().saturating_sub(28), 32, 0xCC1C0810);
-        self.draw_rect(buffer, dos.ix() + 14, boss_box_y, 3, 32, ui::RED);
-        self.draw_simple_text(buffer, "FIRMA HOSTIL CONFIRMADA:", dos.ix() + 24, boss_box_y + 5, ui::RED, 1);
-        self.draw_simple_text(buffer, dossier.boss_subtitle, dos.ix() + 24, boss_box_y + 18, ui::TEXT, 1);
-
-        // 4. Bahía de Lanzamiento y Radar Táctico (`layout.gantry`)
-        let gan = layout.gantry;
-        self.draw_menu_panel(buffer, gan, ui::CYAN);
-        self.draw_simple_text(buffer, "BAHÍA DE DESPLIEGUE // RADAR", gan.ix() + 12, gan.iy() + 10, ui::CYAN, 1);
-
-        // Radar holográfico translúcido en la mitad superior derecha de gantry
-        let radar_r = 46.0f32.min((gan.h * 0.24).max(32.0));
-        let radar_cx = gan.right() - radar_r - 22.0;
-        let radar_cy = gan.y + 30.0 + radar_r;
-        self.draw_aa_circle(buffer, radar_cx, radar_cy, radar_r, 0x2200E5FF, 0xFF00E5FF, 1.6);
-        self.draw_aa_circle(buffer, radar_cx, radar_cy, radar_r * 0.62, 0x00000000, 0x6600E5FF, 1.0);
-        self.draw_aa_circle(buffer, radar_cx, radar_cy, radar_r * 0.30, 0x00000000, 0x6600E5FF, 1.0);
-        self.draw_aa_capsule(buffer, radar_cx - radar_r, radar_cy, radar_cx + radar_r, radar_cy, 0.7, 0x5500E5FF);
-        self.draw_aa_capsule(buffer, radar_cx, radar_cy - radar_r, radar_cx, radar_cy + radar_r, 0.7, 0x5500E5FF);
-        let sweep = timer * 3.2;
-        self.draw_aa_capsule(buffer, radar_cx, radar_cy, radar_cx + sweep.cos() * (radar_r - 2.0), radar_cy + sweep.sin() * (radar_r - 2.0), 1.4, 0xFF00FFCC);
-        self.draw_aa_circle(buffer, radar_cx + radar_r * 0.48, radar_cy - radar_r * 0.35, 3.8 + (timer * 7.0).sin().abs() * 1.4, 0xFFFF2244, 0xFFFFFFFF, 0.9);
-        self.draw_aa_circle(buffer, radar_cx, radar_cy, 3.0, ui::GREEN, 0xFFFFFFFF, 0.8);
-
-        // Comandos del escuadrón activos sobre la pasarela gantry (SIEMPRE visibles con ignore_invuln = true)
-        let active_players: Vec<&Player> = players.iter().filter(|p| p.active).collect();
-        let shown: Vec<&Player> = if active_players.is_empty() {
-            players.iter().take(1).collect()
-        } else {
-            active_players
-        };
-        let gantry_floor_y = gan.bottom() as isize - 46;
-        self.draw_rect(buffer, gan.ix() + 12, gantry_floor_y, gan.iw().saturating_sub(24), 7, 0xFF1E293B);
-        self.draw_rect(buffer, gan.ix() + 12, gantry_floor_y, gan.iw().saturating_sub(24), 2, ui::GOLD);
-        let step_x = ((gan.iw().saturating_sub(64)) as f32 / shown.len().max(1) as f32).min(96.0);
-        for (idx, p) in shown.iter().enumerate() {
-            let op = story::operator_profile(p.id);
-            let px = gan.x + 56.0 + idx as f32 * step_x;
-            let py = gantry_floor_y as f32 - 30.0;
-            let mut preview = (*p).clone();
-            preview.x = px;
-            preview.y = py;
-            preview.jetpack_active = true;
-            preview.facing_right = true;
-            preview.anim_timer = timer + idx as f32 * 0.4;
-            self.draw_modern_commando_opts(buffer, &preview, 0.88, false, true);
-            self.draw_aa_capsule(buffer, px - 10.0, gantry_floor_y as f32 - 2.0, px + 10.0, gantry_floor_y as f32 - 2.0, 1.5, op.accent);
-            self.draw_text_centered(buffer, op.name, px as isize, gantry_floor_y + 12, op.accent, 1);
-            self.draw_text_centered(buffer, op.callsign, px as isize, gantry_floor_y + 24, ui::TEXT_DIM, 1);
-        }
-
-        // 5. Radio táctica inferior (`layout.radio`) con retrato y briefing en español
-        let radio_pad = 8.0;
-        let p_sz = (layout.radio.h - radio_pad * 2.0).max(52.0);
-        let portrait_rect = Rect::new(layout.radio.x + radio_pad, layout.radio.y + radio_pad, p_sz, p_sz);
-        self.draw_dialogue_box(buffer, layout.radio, portrait_rect, &dossier.briefing_beat, timer);
-
-        // 6. Barra de despliegue inferior (`layout.launch_hint`)
-        let hint = layout.launch_hint;
-        let progress = (timer / 3.8).clamp(0.0, 1.0);
-        self.draw_rect(buffer, hint.ix(), hint.iy() + hint.ih() as isize - 3, hint.iw(), 3, 0xFF1A2538);
-        self.draw_rect(buffer, hint.ix(), hint.iy() + hint.ih() as isize - 3, (hint.w * progress) as usize, 3, ui::GREEN);
-        let pulse = ((timer * 6.0).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        let hint_col = Self::lerp_color(ui::CYAN_SOFT, ui::GREEN, pulse);
-        self.draw_text_centered(buffer, "▶▶ TOCA PARA DESPLEGAR ESCUADRÓN // INICIO AUTOMÁTICO ▶▶", hint.cx() as isize, hint.iy() + 2, hint_col, 1);
     }
 
     /// Escena cinemática de victoria de fase (Stage Clear) en español con radio de cierre.
@@ -3784,10 +4285,11 @@ impl Renderer {
         players: &[Player],
     ) {
         let w = self.width as isize;
-        let h = self.height as isize;
-        let dossier = story::stage_dossier(stage_num);
 
-        buffer.fill(0xFF050811);
+        let dossier = story::stage_dossier(stage_num);
+        let layout = ui::StageClearLayout::new(self.width as f32, self.height as f32);
+
+        self.draw_menu_backdrop(buffer, timer, dossier.planet_color);
         let warp_stretch = (timer * 90.0) as isize;
         for s in self.stars.iter() {
             let sx = (s.x as isize + warp_stretch).rem_euclid(w.max(1));
@@ -3809,20 +4311,27 @@ impl Renderer {
             self.draw_rect(buffer, 0, py - 1, px.max(0) as usize, 2, 0xAAFFFFFF);
         }
 
-        let cx = w / 2;
-        let card_w = 600usize.min(self.width.saturating_sub(48));
-        let card_h = 250usize;
-        let bx = cx - (card_w as isize) / 2;
-        let by = ((h - 110 - card_h as isize) / 2).max(24);
+        let card = layout.card;
 
-        self.draw_rect(buffer, bx, by, card_w, card_h, 0xE20B1524);
-        self.draw_rect(buffer, bx, by, card_w, 3, ui::GOLD);
-        self.draw_rect(buffer, bx, by + card_h as isize - 3, card_w, 3, ui::GOLD);
-
-        self.draw_text_centered(buffer, "¡SECTOR COMPLETADO!", cx, by + 16, ui::GOLD, 3);
+        self.draw_menu_panel(buffer, card, dossier.planet_color);
+        self.draw_text_centered(
+            buffer,
+            "¡SECTOR COMPLETADO!",
+            layout.title.cx() as isize,
+            layout.title.text_y(3),
+            ui::GOLD,
+            3,
+        );
         let sector_hdr = format!("{} // {}", dossier.code_name, dossier.sector_name);
-        self.draw_text_centered(buffer, &sector_hdr, cx, by + 50, ui::CYAN, 1);
-        self.draw_rect(buffer, bx + 32, by + 66, card_w.saturating_sub(64), 1, 0x4400E5FF);
+        self.label(buffer, layout.header, &sector_hdr, ui::CYAN_SOFT, 1);
+        self.draw_rect(
+            buffer,
+            card.ix() + 32,
+            layout.header.iy() + layout.header.ih() as isize + 3,
+            card.iw().saturating_sub(64),
+            1,
+            0x4400E5FF,
+        );
 
         let bonus_stage = 10000 * stage_num as u32;
         let bonus_hp = (health.max(0.0) as u32) * 50;
@@ -3830,26 +4339,78 @@ impl Renderer {
         let bonus_str = format!("BONO DE SECTOR: +{} PTS", bonus_stage);
         let armor_str = format!("INTEGRIDAD DE ARMADURA: +{} PTS", bonus_hp);
         let bombs_str = format!("BOMBAS EMP PRESERVADAS: +{} PTS", bonus_bombs);
-        let report = if self.mission.done(stage_num) { "RESCATE COMPLETO   +7500 PTS" } else { "SEÑAL DE RESCATE PERDIDA" };
-        self.draw_simple_text(buffer,report,bx+38,by+182,ui::CYAN,1);
+        let bx = layout.breakdown.ix();
+        let by = layout.breakdown.iy();
+        self.draw_simple_text(buffer, &bonus_str, bx, by + 2, ui::GREEN, 2);
+        self.draw_simple_text(buffer, &armor_str, bx, by + 24, ui::TEXT, 1);
+        self.draw_simple_text(buffer, &bombs_str, bx, by + 38, ui::TEXT, 1);
+
+        let rescued = self.mission.done(stage_num);
+        let report = if rescued {
+            "RESCATE COMPLETO   +7500 PTS"
+        } else {
+            "SEÑAL DE RESCATE PERDIDA"
+        };
+        self.draw_text_centered(
+            buffer,
+            report,
+            layout.report.cx() as isize,
+            layout.report.text_y(1),
+            if rescued { ui::GREEN } else { ui::RED },
+            1,
+        );
         let score_str = format!("PUNTUACIÓN TOTAL: {}", score);
+        self.draw_text_centered(
+            buffer,
+            &score_str,
+            layout.total.cx() as isize,
+            layout.total.text_y(2),
+            ui::GOLD,
+            2,
+        );
 
-        self.draw_simple_text(buffer, &bonus_str, bx + 38, by + 82, ui::GREEN, 2);
-        self.draw_simple_text(buffer, &armor_str, bx + 38, by + 112, ui::TEXT, 1);
-        self.draw_simple_text(buffer, &bombs_str, bx + 38, by + 130, ui::TEXT, 1);
-        self.draw_simple_text(buffer, &score_str, bx + 38, by + 158, ui::GOLD, 2);
-
+        self.draw_rect(
+            buffer,
+            card.ix() + 32,
+            layout.prompt.iy() - 5,
+            card.iw().saturating_sub(64),
+            1,
+            0x332A3A52,
+        );
         let prompt_pulse = ((timer * 5.0).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
         let prompt_col = Self::lerp_color(ui::TEXT_DIM, ui::GOLD, prompt_pulse);
-        self.draw_rect(buffer, bx + 32, by + 198, card_w.saturating_sub(64), 1, 0x332A3A52);
-        self.draw_text_centered(buffer, if self.team_host.is_some() {"EQUIPO EN TRÁNSITO AL SIGUIENTE SECTOR"} else {"TOCA PARA CONTINUAR // SIGUIENTE SECTOR"}, cx, by + 212, prompt_col, 1);
+        let prompt = if self.team_host.is_some() {
+            "EQUIPO EN TRÁNSITO AL SIGUIENTE SECTOR"
+        } else {
+            "TOCA PARA CONTINUAR // SIGUIENTE SECTOR"
+        };
+        self.draw_text_centered(
+            buffer,
+            prompt,
+            layout.prompt.cx() as isize,
+            layout.prompt.text_y(1),
+            prompt_col,
+            1,
+        );
 
         // Radio de victoria del escuadrón en la franja inferior
-        self.render_radio_overlay(buffer, &dossier.clear_beat, timer);
+        self.draw_dialogue_box(
+            buffer,
+            layout.radio.box_rect,
+            layout.radio.portrait,
+            &dossier.clear_beat,
+            timer,
+        );
     }
 
     /// Tarjeta táctica de Game Over con ui::GameOverLayout (CONTINUAR FASE y MENÚ PRINCIPAL).
-    pub fn render_game_over_scene(&self, buffer: &mut [u32], timer: f32, score: u32, stage_num: u8) {
+    pub fn render_game_over_scene(
+        &self,
+        buffer: &mut [u32],
+        timer: f32,
+        score: u32,
+        stage_num: u8,
+    ) {
         let dossier = story::stage_dossier(stage_num);
         let layout = ui::GameOverLayout::new(self.width as f32, self.height as f32);
         let panel = layout.panel;
@@ -3859,19 +4420,52 @@ impl Renderer {
 
         let cx = panel.cx() as isize;
         self.draw_text_centered(buffer, "MISIÓN FALLIDA", cx, panel.iy() + 20, ui::RED, 3);
-        let sec = format!("{} // {}", dossier.code_name, dossier.sector_name);
-        self.draw_text_centered(buffer, &sec, cx, panel.iy() + 58, ui::TEXT, 1);
-        self.draw_text_centered(buffer, "SISTEMA EXOTRAJE DESCONECTADO", cx, panel.iy() + 76, ui::TEXT_DIM, 1);
-
-        self.draw_rect(buffer, panel.ix() + 26, panel.iy() + 98, panel.iw().saturating_sub(52), 1, 0x55FF3344);
-        let score_str = format!("PUNTUACIÓN FINAL: {:06}", score);
-        self.draw_text_centered(buffer, &score_str, cx, panel.iy() + 114, ui::GOLD, 2);
-
-        let pulse = ((timer * 4.5).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        self.draw_menu_button(buffer, layout.retry_stage, if self.team_host==Some(false) {"ESPERANDO A P1"} else {"CONTINUAR FASE"}, Some("REINTENTAR SECTOR"), ui::GREEN, ui::GREEN, pulse);
-        self.draw_menu_button(buffer, layout.main_menu, "MENÚ PRINCIPAL", Some("VOLVER AL INICIO"), ui::RED, ui::GOLD, 0.0);
-
-        self.draw_text_centered(buffer, "REINTENTA EL SECTOR ACTUAL O REGRESA AL MENÚ PRINCIPAL", cx, layout.hint.iy(), ui::TEXT_DIM, 1);
+        self.draw_text_centered(
+            buffer,
+            dossier.sector_name,
+            cx,
+            panel.iy() + 65,
+            ui::TEXT,
+            2,
+        );
+        self.draw_text_centered(
+            buffer,
+            &format!("{:06} PTS", score),
+            cx,
+            panel.iy() + 104,
+            ui::GOLD,
+            2,
+        );
+        self.label(
+            buffer,
+            layout.hint,
+            "REINTENTA EL SECTOR ACTUAL O VUELVE AL TÍTULO",
+            ui::TEXT_DIM,
+            1,
+        );
+        let waiting = self.team_host == Some(false);
+        self.draw_menu_button(
+            buffer,
+            layout.retry_stage,
+            if waiting {
+                "ESPERANDO A P1"
+            } else {
+                "REINTENTAR"
+            },
+            None,
+            if waiting { ui::TEXT_DARK } else { ui::GREEN },
+            if waiting { ui::TEXT_DIM } else { ui::GREEN },
+            if waiting { 0.0 } else { 0.7 },
+        );
+        self.draw_menu_button(
+            buffer,
+            layout.main_menu,
+            "MENÚ PRINCIPAL",
+            None,
+            ui::TEXT_DARK,
+            ui::TEXT,
+            0.,
+        );
     }
 
     /// Pantalla de Victoria Final con ui::VictoryLayout (3 diapositivas del epílogo + créditos desplazables).
@@ -3887,33 +4481,92 @@ impl Renderer {
         let layout = ui::VictoryLayout::new(self.width as f32, self.height as f32);
         let slides = &story::ENDING_SLIDES;
         let idx = slide_idx.min(slides.len() - 1);
-        let accent = if showing_credits { ui::GOLD } else { slides[idx].accent };
+        let accent = if showing_credits {
+            ui::GOLD
+        } else {
+            slides[idx].accent
+        };
 
         self.draw_menu_backdrop(buffer, timer, accent);
 
         // Banner superior
         let top = layout.top_banner;
         self.draw_menu_panel(buffer, top, ui::GOLD);
-        self.draw_text_centered(buffer, "OPERACIÓN FINAL MISSION COMPLETADA", top.cx() as isize, top.iy() + 9, ui::GOLD, 2);
-        let score_str = format!("PUNTOS {:06}    RESCATES {}/8", score,self.rescues);
-        self.draw_text_centered(buffer, &score_str, top.cx() as isize, top.iy() + 33, ui::CYAN, 1);
+        self.draw_text_centered(
+            buffer,
+            "OPERACIÓN FINAL MISSION COMPLETADA",
+            top.cx() as isize,
+            top.iy() + 9,
+            ui::GOLD,
+            2,
+        );
+        let score_str = format!("PUNTOS {:06}    RESCATES {}/8", score, self.rescues);
+        self.draw_text_centered(
+            buffer,
+            &score_str,
+            top.cx() as isize,
+            top.iy() + 33,
+            ui::CYAN,
+            1,
+        );
 
         if !showing_credits {
             let slide = &slides[idx];
             self.draw_ending_art(buffer, idx, layout.art_box, slide_elapsed);
-            self.draw_rect(buffer, layout.art_box.ix(), layout.art_box.iy(), layout.art_box.iw(), 2, slide.accent);
-            self.draw_rect(buffer, layout.art_box.ix(), layout.art_box.iy() + layout.art_box.ih() as isize - 2, layout.art_box.iw(), 2, slide.accent);
+            self.draw_rect(
+                buffer,
+                layout.art_box.ix(),
+                layout.art_box.iy(),
+                layout.art_box.iw(),
+                2,
+                slide.accent,
+            );
+            self.draw_rect(
+                buffer,
+                layout.art_box.ix(),
+                layout.art_box.iy() + layout.art_box.ih() as isize - 2,
+                layout.art_box.iw(),
+                2,
+                slide.accent,
+            );
 
             // Etiqueta de escena arriba izquierda sobre el arte
-            self.draw_rect(buffer, layout.art_box.ix() + 8, layout.art_box.iy() + 8, 340.min(layout.art_box.iw().saturating_sub(16)), 26, 0xCC060C18);
-            self.draw_simple_text(buffer, slide.title, layout.art_box.ix() + 16, layout.art_box.iy() + 12, slide.accent, 1);
-            self.draw_simple_text(buffer, slide.subtitle, layout.art_box.ix() + 16, layout.art_box.iy() + 23, ui::TEXT_DIM, 1);
+            self.draw_rect(
+                buffer,
+                layout.art_box.ix() + 8,
+                layout.art_box.iy() + 8,
+                340.min(layout.art_box.iw().saturating_sub(16)),
+                26,
+                0xCC060C18,
+            );
+            self.draw_simple_text(
+                buffer,
+                slide.title,
+                layout.art_box.ix() + 16,
+                layout.art_box.iy() + 12,
+                slide.accent,
+                1,
+            );
+            self.draw_simple_text(
+                buffer,
+                slide.subtitle,
+                layout.art_box.ix() + 16,
+                layout.art_box.iy() + 23,
+                ui::TEXT_DIM,
+                1,
+            );
 
             let mut ending = slide.beat;
             if idx == 2 {
                 ending.lines = story::homecoming(self.rescues);
             }
-            self.draw_dialogue_box(buffer, layout.dialogue_box, layout.portrait_box, &ending, slide_elapsed);
+            self.draw_dialogue_box(
+                buffer,
+                layout.dialogue_box,
+                layout.portrait_box,
+                &ending,
+                slide_elapsed,
+            );
         } else {
             // Vista de créditos finales y rango
             let cbox = layout.credits_box;
@@ -3927,7 +4580,14 @@ impl Renderer {
                 "RANGO B // DEFENSOR DE LA TIERRA"
             };
             self.draw_text_centered(buffer, rank, cx, cbox.iy() + 14, ui::GOLD, 2);
-            self.draw_rect(buffer, cbox.ix() + 28, cbox.iy() + 38, cbox.iw().saturating_sub(56), 1, 0x4400E5FF);
+            self.draw_rect(
+                buffer,
+                cbox.ix() + 28,
+                cbox.iy() + 38,
+                cbox.iw().saturating_sub(56),
+                1,
+                0x4400E5FF,
+            );
 
             // Créditos con desplazamiento suave dentro de credits_box
             let min_y = cbox.iy() + 48;
@@ -3945,84 +4605,240 @@ impl Renderer {
         }
 
         let pulse = ((timer * 4.5).sin().abs() * 0.5 + 0.5).clamp(0.0, 1.0);
-        let btn_sub = if showing_credits { "VOLVER AL TÍTULO" } else { "OMITIR EPÍLOGO" };
-        self.draw_menu_button(buffer, layout.menu_btn, "MENÚ PRINCIPAL", Some(btn_sub), ui::GOLD, ui::GOLD, pulse);
+        let btn_sub = if showing_credits {
+            "VOLVER AL TÍTULO"
+        } else {
+            "OMITIR EPÍLOGO"
+        };
+        self.draw_menu_button(
+            buffer,
+            layout.menu_btn,
+            "MENÚ PRINCIPAL",
+            Some(btn_sub),
+            ui::GOLD,
+            ui::GOLD,
+            pulse,
+        );
     }
 
     pub fn get_char_glyph(ch: char) -> [u8; 7] {
         match ch {
-            'a' | 'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-            'á' | 'Á' => [0b00110, 0b01110, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-            'b' | 'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
-            'c' | 'C' => [0b01111, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b01111],
-            'd' | 'D' => [0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110],
-            'e' | 'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
-            'é' | 'É' => [0b00110, 0b11111, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
-            'f' | 'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
-            'g' | 'G' => [0b01111, 0b10000, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110],
-            'h' | 'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-            'i' | 'I' => [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-            'í' | 'Í' => [0b00110, 0b00000, 0b01110, 0b00100, 0b00100, 0b00100, 0b01110],
-            'j' | 'J' => [0b00001, 0b00001, 0b00001, 0b00001, 0b10001, 0b10001, 0b01110],
-            'k' | 'K' => [0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001],
-            'l' | 'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
-            'm' | 'M' => [0b10001, 0b11011, 0b10101, 0b10001, 0b10001, 0b10001, 0b10001],
-            'n' | 'N' => [0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001],
-            'ñ' | 'Ñ' => [0b01110, 0b00000, 0b10001, 0b11001, 0b10101, 0b10011, 0b10001],
-            'o' | 'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-            'ó' | 'Ó' => [0b00110, 0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-            'p' | 'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
-            'q' | 'Q' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101],
-            'r' | 'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
-            's' | 'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
-            't' | 'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
-            'u' | 'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-            'ú' | 'Ú' => [0b00110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-            'ü' | 'Ü' => [0b01010, 0b00000, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-            'v' | 'V' => [0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b01010, 0b00100],
-            'w' | 'W' => [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001],
-            'x' | 'X' => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
-            'y' | 'Y' => [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100],
-            'z' | 'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
-            '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-            '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-            '2' => [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111],
-            '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
-            '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-            '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-            '6' => [0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110],
-            '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-            '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-            '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110],
-            ':' => [0b00000, 0b01100, 0b01100, 0b00000, 0b01100, 0b01100, 0b00000],
-            ';' => [0b00000, 0b01100, 0b01100, 0b00000, 0b01100, 0b00100, 0b01000],
-            ',' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00110, 0b00100, 0b01000],
-            '!' => [0b00100, 0b00100, 0b00100, 0b00100, 0b00000, 0b00100, 0b00000],
-            '¡' => [0b00100, 0b00000, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
-            '?' => [0b01110, 0b10001, 0b00010, 0b00100, 0b00100, 0b00000, 0b00100],
-            '¿' => [0b00100, 0b00000, 0b00100, 0b00100, 0b01000, 0b10001, 0b01110],
-            '\'' => [0b00100, 0b00100, 0b01000, 0b00000, 0b00000, 0b00000, 0b00000],
-            '°' => [0b01100, 0b10010, 0b01100, 0b00000, 0b00000, 0b00000, 0b00000],
-            '&' => [0b01100, 0b10010, 0b10100, 0b01000, 0b10101, 0b10010, 0b01101],
-            '●' => [0b00000, 0b01110, 0b11111, 0b11111, 0b11111, 0b01110, 0b00000],
-            '▶' => [0b10000, 0b11000, 0b11100, 0b11110, 0b11100, 0b11000, 0b10000],
-            '▲' => [0b00100, 0b01110, 0b01110, 0b11111, 0b11111, 0b00000, 0b00000],
-            '▼' => [0b00000, 0b00000, 0b11111, 0b11111, 0b01110, 0b01110, 0b00100],
-            '>' => [0b10000, 0b01000, 0b00100, 0b00010, 0b00100, 0b01000, 0b10000],
-            '<' => [0b00001, 0b00010, 0b00100, 0b01000, 0b00100, 0b00010, 0b00001],
-            '[' => [0b01110, 0b01000, 0b01000, 0b01000, 0b01000, 0b01000, 0b01110],
-            ']' => [0b01110, 0b00010, 0b00010, 0b00010, 0b00010, 0b00010, 0b01110],
-            '(' => [0b00110, 0b01000, 0b01000, 0b01000, 0b01000, 0b01000, 0b00110],
-            ')' => [0b01100, 0b00010, 0b00010, 0b00010, 0b00010, 0b00010, 0b01100],
-            '|' => [0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
-            '/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
-            '+' => [0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000],
-            '-' => [0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000],
-            '=' => [0b00000, 0b00000, 0b11111, 0b00000, 0b11111, 0b00000, 0b00000],
-            '_' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111],
-            '.' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b01100, 0b01100],
-            '%' => [0b11001, 0b11010, 0b00100, 0b01000, 0b01011, 0b10011, 0b00000],
-            _ => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000],
+            'a' | 'A' => [
+                0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+            ],
+            'á' | 'Á' => [
+                0b00010, 0b00100, 0b01110, 0b10001, 0b11111, 0b10001, 0b10001,
+            ],
+            'b' | 'B' => [
+                0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110,
+            ],
+            'c' | 'C' => [
+                0b01111, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b01111,
+            ],
+            'd' | 'D' => [
+                0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110,
+            ],
+            'e' | 'E' => [
+                0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111,
+            ],
+            'é' | 'É' => [
+                0b00010, 0b00100, 0b11111, 0b10000, 0b11110, 0b10000, 0b11111,
+            ],
+            'f' | 'F' => [
+                0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000,
+            ],
+            'g' | 'G' => [
+                0b01111, 0b10000, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110,
+            ],
+            'h' | 'H' => [
+                0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+            ],
+            'i' | 'I' => [
+                0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+            ],
+            'í' | 'Í' => [
+                0b00010, 0b00100, 0b01110, 0b00100, 0b00100, 0b00100, 0b01110,
+            ],
+            'j' | 'J' => [
+                0b00001, 0b00001, 0b00001, 0b00001, 0b10001, 0b10001, 0b01110,
+            ],
+            'k' | 'K' => [
+                0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001,
+            ],
+            'l' | 'L' => [
+                0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111,
+            ],
+            'm' | 'M' => [
+                0b10001, 0b11011, 0b10101, 0b10001, 0b10001, 0b10001, 0b10001,
+            ],
+            'n' | 'N' => [
+                0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001,
+            ],
+            'ñ' | 'Ñ' => [
+                0b01101, 0b00000, 0b10001, 0b11001, 0b10101, 0b10011, 0b10001,
+            ],
+            'o' | 'O' => [
+                0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+            ],
+            'ó' | 'Ó' => [
+                0b00010, 0b00100, 0b01110, 0b10001, 0b10001, 0b10001, 0b01110,
+            ],
+            'p' | 'P' => [
+                0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000,
+            ],
+            'q' | 'Q' => [
+                0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101,
+            ],
+            'r' | 'R' => [
+                0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
+            ],
+            's' | 'S' => [
+                0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110,
+            ],
+            't' | 'T' => [
+                0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+            ],
+            'u' | 'U' => [
+                0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+            ],
+            'ú' | 'Ú' => [
+                0b00010, 0b00100, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+            ],
+            'ü' | 'Ü' => [
+                0b01010, 0b00000, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+            ],
+            'v' | 'V' => [
+                0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b01010, 0b00100,
+            ],
+            'w' | 'W' => [
+                0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001,
+            ],
+            'x' | 'X' => [
+                0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001,
+            ],
+            'y' | 'Y' => [
+                0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100,
+            ],
+            'z' | 'Z' => [
+                0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111,
+            ],
+            '0' => [
+                0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+            ],
+            '1' => [
+                0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+            ],
+            '2' => [
+                0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111,
+            ],
+            '3' => [
+                0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
+            ],
+            '4' => [
+                0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+            ],
+            '5' => [
+                0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
+            ],
+            '6' => [
+                0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110,
+            ],
+            '7' => [
+                0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+            ],
+            '8' => [
+                0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+            ],
+            '9' => [
+                0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110,
+            ],
+            ':' => [
+                0b00000, 0b01100, 0b01100, 0b00000, 0b01100, 0b01100, 0b00000,
+            ],
+            ';' => [
+                0b00000, 0b01100, 0b01100, 0b00000, 0b01100, 0b00100, 0b01000,
+            ],
+            ',' => [
+                0b00000, 0b00000, 0b00000, 0b00000, 0b00110, 0b00100, 0b01000,
+            ],
+            '!' => [
+                0b00100, 0b00100, 0b00100, 0b00100, 0b00000, 0b00100, 0b00000,
+            ],
+            '¡' => [
+                0b00100, 0b00000, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+            ],
+            '?' => [
+                0b01110, 0b10001, 0b00010, 0b00100, 0b00100, 0b00000, 0b00100,
+            ],
+            '¿' => [
+                0b00100, 0b00000, 0b00100, 0b00100, 0b01000, 0b10001, 0b01110,
+            ],
+            '\'' => [
+                0b00100, 0b00100, 0b01000, 0b00000, 0b00000, 0b00000, 0b00000,
+            ],
+            '°' => [
+                0b01100, 0b10010, 0b01100, 0b00000, 0b00000, 0b00000, 0b00000,
+            ],
+            '&' => [
+                0b01100, 0b10010, 0b10100, 0b01000, 0b10101, 0b10010, 0b01101,
+            ],
+            '●' => [
+                0b00000, 0b01110, 0b11111, 0b11111, 0b11111, 0b01110, 0b00000,
+            ],
+            '▶' => [
+                0b10000, 0b11000, 0b11100, 0b11110, 0b11100, 0b11000, 0b10000,
+            ],
+            '▲' => [
+                0b00100, 0b01110, 0b01110, 0b11111, 0b11111, 0b00000, 0b00000,
+            ],
+            '▼' => [
+                0b00000, 0b00000, 0b11111, 0b11111, 0b01110, 0b01110, 0b00100,
+            ],
+            '>' => [
+                0b10000, 0b01000, 0b00100, 0b00010, 0b00100, 0b01000, 0b10000,
+            ],
+            '<' => [
+                0b00001, 0b00010, 0b00100, 0b01000, 0b00100, 0b00010, 0b00001,
+            ],
+            '[' => [
+                0b01110, 0b01000, 0b01000, 0b01000, 0b01000, 0b01000, 0b01110,
+            ],
+            ']' => [
+                0b01110, 0b00010, 0b00010, 0b00010, 0b00010, 0b00010, 0b01110,
+            ],
+            '(' => [
+                0b00110, 0b01000, 0b01000, 0b01000, 0b01000, 0b01000, 0b00110,
+            ],
+            ')' => [
+                0b01100, 0b00010, 0b00010, 0b00010, 0b00010, 0b00010, 0b01100,
+            ],
+            '|' => [
+                0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+            ],
+            '/' => [
+                0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000,
+            ],
+            '+' => [
+                0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000,
+            ],
+            '-' => [
+                0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000,
+            ],
+            '=' => [
+                0b00000, 0b00000, 0b11111, 0b00000, 0b11111, 0b00000, 0b00000,
+            ],
+            '_' => [
+                0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111,
+            ],
+            '.' => [
+                0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b01100, 0b01100,
+            ],
+            '%' => [
+                0b11001, 0b11010, 0b00100, 0b01000, 0b01011, 0b10011, 0b00000,
+            ],
+            _ => [
+                0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000,
+            ],
         }
     }
 }

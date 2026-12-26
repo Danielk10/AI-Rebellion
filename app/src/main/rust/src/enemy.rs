@@ -20,7 +20,7 @@ pub enum EnemyType {
     // Drones y Leviatanes
     PredatoryDrone,   // Dron interceptor con picado en arco y retirada
     BioMechLeviathan, // Leviatán blindado con pinzas trituradoras
-    ItemCarrier,      // Dron transportador blindado con cápsula de suministro (estilo Final Mission)
+    ItemCarrier, // Dron transportador blindado con cápsula de suministro (estilo Final Mission)
 
     // Arquetipos retrocompatibles para las oleadas de level.rs
     PatrolDrone,    // Dron de patrulla en formación ondulante
@@ -31,8 +31,8 @@ pub enum EnemyType {
     StealthStriker, // Sintético de asalto furtivo con dash horizontal/vertical
 
     // 3 Nuevos Arquetipos Estrella (Final Mission / Abadox / Pez Volador)
-    CyberFlyingFish,   // Pez Volador Biomecánico: planeo parabólico + abanico de 3 dardos en el ápice
-    ShieldedPhalanx,   // Centinela Escudo (Final Mission): escudo frontal sólido, vulnerable por flanco o láser
+    CyberFlyingFish, // Pez Volador Biomecánico: planeo parabólico + abanico de 3 dardos en el ápice
+    ShieldedPhalanx, // Centinela Escudo (Final Mission): escudo frontal sólido, vulnerable por flanco o láser
     AbadoxOrbitalCell, // Célula Ocular Orbital (Abadox): órbita helicoidal pulsante + 4 esporas al morir
 }
 
@@ -127,6 +127,9 @@ impl Item {
 
 #[derive(Clone, Debug)]
 pub struct Enemy {
+    pub tracking_id: u32,
+    pub linked_by: Option<u8>,
+    pub link_timer: f32,
     pub x: f32,
     pub y: f32,
     pub vx: f32,
@@ -138,25 +141,28 @@ pub struct Enemy {
     pub fire_timer: f32,
     pub active: bool,
     pub time_alive: f32,
-    pub aim_angle: f32,              // Orientación del cañón o sensor hacia el jugador
-    pub heading: f32,                // Ángulo continuo de rumbo/orientación espacial de vuelo
-    pub facing_dir: f32,             // Dirección horizontal suavizada (-1.0 izq, +1.0 der)
-    pub hit_flash: f32,              // Destello blanco/ámbar al recibir impacto de disparo
-    pub is_ceiling: bool,            // Montada en techo (retrocompatibilidad)
-    pub anchor: EnemyAnchor,         // Tipo de anclaje (FreeFlying, Ceiling, Floor, LeftWall, RightWall)
+    pub aim_angle: f32,      // Orientación del cañón o sensor hacia el jugador
+    pub heading: f32,        // Ángulo continuo de rumbo/orientación espacial de vuelo
+    pub facing_dir: f32,     // Dirección horizontal suavizada (-1.0 izq, +1.0 der)
+    pub hit_flash: f32,      // Destello blanco/ámbar al recibir impacto de disparo
+    pub is_ceiling: bool,    // Montada en techo (retrocompatibilidad)
+    pub anchor: EnemyAnchor, // Tipo de anclaje (FreeFlying, Ceiling, Floor, LeftWall, RightWall)
     pub item_drop: Option<ItemType>, // Ítem garantizado que suelta al ser destruido
 
     // Campos tácticos y visuales de arquetipos modernos
-    pub variant: u8,          // 0=Aero-Fish cobalto/plata, 1=Abadox esmeralda/violeta, 2=Void carmesí/cian
-    pub front_shield: bool,   // true para ShieldedPhalanx: bloquea impactos frontales (~70° del frente)
+    pub variant: u8, // 0=Aero-Fish cobalto/plata, 1=Abadox esmeralda/violeta, 2=Void carmesí/cian
+    pub front_shield: bool, // true para ShieldedPhalanx: bloquea impactos frontales (~70° del frente)
     pub telegraph_timer: f32, // > 0.0 durante mira láser roja (SynthRifle), aletas en ápice (FlyingFish) o pulso
     pub phase_seed: f32,      // Semilla de fase para cardúmenes de peces, órbitas Abadox y aleteos
     pub score_value: u32,     // Puntuación del arquetipo al ser destruido
 
     // Estado interno para telegraphs y alternancia de salvas
-    shot_counter: u32,
     locked_aim: f32,
     pending_telegraph_shot: bool,
+    pub(crate) burst_shots_left: u8,
+    pub(crate) burst_timer: f32,
+    pub(crate) burst_aim: f32,
+    pub(crate) shot_counter: u32,
 
     // Hackeo de IA (unidades aliadas temporales)
     pub hackable: bool,
@@ -337,27 +343,20 @@ impl Enemy {
 
         let phase_seed = ((x.abs() * 0.017 + y.abs() * 0.029) % std::f32::consts::TAU).abs();
         let initial_fire = match e_type {
-            EnemyType::SynthRifle => 1.05,
-            EnemyType::CyberFlyingFish => 0.90,
-            EnemyType::ShieldedPhalanx => 1.15,
-            EnemyType::AbadoxOrbitalCell => 1.25,
-            EnemyType::BioPlantSporePod => 1.20,
-            EnemyType::BioPlantFlowerTrap => 1.00,
-            _ => 0.85,
+            EnemyType::SynthRifle => 0.80,
+            EnemyType::CyberFlyingFish => 0.68,
+            EnemyType::ShieldedPhalanx => 0.86,
+            EnemyType::AbadoxOrbitalCell => 0.94,
+            EnemyType::BioPlantSporePod => 0.90,
+            EnemyType::BioPlantFlowerTrap => 0.75,
+            EnemyType::LaserTurret => 0.55,
+            _ => 0.62,
         };
 
         let is_parasite = e_type == EnemyType::AsteroidLeech;
-        let can_hack_type = matches!(
-            e_type,
-            EnemyType::PatrolDrone
-                | EnemyType::PredatoryDrone
-                | EnemyType::SynthKatana
-                | EnemyType::SynthRifle
-                | EnemyType::ShieldedPhalanx
-                | EnemyType::CyberCrab
-        );
-        let hack_hash = ((x.abs() as usize).wrapping_mul(17) ^ (y.abs() as usize).wrapping_mul(31)) % 10;
-        let hackable = can_hack_type && anchor == EnemyAnchor::FreeFlying && hack_hash < 4;
+        // Sólo los drones de patrulla e interceptores exponen enlace de mando.
+        let hackable = matches!(e_type, EnemyType::PatrolDrone | EnemyType::PredatoryDrone)
+            && anchor == EnemyAnchor::FreeFlying;
 
         Self {
             x,
@@ -379,6 +378,9 @@ impl Enemy {
             anchor,
             item_drop,
             variant: 0,
+            tracking_id: 0,
+            linked_by: None,
+            link_timer: 0.,
             front_shield: e_type == EnemyType::ShieldedPhalanx,
             telegraph_timer: 0.0,
             phase_seed,
@@ -386,6 +388,9 @@ impl Enemy {
             shot_counter: 0,
             locked_aim: aim_angle,
             pending_telegraph_shot: false,
+            burst_shots_left: 0,
+            burst_timer: 0.0,
+            burst_aim: 0.0,
             hackable,
             allied_timer: 0.0,
             allied_max_timer: 0.0,
@@ -455,6 +460,8 @@ impl Enemy {
         self.fire_timer = 0.22;
         self.telegraph_timer = 0.0;
         self.pending_telegraph_shot = false;
+        self.burst_shots_left = 0;
+        self.burst_timer = 0.0;
     }
 
     /// Comportamiento de combate de un enemigo hackeado: escolta al jugador, apunta a
@@ -486,7 +493,9 @@ impl Enemy {
         // Posición de escolta ofensiva frente al jugador u orientación hacia el objetivo hostil
         let orbit_ang = self.time_alive * 2.2 + self.phase_seed;
         let desired_x = if let Some((tx, _)) = target_pos {
-            (owner_x + 95.0).min(tx - 120.0).clamp(72.0, screen_w - 72.0)
+            (owner_x + 95.0)
+                .min(tx - 120.0)
+                .clamp(72.0, screen_w - 72.0)
         } else {
             (owner_x + 88.0 + orbit_ang.cos() * 34.0).clamp(72.0, screen_w - 72.0)
         };
@@ -548,17 +557,14 @@ impl Enemy {
     /// armonizados con `level.rs` y `game.rs` para evitar purgas prematuras al spawnear fuera de pantalla.
     #[inline(always)]
     pub fn is_offscreen(&self, screen_w: f32, screen_h: f32) -> bool {
-        self.x < -190.0
-            || self.x > screen_w + 220.0
-            || self.y < -210.0
-            || self.y > screen_h + 210.0
+        self.x < -190.0 || self.x > screen_w + 220.0 || self.y < -210.0 || self.y > screen_h + 210.0
     }
 
     /// Devuelve `true` si `self.front_shield` está activo y el proyectil en `(bullet_x, bullet_y)`
     /// impacta desde el hemisferio frontal (dentro de ~70° de `self.heading` o el lado `-x`).
     /// Recompensa flanquear con Satélites 360°, girar 180° tras él, Láser perforante o Misiles Homing.
     pub fn is_hit_blocked_by_front_shield(&self, bullet_x: f32, bullet_y: f32) -> bool {
-        if !self.front_shield {
+        if !self.front_shield || self.is_parasite || self.enemy_type != EnemyType::ShieldedPhalanx {
             return false;
         }
         let dx = bullet_x - self.x;
@@ -661,6 +667,10 @@ impl Enemy {
 
         self.time_alive += dt;
         self.fire_timer -= dt;
+        self.link_timer = (self.link_timer - dt).max(0.);
+        if self.link_timer == 0. {
+            self.linked_by = None;
+        }
 
         // Disipación del destello de impacto
         if self.hit_flash > 0.0 {
@@ -670,6 +680,15 @@ impl Enemy {
         let dx_p = player_x - self.x;
         let dy_p = player_y - self.y;
         let live_aim = dy_p.atan2(dx_p);
+
+        // Salida del hangar antes de activar el patrón de vuelo de la especie.
+        if self.is_swarm && self.time_alive <= 0.52 {
+            let fan = (self.phase_seed - 1.9) * 0.25 * (self.time_alive * 6.).sin();
+            self.x += (self.vx - self.vy * fan) * dt;
+            self.y += (self.vy + self.vx * fan) * dt;
+            self.heading = self.vy.atan2(self.vx);
+            return;
+        }
 
         // SynthRifle: sigue al jugador durante la primera fase del telegraph (0.65s -> 0.24s)
         // y congela la mira en los últimos 0.24s para dar ventana justa de esquiva.
@@ -802,12 +821,26 @@ impl Enemy {
                 // AVISPA KAMIKAZE:
                 // Corrige picado hacia el jugador durante la aproximación.
                 EnemyType::KamikazeWasp => {
+                    if self.time_alive > 0.40 && self.time_alive < 0.52 {
+                        // Bloqueo de objetivo de 0.12s antes del picado kamikaze.
+                        self.locked_aim = live_aim;
+                        self.telegraph_timer = self.telegraph_timer.max(0.18);
+                    }
                     if self.time_alive > 0.35 {
                         let dist = (dx_p * dx_p + dy_p * dy_p).sqrt().max(1.0);
-                        let desired = 255.0;
-                        let k = (dt * 1.75).min(1.0);
-                        self.vx += ((dx_p / dist) * desired - self.vx) * k;
-                        self.vy += ((dy_p / dist) * desired - self.vy) * k;
+                        let (ax, ay) = if self.time_alive >= 0.52 {
+                            (self.locked_aim.cos(), self.locked_aim.sin())
+                        } else {
+                            (dx_p / dist, dy_p / dist)
+                        };
+                        let desired = if self.time_alive >= 0.52 {
+                            345.0
+                        } else {
+                            235.0
+                        };
+                        let k = (dt * if self.time_alive >= 0.52 { 3.4 } else { 1.75 }).min(1.0);
+                        self.vx += (ax * desired - self.vx) * k;
+                        self.vy += (ay * desired - self.vy) * k;
                     }
                     if is_vertical_flight {
                         step_vx = self.vx + (self.time_alive * 6.0 + self.phase_seed).sin() * 88.0;
@@ -908,7 +941,11 @@ impl Enemy {
                 // SINTÉTICO FRANCOTIRADOR:
                 // Estabiliza su posición mientras carga la mira láser roja (`telegraph_timer > 0`).
                 EnemyType::SynthRifle => {
-                    let brace = if self.telegraph_timer > 0.0 { 0.16 } else { 1.0 };
+                    let brace = if self.telegraph_timer > 0.0 {
+                        0.16
+                    } else {
+                        1.0
+                    };
                     let hover = (self.time_alive * 3.0 + self.phase_seed).sin() * 26.0;
                     if is_vertical_flight {
                         step_vx = (self.vx + hover) * brace;
@@ -994,7 +1031,11 @@ impl Enemy {
 
         if self.enemy_type != EnemyType::ShieldedPhalanx {
             let target_facing = if step_vx.abs() > 15.0 {
-                if step_vx > 0.0 { 1.0 } else { -1.0 }
+                if step_vx > 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                }
             } else if dx_p > 0.0 {
                 1.0
             } else {
@@ -1010,6 +1051,37 @@ impl Enemy {
             && self.x < screen_w + 40.0
             && self.y > -24.0
             && self.y < screen_h + 40.0;
+
+        // Ráfaga escalonada de torreta antiaérea (cañones alternos).
+        if self.burst_shots_left > 0 {
+            self.burst_timer -= dt;
+            if self.burst_timer <= 0.0 {
+                self.burst_shots_left -= 1;
+                self.burst_timer = 0.10;
+                if on_screen {
+                    let side = if self.burst_shots_left % 2 == 0 {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    let perp = self.burst_aim + std::f32::consts::FRAC_PI_2;
+                    let ox = perp.cos() * 5.6 * side;
+                    let oy = perp.sin() * 5.6 * side;
+                    let spread = side * 0.035;
+                    spawn_enemy_shot(
+                        bullets,
+                        self.x + ox,
+                        self.y + oy,
+                        self.burst_aim + spread,
+                        385.0,
+                        5.4,
+                        14.0,
+                        BulletType::EnemyPlasma,
+                        if side > 0.0 { 0xFFFF5533 } else { 0xFFFFAA33 },
+                    );
+                }
+            }
+        }
 
         if self.telegraph_timer > 0.0 {
             self.telegraph_timer = (self.telegraph_timer - dt).max(0.0);
@@ -1044,28 +1116,22 @@ impl Enemy {
                             );
                         }
                         EnemyType::LaserTurret => {
+                            // Primer pulso del cañón A + 2 pulsos alternos en cola.
+                            let perp = base + std::f32::consts::FRAC_PI_2;
                             spawn_enemy_shot(
                                 bullets,
-                                self.x,
-                                self.y,
+                                self.x + perp.cos() * 5.6,
+                                self.y + perp.sin() * 5.6,
                                 base - 0.035,
-                                365.0,
-                                6.0,
-                                15.0,
+                                385.0,
+                                5.4,
+                                14.0,
                                 BulletType::EnemyPlasma,
-                                0xFFFF2828,
+                                0xFFFFAA33,
                             );
-                            spawn_enemy_shot(
-                                bullets,
-                                self.x,
-                                self.y,
-                                base + 0.035,
-                                365.0,
-                                6.0,
-                                15.0,
-                                BulletType::EnemyPlasma,
-                                0xFFFF2828,
-                            );
+                            self.burst_aim = base;
+                            self.burst_shots_left = 2;
+                            self.burst_timer = 0.10;
                         }
                         _ => {}
                     }
@@ -1094,19 +1160,19 @@ impl Enemy {
             self.shot_counter = self.shot_counter.wrapping_add(1);
 
             self.fire_timer = match self.enemy_type {
-                EnemyType::LaserTurret => 2.05,
-                EnemyType::BioPlantFlowerTrap => 1.95,
-                EnemyType::BioPlantSporePod => 2.55,
-                EnemyType::CyberCrab | EnemyType::BioMechLeviathan => 2.15,
-                EnemyType::StealthStriker | EnemyType::SynthKatana => 2.25,
-                EnemyType::SynthRifle => 2.90,
-                EnemyType::BioPlantVine | EnemyType::AsteroidLeech => 2.55,
-                EnemyType::PredatoryDrone => 1.95,
-                EnemyType::PatrolDrone => 2.20,
-                EnemyType::CyberFlyingFish => 1.85,
-                EnemyType::ShieldedPhalanx => 1.85,
-                EnemyType::AbadoxOrbitalCell => 2.35,
-                _ => 2.30,
+                EnemyType::LaserTurret => 1.55,
+                EnemyType::BioPlantFlowerTrap => 1.55,
+                EnemyType::BioPlantSporePod => 2.05,
+                EnemyType::CyberCrab | EnemyType::BioMechLeviathan => 1.70,
+                EnemyType::StealthStriker | EnemyType::SynthKatana => 1.80,
+                EnemyType::SynthRifle => 2.30,
+                EnemyType::BioPlantVine | EnemyType::AsteroidLeech => 2.10,
+                EnemyType::PredatoryDrone => 1.55,
+                EnemyType::PatrolDrone => 1.75,
+                EnemyType::CyberFlyingFish => 1.50,
+                EnemyType::ShieldedPhalanx => 1.65,
+                EnemyType::AbadoxOrbitalCell => 1.95,
+                _ => 1.85,
             };
 
             let base = self.clamp_aim_to_anchor(self.aim_angle);
@@ -1235,7 +1301,7 @@ impl Enemy {
                 // TORRETA LÁSER:
                 // Breve pulso de carga de 0.22s antes de su descarga doble.
                 EnemyType::LaserTurret => {
-                    self.telegraph_timer = 0.22;
+                    self.telegraph_timer = 0.28;
                     self.locked_aim = base;
                     self.pending_telegraph_shot = true;
                 }
@@ -1309,53 +1375,92 @@ impl Enemy {
                     }
                 }
 
-                // CAÑONERA PESADA / LEVIATÁN:
-                EnemyType::CyberCrab | EnemyType::BioMechLeviathan => {
-                    if self.shot_counter % 2 == 1 {
-                        for &offset in &[-0.32f32, -0.14, 0.14, 0.32] {
-                            spawn_enemy_shot(
-                                bullets,
-                                self.x,
-                                self.y,
-                                base + offset,
-                                285.0,
-                                7.5,
-                                15.0,
-                                BulletType::EnemyPlasma,
-                                0xFFFF8C00,
-                            );
-                        }
-                    } else {
-                        for i in -1..=1 {
-                            spawn_enemy_shot(
-                                bullets,
-                                self.x,
-                                self.y,
-                                base + i as f32 * 0.16,
-                                315.0,
-                                8.0,
-                                16.0,
-                                BulletType::EnemyPlasma,
-                                0xFFFF5500,
-                            );
-                        }
-                    }
-                }
-
-                // SINTÉTICO KATANA / FURTIVO:
-                EnemyType::StealthStriker | EnemyType::SynthKatana => {
-                    for i in -1..=1 {
-                        let a = base + i as f32 * 0.13;
+                // CÁNGREO ACORAZADO: salva flak de 2 conchas + perno pesado dirigido.
+                EnemyType::CyberCrab => {
+                    for &offset in &[-0.26f32, 0.26] {
                         spawn_enemy_shot(
                             bullets,
                             self.x,
                             self.y,
-                            a,
-                            410.0,
+                            base + offset,
+                            305.0,
+                            6.8,
+                            13.0,
+                            BulletType::EnemyPlasma,
+                            0xFFFF8C00,
+                        );
+                    }
+                    spawn_enemy_shot(
+                        bullets,
+                        self.x,
+                        self.y,
+                        base,
+                        365.0,
+                        8.2,
+                        16.0,
+                        BulletType::EnemyLaser,
+                        0xFFFF5500,
+                    );
+                }
+                // LEVIATÁN BIOMECÁNICO: pinzas paralelas + núcleo de plasma central.
+                EnemyType::BioMechLeviathan => {
+                    self.telegraph_timer = self.telegraph_timer.max(0.24);
+                    for &offset in &[-0.11f32, 0.11] {
+                        spawn_enemy_shot(
+                            bullets,
+                            self.x,
+                            self.y,
+                            base + offset,
+                            320.0,
+                            7.0,
+                            15.0,
+                            BulletType::EnemyLaser,
+                            0xFF00E5FF,
+                        );
+                    }
+                    spawn_enemy_shot(
+                        bullets,
+                        self.x,
+                        self.y,
+                        base,
+                        255.0,
+                        9.0,
+                        18.0,
+                        BulletType::EnemyPlasma,
+                        0xFFFF4FA3,
+                    );
+                }
+
+                // SINTÉTICO KATANA: media luna de 3 filos de plasma.
+                EnemyType::SynthKatana => {
+                    self.telegraph_timer = self.telegraph_timer.max(0.16);
+                    for (i, spd) in [-0.20f32, 0.0, 0.20].iter().zip([350.0f32, 420.0, 350.0]) {
+                        spawn_enemy_shot(
+                            bullets,
+                            self.x,
+                            self.y,
+                            base + i,
+                            spd,
                             5.0,
                             12.0,
                             BulletType::EnemyLaser,
                             0xFFFF0055,
+                        );
+                    }
+                }
+                // STEALTH STRIKER: ráfaga en X de dagas gemelas al descloak.
+                EnemyType::StealthStriker => {
+                    for &offset in &[-0.24f32, -0.08, 0.08, 0.24] {
+                        spawn_enemy_shot(
+                            bullets,
+                            self.x,
+                            self.y,
+                            base + offset,
+                            390.0,
+                            5.0,
+                            12.0,
+                            BulletType::EnemyLaser,
+                            0xFF00F0FF,
                         );
                     }
                 }

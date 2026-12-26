@@ -1,5 +1,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/exo_orbit"/>
-    <foreground android:drawable="@drawable/exo_helmet"/>
+    <foreground android:drawable="@drawable/exo_flight"/>
     <monochrome android:drawable="@drawable/exo_mark"/>
 </adaptive-icon>

@@ -18,7 +18,8 @@ pub mod ui;
 
 pub use native_activity::ANativeActivity_onCreate;
 
-mod menu;
-mod bluetooth;
-mod scenery;
 mod armor;
+mod bluetooth;
+mod interface;
+mod menu;
+mod scenery;

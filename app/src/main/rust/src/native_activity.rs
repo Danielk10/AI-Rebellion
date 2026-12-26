@@ -11,10 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::bluetooth::{Permission, Radio};
+use crate::campaign::Profile;
 use crate::game::Game;
 use std::path::PathBuf;
-use crate::campaign::Profile;
-use crate::bluetooth::{Permission,Radio};
 
 // ==============================================================================
 // Constantes de Resolución Virtual y Temporización
@@ -72,18 +72,28 @@ pub struct ARect {
 pub struct ANativeActivityCallbacks {
     pub on_start: Option<unsafe extern "C" fn(activity: *mut ANativeActivity)>,
     pub on_resume: Option<unsafe extern "C" fn(activity: *mut ANativeActivity)>,
-    pub on_save_instance_state: Option<unsafe extern "C" fn(activity: *mut ANativeActivity, out_size: *mut usize) -> *mut c_void>,
+    pub on_save_instance_state: Option<
+        unsafe extern "C" fn(activity: *mut ANativeActivity, out_size: *mut usize) -> *mut c_void,
+    >,
     pub on_pause: Option<unsafe extern "C" fn(activity: *mut ANativeActivity)>,
     pub on_stop: Option<unsafe extern "C" fn(activity: *mut ANativeActivity)>,
     pub on_destroy: Option<unsafe extern "C" fn(activity: *mut ANativeActivity)>,
-    pub on_window_focus_changed: Option<unsafe extern "C" fn(activity: *mut ANativeActivity, has_focus: c_int)>,
-    pub on_native_window_created: Option<unsafe extern "C" fn(activity: *mut ANativeActivity, window: *mut ANativeWindow)>,
-    pub on_native_window_resized: Option<unsafe extern "C" fn(activity: *mut ANativeActivity, window: *mut ANativeWindow)>,
-    pub on_native_window_redraw_needed: Option<unsafe extern "C" fn(activity: *mut ANativeActivity, window: *mut ANativeWindow)>,
-    pub on_native_window_destroyed: Option<unsafe extern "C" fn(activity: *mut ANativeActivity, window: *mut ANativeWindow)>,
-    pub on_input_queue_created: Option<unsafe extern "C" fn(activity: *mut ANativeActivity, queue: *mut AInputQueue)>,
-    pub on_input_queue_destroyed: Option<unsafe extern "C" fn(activity: *mut ANativeActivity, queue: *mut AInputQueue)>,
-    pub on_content_rect_changed: Option<unsafe extern "C" fn(activity: *mut ANativeActivity, rect: *const ARect)>,
+    pub on_window_focus_changed:
+        Option<unsafe extern "C" fn(activity: *mut ANativeActivity, has_focus: c_int)>,
+    pub on_native_window_created:
+        Option<unsafe extern "C" fn(activity: *mut ANativeActivity, window: *mut ANativeWindow)>,
+    pub on_native_window_resized:
+        Option<unsafe extern "C" fn(activity: *mut ANativeActivity, window: *mut ANativeWindow)>,
+    pub on_native_window_redraw_needed:
+        Option<unsafe extern "C" fn(activity: *mut ANativeActivity, window: *mut ANativeWindow)>,
+    pub on_native_window_destroyed:
+        Option<unsafe extern "C" fn(activity: *mut ANativeActivity, window: *mut ANativeWindow)>,
+    pub on_input_queue_created:
+        Option<unsafe extern "C" fn(activity: *mut ANativeActivity, queue: *mut AInputQueue)>,
+    pub on_input_queue_destroyed:
+        Option<unsafe extern "C" fn(activity: *mut ANativeActivity, queue: *mut AInputQueue)>,
+    pub on_content_rect_changed:
+        Option<unsafe extern "C" fn(activity: *mut ANativeActivity, rect: *const ARect)>,
     pub on_configuration_changed: Option<unsafe extern "C" fn(activity: *mut ANativeActivity)>,
     pub on_low_memory: Option<unsafe extern "C" fn(activity: *mut ANativeActivity)>,
 }
@@ -259,8 +269,8 @@ unsafe impl Send for NativeEngine {}
 unsafe impl Sync for NativeEngine {}
 
 impl NativeEngine {
-    fn new(save_dir: Option<PathBuf>, bluetooth:Option<(Radio,Box<Permission>)>) -> Self {
-        let (radio,permission)=bluetooth.unzip();
+    fn new(save_dir: Option<PathBuf>, bluetooth: Option<(Radio, Box<Permission>)>) -> Self {
+        let (radio, permission) = bluetooth.unzip();
         let running = Arc::new(AtomicBool::new(true));
         let has_focus = Arc::new(AtomicBool::new(true));
         let is_paused = Arc::new(AtomicBool::new(false));
@@ -283,7 +293,10 @@ impl NativeEngine {
         let thread_handle = thread::Builder::new()
             .name("NativeRenderThread".to_string())
             .spawn(move || {
-                render_loop(t_running, t_focus, t_paused, t_window, t_dims, t_input, t_audio, save_dir, radio);
+                render_loop(
+                    t_running, t_focus, t_paused, t_window, t_dims, t_input, t_audio, save_dir,
+                    radio,
+                );
             })
             .ok();
 
@@ -307,7 +320,7 @@ impl NativeEngine {
             window_dims,
             virt_dims,
             input_queue,
-            _permission:permission,
+            _permission: permission,
             thread_handle: Mutex::new(thread_handle),
             audio_thread_handle: Mutex::new(audio_thread_handle),
         }
@@ -492,14 +505,14 @@ fn render_loop(
     input_arc: Arc<Mutex<Option<SendPtr<AInputQueue>>>>,
     audio_engine: Arc<Mutex<crate::audio::AudioEngine>>,
     save_dir: Option<PathBuf>,
-    radio:Option<Radio>,
+    radio: Option<Radio>,
 ) {
     log_info!("🎮 Bucle de renderizado nativo en Rust iniciado (60 FPS objetivo)");
 
     let mut game = Game::new_with_audio(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, audio_engine);
     let mut saved = save_dir.as_deref().map(Profile::load).unwrap_or_default();
     game.load_profile(saved);
-    game.multiplayer.radio=radio;
+    game.multiplayer.radio = radio;
     let mut retry_save = Instant::now();
     let mut pixel_buffer = vec![0u32; VIRTUAL_WIDTH * VIRTUAL_HEIGHT];
 
@@ -528,7 +541,9 @@ fn render_loop(
                 game.pause_game();
             }
         }
-        if was_suspended && !suspended && game.state == crate::game::GameState::MultiplayerMenu
+        if was_suspended
+            && !suspended
+            && game.state == crate::game::GameState::MultiplayerMenu
             && !game.multiplayer.waiting
         {
             game.multiplayer.check_permission(false);
@@ -546,7 +561,9 @@ fn render_loop(
             // Adaptar resolución interna del juego al aspecto físico del dispositivo (100% de pantalla)
             let (target_virt_w, target_virt_h) = compute_virtual_dims(win_w, win_h);
 
-            if !game.multiplayer.playing && (game.width != target_virt_w || game.height != target_virt_h) {
+            if !game.multiplayer.playing
+                && (game.width != target_virt_w || game.height != target_virt_h)
+            {
                 game.resize(target_virt_w, target_virt_h);
             }
 
@@ -571,14 +588,7 @@ fn render_loop(
                                 } else if event_type == AINPUT_EVENT_TYPE_MOTION {
                                     let gw = game.width;
                                     let gh = game.height;
-                                    handle_input_event(
-                                        event,
-                                        &mut game,
-                                        win_w,
-                                        win_h,
-                                        gw,
-                                        gh,
-                                    );
+                                    handle_input_event(event, &mut game, win_w, win_h, gw, gh);
                                     1
                                 } else if event_type == AINPUT_EVENT_TYPE_KEY {
                                     let keycode = AKeyEvent_getKeyCode(event);
@@ -588,7 +598,11 @@ fn render_loop(
                                             if AKeyEvent_getRepeatCount(event) == 0 {
                                                 let consumed = game.on_back_pressed();
                                                 back_down_consumed = consumed;
-                                                if consumed { 1 } else { 0 }
+                                                if consumed {
+                                                    1
+                                                } else {
+                                                    0
+                                                }
                                             } else if back_down_consumed {
                                                 1
                                             } else {
@@ -621,16 +635,25 @@ fn render_loop(
 
         // 3. Dormir solo después de drenar la entrada. No tocar la superficie en pausa.
         if suspended || is_paused.load(Ordering::SeqCst) || !has_focus.load(Ordering::SeqCst) {
-            thread::sleep(Duration::from_millis(if active_window.is_none() { 100 } else { 33 }));
+            thread::sleep(Duration::from_millis(if active_window.is_none() {
+                100
+            } else {
+                33
+            }));
             last_frame_instant = frame_start;
             continue;
         }
-        let Some(window) = active_window else { continue };
+        let Some(window) = active_window else {
+            continue;
+        };
         let win = window.0;
 
         // 4. Actualizar simulación física y lógica de juego
         let now = Instant::now();
-        let dt = now.duration_since(last_frame_instant).as_secs_f32().clamp(0.0001, 0.1);
+        let dt = now
+            .duration_since(last_frame_instant)
+            .as_secs_f32()
+            .clamp(0.0001, 0.1);
         last_frame_instant = now;
 
         game.update(dt);
@@ -659,7 +682,8 @@ fn render_loop(
                 if curr_win.0 == win {
                     unsafe {
                         let mut out_buffer: ANativeWindow_Buffer = std::mem::zeroed();
-                        let lock_res = ANativeWindow_lock(win, &mut out_buffer, std::ptr::null_mut());
+                        let lock_res =
+                            ANativeWindow_lock(win, &mut out_buffer, std::ptr::null_mut());
                         if lock_res == 0
                             && !out_buffer.bits.is_null()
                             && out_buffer.width > 0
@@ -678,7 +702,11 @@ fn render_loop(
                                 let src_offset = y * game.width;
                                 let dst_row = dst_ptr.add(y * stride);
                                 for x in 0..copy_w {
-                                    let sx=if copy_w==game.width {x} else {x*game.width/copy_w};
+                                    let sx = if copy_w == game.width {
+                                        x
+                                    } else {
+                                        x * game.width / copy_w
+                                    };
                                     let argb = pixel_buffer[src_offset + sx];
                                     let rgba = (argb & 0xFF00FF00)
                                         | ((argb & 0x00FF0000) >> 16)
@@ -720,8 +748,16 @@ unsafe fn handle_input_event(
     let pointer_index = ((action_full & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)
         >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT) as usize;
 
-    let scale_x = if win_w > 0.0 { (virt_w as f32) / win_w } else { 1.0 };
-    let scale_y = if win_h > 0.0 { (virt_h as f32) / win_h } else { 1.0 };
+    let scale_x = if win_w > 0.0 {
+        (virt_w as f32) / win_w
+    } else {
+        1.0
+    };
+    let scale_y = if win_h > 0.0 {
+        (virt_h as f32) / win_h
+    } else {
+        1.0
+    };
 
     match action {
         AMOTION_EVENT_ACTION_DOWN | AMOTION_EVENT_ACTION_POINTER_DOWN => {
@@ -825,16 +861,22 @@ pub unsafe fn apply_immersive_fullscreen(activity: *mut ANativeActivity) {
         return;
     }
 
-    let get_window_mid = get_method_id(env, act_class, c_get_window.as_ptr(), c_sig_window.as_ptr());
+    let get_window_mid =
+        get_method_id(env, act_class, c_get_window.as_ptr(), c_sig_window.as_ptr());
     delete_local_ref(env, act_class);
     if get_window_mid.is_null() {
-        if exception_check(env) { exception_clear(env); }
+        if exception_check(env) {
+            exception_clear(env);
+        }
         return;
     }
 
-    let window_obj = call_object_method(env, (*activity).clazz as jni::sys::jobject, get_window_mid);
+    let window_obj =
+        call_object_method(env, (*activity).clazz as jni::sys::jobject, get_window_mid);
     if window_obj.is_null() {
-        if exception_check(env) { exception_clear(env); }
+        if exception_check(env) {
+            exception_clear(env);
+        }
         return;
     }
 
@@ -844,13 +886,23 @@ pub unsafe fn apply_immersive_fullscreen(activity: *mut ANativeActivity) {
         return;
     }
 
-    let get_decor_mid = get_method_id(env, window_class, c_get_decor.as_ptr(), c_sig_decor.as_ptr());
+    let get_decor_mid = get_method_id(
+        env,
+        window_class,
+        c_get_decor.as_ptr(),
+        c_sig_decor.as_ptr(),
+    );
     if !get_decor_mid.is_null() {
         let decor_obj = call_object_method(env, window_obj, get_decor_mid);
         if !decor_obj.is_null() {
             let decor_class = get_object_class(env, decor_obj);
             if !decor_class.is_null() {
-                let set_sys_ui_mid = get_method_id(env, decor_class, c_set_sys_ui.as_ptr(), c_sig_set_sys_ui.as_ptr());
+                let set_sys_ui_mid = get_method_id(
+                    env,
+                    decor_class,
+                    c_set_sys_ui.as_ptr(),
+                    c_sig_set_sys_ui.as_ptr(),
+                );
                 if !set_sys_ui_mid.is_null() {
                     // Flags de Inmersión Completa (SYSTEM_UI_FLAG_...):
                     // LAYOUT_STABLE (256) | LAYOUT_HIDE_NAVIGATION (512) | LAYOUT_FULLSCREEN (1024)
@@ -858,7 +910,9 @@ pub unsafe fn apply_immersive_fullscreen(activity: *mut ANativeActivity) {
                     // IMMERSIVE_STICKY (4096, oculta automáticamente tras interacción) = 5894 (0x1706)
                     let flags: jni::sys::jint = 5894;
                     call_void_method(env, decor_obj, set_sys_ui_mid, flags);
-                    if exception_check(env) { exception_clear(env); }
+                    if exception_check(env) {
+                        exception_clear(env);
+                    }
                 }
                 delete_local_ref(env, decor_class);
             }
@@ -873,17 +927,29 @@ pub unsafe fn apply_immersive_fullscreen(activity: *mut ANativeActivity) {
         // window.setDecorFitsSystemWindows(false)
         let c_set_fits = CString::new("setDecorFitsSystemWindows").unwrap();
         let c_sig_set_fits = CString::new("(Z)V").unwrap();
-        let set_fits_mid = get_method_id(env, window_class, c_set_fits.as_ptr(), c_sig_set_fits.as_ptr());
+        let set_fits_mid = get_method_id(
+            env,
+            window_class,
+            c_set_fits.as_ptr(),
+            c_sig_set_fits.as_ptr(),
+        );
         if !set_fits_mid.is_null() {
             let fits_val: c_int = 0;
             call_void_method(env, window_obj, set_fits_mid, fits_val);
-            if exception_check(env) { exception_clear(env); }
+            if exception_check(env) {
+                exception_clear(env);
+            }
         }
 
         // window.getInsetsController()
         let c_get_controller = CString::new("getInsetsController").unwrap();
         let c_sig_controller = CString::new("()Landroid/view/WindowInsetsController;").unwrap();
-        let get_controller_mid = get_method_id(env, window_class, c_get_controller.as_ptr(), c_sig_controller.as_ptr());
+        let get_controller_mid = get_method_id(
+            env,
+            window_class,
+            c_get_controller.as_ptr(),
+            c_sig_controller.as_ptr(),
+        );
         if !get_controller_mid.is_null() {
             let controller_obj = call_object_method(env, window_obj, get_controller_mid);
             if !controller_obj.is_null() {
@@ -892,21 +958,31 @@ pub unsafe fn apply_immersive_fullscreen(activity: *mut ANativeActivity) {
                     // controller.hide(WindowInsets.Type.systemBars() = 7)
                     let c_hide = CString::new("hide").unwrap();
                     let c_sig_hide = CString::new("(I)V").unwrap();
-                    let hide_mid = get_method_id(env, controller_class, c_hide.as_ptr(), c_sig_hide.as_ptr());
+                    let hide_mid =
+                        get_method_id(env, controller_class, c_hide.as_ptr(), c_sig_hide.as_ptr());
                     if !hide_mid.is_null() {
                         let sys_bars: jni::sys::jint = 7;
                         call_void_method(env, controller_obj, hide_mid, sys_bars);
-                        if exception_check(env) { exception_clear(env); }
+                        if exception_check(env) {
+                            exception_clear(env);
+                        }
                     }
 
                     // controller.setSystemBarsBehavior(BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE = 2)
                     let c_set_behavior = CString::new("setSystemBarsBehavior").unwrap();
                     let c_sig_behavior = CString::new("(I)V").unwrap();
-                    let set_behavior_mid = get_method_id(env, controller_class, c_set_behavior.as_ptr(), c_sig_behavior.as_ptr());
+                    let set_behavior_mid = get_method_id(
+                        env,
+                        controller_class,
+                        c_set_behavior.as_ptr(),
+                        c_sig_behavior.as_ptr(),
+                    );
                     if !set_behavior_mid.is_null() {
                         let behavior_val: jni::sys::jint = 2;
                         call_void_method(env, controller_obj, set_behavior_mid, behavior_val);
-                        if exception_check(env) { exception_clear(env); }
+                        if exception_check(env) {
+                            exception_clear(env);
+                        }
                     }
 
                     delete_local_ref(env, controller_class);
@@ -974,7 +1050,10 @@ unsafe extern "C" fn on_destroy(activity: *mut ANativeActivity) {
 }
 
 unsafe extern "C" fn on_window_focus_changed(activity: *mut ANativeActivity, has_focus: c_int) {
-    log_info!("ANativeActivity::onWindowFocusChanged(hasFocus={})", has_focus);
+    log_info!(
+        "ANativeActivity::onWindowFocusChanged(hasFocus={})",
+        has_focus
+    );
     if has_focus != 0 && !activity.is_null() {
         apply_immersive_fullscreen(activity);
     }
@@ -1041,10 +1120,7 @@ unsafe extern "C" fn on_input_queue_destroyed(
     }
 }
 
-unsafe extern "C" fn on_content_rect_changed(
-    _activity: *mut ANativeActivity,
-    _rect: *const ARect,
-) {
+unsafe extern "C" fn on_content_rect_changed(_activity: *mut ANativeActivity, _rect: *const ARect) {
 }
 
 unsafe extern "C" fn on_configuration_changed(_activity: *mut ANativeActivity) {
@@ -1093,8 +1169,13 @@ pub unsafe extern "C" fn ANativeActivity_onCreate(
     callbacks.on_low_memory = Some(on_low_memory);
 
     let path = (*activity).internal_data_path;
-    let save_dir = if path.is_null() { None } else {
-        std::ffi::CStr::from_ptr(path).to_str().ok().map(PathBuf::from)
+    let save_dir = if path.is_null() {
+        None
+    } else {
+        std::ffi::CStr::from_ptr(path)
+            .to_str()
+            .ok()
+            .map(PathBuf::from)
     };
     let engine = NativeEngine::new(save_dir, Radio::init(activity));
     (*activity).instance = Box::into_raw(Box::new(engine)) as *mut c_void;

@@ -10,19 +10,19 @@
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Prelanzamiento Android ARM64 v1.0.0-rc3](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc3) · [Plan, pruebas y relevo](PLAN.md)
+[Prelanzamiento Android ARM64 v1.0.0-rc4](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc4) · [Plan, pruebas y relevo](PLAN.md)
 
 ## Campaña
 
-| Centro de mando (TECNO BF7) | Prólogo · Mara Vance y asteroides (TECNO BF7) |
+| Centro de mando (emulador Android) | Prólogo · Mara Vance y asteroides |
 | :---: | :---: |
-| ![Menú con partida guardada](docs/rc3/menu.png) | ![Acto 2 del prólogo con Mara Vance y asteroides](docs/rc3/prologo.png) |
+| ![Menú con partida guardada](docs/rc4/menu.png) | ![Acto 2 del prólogo con Mara Vance y asteroides](docs/rc4/prologo.png) |
 
-| Combate en Neo-NY: aliados hackeados y cueva IA (TECNO BF7) | Vuelo al aire libre sobre azoteas (Sector 1) |
+| Combate en Neo-NY con HUD limpio | Jefe TITAN-01 rediseñado (Sector 1) |
 | :---: | :---: |
-| ![Combate en vivo en TECNO BF7 con aliados hackeados y nido IA](docs/rc3/vuelo.png) | ![Asalto sobre azoteas de Neo-NY](docs/rc3/azoteas.png) |
+| ![Combate en vivo con HUD limpio](docs/rc4/vuelo.png) | ![Jefe TITAN-01 rediseñado](docs/rc4/boss_sector1.png) |
 
-Capturas reales del APK de producción `v1.0.0-rc3` en un TECNO BF7 de 1612 × 720 (y vista de azoteas del motor nativo).
+Capturas del APK de producción `v1.0.0-rc4`: menú real en emulador Android y escenas renderizadas del motor nativo.
 
 * **Nueva partida** te permite elegir uno de los cuatro operadores. Puedes volver al menú sin perder el avance hasta que despegues.
 * **Continuar** recupera el comienzo del último sector alcanzado en solitario, con tu operador, armamento, vidas, bombas, puntos y rescates. El cooperativo mantiene este guardado separado.

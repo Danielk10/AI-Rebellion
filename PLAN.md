@@ -1,36 +1,32 @@
 # IA Rebellion · Plan y relevo de desarrollo
 
-**26 de diciembre de 2026 · [Prelanzamiento v1.0.0-rc3](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc3)**
+**26 de diciembre de 2026 · [Prelanzamiento v1.0.0-rc4](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc4)**
 
-La base de esta entrega fue `63b7ba2` (`v1.0.0-rc2`). El paquete Android es `com.diamon.iarebellion`, versión `1.0.0-rc3`, código 3. El motor y la lógica del juego siguen 100 % en Rust (`android.app.NativeActivity`) con biblioteca `arm64-v8a` alineada a páginas de 16 KB (`0x4000`). Se conservan todos los gestos táctiles de dos dedos y el progreso guardado.
+La base de esta entrega fue `2bed5e9` (`v1.0.0-rc3`). El paquete Android es `com.diamon.iarebellion`, versión `1.0.0-rc4`, código `4`. El motor y la lógica del juego siguen 100 % en Rust (`android.app.NativeActivity`) con biblioteca `arm64-v8a` alineada a páginas de 16 KB (`0x4000`). Se conservan todos los gestos táctiles de dos dedos, el cooperativo Bluetooth y el guardado.
 
-## Implementado en RC3
+## Implementado en RC4
 
-- [x] **Cámara lineal continua 2D estilo *Final Mission*** (`level.rs`, `renderer.rs`, `scenery.rs`): se eliminó el cambio brusco a una escena cerrada distinta en giros verticales. En el Sector 1 la trayectoria es simétrica (`0.24` ascenso, `0.42` vuelo al aire libre sobre las azoteas de Neo-NY, `0.58` descenso, `0.76` regreso lineal al nivel del viaducto urbano y `0.80` entrada a la cámara interior `TITAN-01`). Los muros laterales cerrados solo se aplican en pozos subterráneos/subglaciales (Sectores 2 y 4).
-- [x] **Rediseño completo de power-ups y lanzaderas de suministro** (`renderer.rs`, `enemy_render.rs`): módulos energéticos hexagonales 2.5D en titanio cepillado con lente luminoso de plasma, brillo curvo de cristal, corchetes holográficos y letras vectoriales nítidas (`P`, `L`, `S`, `M`, `B`, `H`, `1UP`) sin cajas toscas ni piso inferior. `ItemCarrier` rediseñado como lanzadera táctica militar angular con pinzas y núcleo cristalino del suministro.
-- [x] **Prólogo más realista y retrato restaurado de Mara Vance** (`portraits.rs`): retrato dedicado `draw_portrait_mara` sin elementos superpuestos sobre el rostro, matriz holográfica para `ECO`, asteroides facetados con cráteres, grietas incandescentes y humo/estelas cayendo sobre Neo-NY 2.5D, nubes orgánicas en órbita terrestre y base de lanzamiento tormentosa.
-- [x] **Escenarios, edificios, antiaéreos y eventos de fondo 2.5D** (`renderer.rs`, `scenery.rs`, `enemy_render.rs`, `commando.rs`): profundidad 2.5D con fachadas, biseles, sombras e iluminación en los 8 sectores y sus obstáculos; torretas antiaéreas `LaserTurret` adaptadas al bioma; eventos de fondo a distancia de bajo contraste (derrumbes de edificios con polvo y escombros, trazadoras AA, cazas lejanos y eventos propios de los Sectores 2–8).
-- [x] **Nuevas mecánicas de combate IA y mejor distribución** (`enemy.rs`, `player.rs`, `level.rs`, `game.rs`):
-  - **Hackeo de enemigos**: unidades cibernéticas señalizadas pasan a luchar como aliados temporales (`11.5 s` al ser derrotados o `13 s` mediante EMP, hasta 3 simultáneos) disparando plasma aliado contra enemigos y jefes.
-  - **Parásitos adheribles** (`AsteroidLeech` y micro-parásitos de enjambre): se adhieren temporalmente al exotraje (`2.6 s`) drenando vida y energía (barra `EN` en HUD); se sueltan al sacudirse rápido, girar 180° o activar EMP.
-  - **Enjambres de IA desde cuevas/brechas** (`SwarmNest`): cuevas, brechas urbanas, fisuras y hangares por bioma que telegrafían con ojos luminosos antes de liberar enjambres coordinados y pueden sellarse a disparos.
-  - Separación mínima entre obstáculos, torretas y nidos; cadencia coordinada de suministros; optimización del rasterizador en entero fijo (`draw_volumetric_light`, `draw_point_light`), rechazo temprano en SDF (`draw_aa_circle`, `draw_aa_capsule`) y límite de partículas (`220`).
-- [x] **Compilación y firma de producción RC3**: 29/29 pruebas Rust aprobadas, `libai_rebellion.so` ARM64 verificada (`DYN`, `LOAD` `0x4000`), APK Release firmado (`apksigner` v1/v2 y `zipalign -c -P 16 4` válidos). Capturas en [docs/rc3/](docs/rc3/).
+- [x] **Menús, ajustes y HUD limpios** (`ui.rs`, `interface.rs`, `menu.rs`, `renderer.rs`): botones y paneles sin cortes ni solapamientos entre 960×540, 1209×540 y 1440×540; HUD compacto y legible; extracción ordenada de la interfaz; pantallas de pausa, derrota, limpieza de sector, victoria y créditos revisadas.
+- [x] **Multijugador coherente** (`multiplayer.rs`, `interface.rs`): selección de piloto en el lobby antes de permisos o emparejamiento, título `MULTIJUGADOR`, estados de espera de anfitrión/cliente y pausa cooperativa.
+- [x] **Prólogo, retratos y exotrajes** (`portraits.rs`, `commando.rs`): los 10 retratos reescritos con sombreado en 3 tonos y anatomía realista; los 4 paneles del prólogo reconstruidos (órbita terrestre, Nueva York 2.5D con tren de evacuación, catedral cuántica de NYX y bahía de descenso de los Exo-Comandos); exotrajes con armadura facetada, botas, jetpack y penacho diferenciado por operador.
+- [x] **Escenarios lineales y arte 2.5D** (`scenery.rs`, `level.rs`, `renderer.rs`, `enemy_render.rs`): cámara continua estilo *Final Mission* sin cortes entre giros, eventos de fondo coherentes por escenario, nidos de enjambre IA, torretas antiaéreas rediseñadas y 17 arquetipos enemigos con identidad visual propia.
+- [x] **8 jefes rediseñados y mecánicas activas** (`armor.rs`, `boss.rs`, `renderer.rs`): cascos y módulos destructibles con arte propio por jefe (TITAN-01, BLAZE-COLOSSUS, SENTINEL-V, GAIA-BIOCORE, LUX-PHOTON, KRONOS-VOID, NEBULA-DREADNOUGHT y NYX-OVERMIND en 3 fases metamórficas). `weak_open` otorga `1.3x` de daño al núcleo (`1.35x` en Gaia y ruptura permanente al destruir ambos sacos); los escudos parciales rotatorios de los Sectores 5 y 8 mitigan al `0.30x`/`0.35x` mientras sus prismas/nodos sigan vivos y se rompen al destruirlos; salvos guiados solo por módulos supervivientes, artillería parabólica, pistón de magma, derrumbe de taladro, látigo de tentáculo, refracción de prismas, cuchilla de anillo de Saturno, lanza gravitatoria, barbetas navales con seguimiento y ecos de singularidad.
+- [x] **Compilación y firma de producción RC4**: **33/33 pruebas Rust aprobadas** (`./build_rust_local.sh --test`), `libai_rebellion.so` ARM64 verificada (`DYN`, tres `LOAD` en `0x4000`), APK Release firmado (`apksigner` v1/v2 y `zipalign -c -P 16 4` válidos). Capturas en [docs/rc4/](docs/rc4/).
 
 ## Qué comprobar en la próxima sesión
 
 1. **Bluetooth físico**: probar cooperativo entre 2 y 4 teléfonos Android 12+ vinculados tras aceptar permisos de dispositivos cercanos.
 2. **Play Juegos**: vincular identificadores publicados de la aplicación y los ocho logros locales (`campaign::AWARDS`).
-3. **Equilibrio de campaña completa**: completar los 8 sectores manualmente sin invulnerabilidad tras los ajustes de parásitos, aliados hackeados y cuevas de enjambres.
+3. **Equilibrio de campaña completa**: completar manualmente los 8 sectores sin invulnerabilidad, en especial los nuevos patrones de los jefes 2, 3, 4, 6, 7 y 8.
 
 ## Evidencia de las pruebas
 
 | Prueba | Resultado |
 | --- | --- |
-| Linux con bibliotecas auxiliares Android (`.stubs/`) | **29/29 pruebas aprobadas** en 4.89 s (`0 failed`), incluyendo continuidad lineal y regreso a nivel de calle del Sector 1 (`rc3_visual_and_linear_camera_check`), hackeo aliado, EMP, parásitos adheridos, cuevas de enjambres (`rc3_hacking_parasites_and_cave_swarms_check`), retratos, gestos táctiles, multijugador y recorrido completo de los 8 sectores hasta créditos. |
-| Capturas renderizadas y verificación visual | 48 cuadros PNG inspeccionados (`docs/rc3/azoteas.png`, `docs/rc3/suministros.png` y los 8 sectores completos). |
-| TECNO BF7, Android 12, 1612 × 720 | Actualización en caliente por ADB (`install -r`) del APK final `v1.0.0-rc3` conservando el guardado previo; SHA-256 en el dispositivo idéntico al publicado (`91d25b435aa65c99008b474c3a6c2a3aa295f32ab721534835a1721a831b995b`). Verificados en vivo el menú (`docs/rc3/menu.png`), el Acto 2 del prólogo con Mara Vance y asteroides (`docs/rc3/prologo.png`) y el combate en el Sector 1 con aliados hackeados, cueva de enjambre IA, parásitos y barra de energía (`docs/rc3/vuelo.png`), con Logcat limpio sin errores. |
-| Producción | Gradle `assembleRelease`, firma verificada por `apksigner` v1 y v2, `zipalign -c -P 16 4` correcto. Biblioteca `AArch64` (`DYN`), tres segmentos `LOAD` alineados a `0x4000` (16 KB). |
+| Linux con bibliotecas auxiliares Android (`.stubs/`) | **33/33 pruebas aprobadas**, incluyendo `review_interfaces_at_phone_aspects` ampliado (título con/sin checkpoint, prólogo, briefing, juego, jefe, pausa, derrota, limpieza, victoria/créditos, lobby/espera y cooperativo en 3 anchos de pantalla), los 8 jefes hasta créditos, linealidad de cámara, hackeo, parásitos, EMP y enjambres. |
+| Capturas renderizadas y verificación visual | `docs/rc4/` con menú real del emulador, lobby/espera, prólogo, briefing, vuelo, cooperativo, victoria y jefes representativos de los Sectores 1, 4, 7 y 8. |
+| Emulador Android (`emulator-5554`) | Instalación `adb install -r` del APK final `v1.0.0-rc4`, arranque de `com.diamon.iarebellion/android.app.NativeActivity`, proceso vivo y Logcat sin errores fatales; captura del menú en `docs/rc4/menu.png`. |
+| Producción | Gradle `assembleRelease`, firma verificada por `apksigner` v1 y v2, `zipalign -c -P 16 4` correcto. Biblioteca AArch64 (`DYN`) con tres segmentos `LOAD` alineados a `0x4000` (16 KB). |
 
 ## Mapa para continuar
 
@@ -38,10 +34,10 @@ Dentro de `app/src/main/rust/src/`, los puntos de entrada son los siguientes.
 
 | Archivos | Función |
 | --- | --- |
-| `game.rs`, `campaign.rs`, `story.rs` | Estados, objetivos, hackeo/parásitos en combate, perfil `campana.dat` y desenlaces. |
+| `game.rs`, `campaign.rs`, `story.rs` | Estados, objetivos, combate, perfil `campana.dat` y desenlaces. |
 | `native_activity.rs`, `audio.rs` | Bucle Android, ciclo de vida, síntesis 2A03+ AAudio y silencio al pausar. |
 | `bluetooth.rs`, `multiplayer.rs` | JNI, sockets RFCOMM en hilos independientes y sincronización a 30 Hz. |
-| `menu.rs`, `ui.rs`, `portraits.rs`, `commando.rs` | Portada, áreas táctiles, prólogo realista, 10 retratos (Mara/ECO) y exotrajes. |
+| `menu.rs`, `ui.rs`, `interface.rs`, `portraits.rs`, `commando.rs` | Portada, áreas táctiles, prólogo realista, 10 retratos y exotrajes. |
 | `scenery.rs`, `level.rs`, `renderer.rs` | Cámara lineal 2D, escenarios 2.5D, derrumbes lejanos, cuevas `SwarmNest`, power-ups y HUD. |
 | `enemy.rs`, `enemy_render.rs`, `player.rs`, `armor.rs`, `boss.rs` | 17 arquetipos, aliados hackeados, parásitos adheribles, energía del traje y 8 jefes multi-parte. |
 
@@ -59,4 +55,4 @@ apk=/tmp/ai_rebellion/outputs/apk/release/app-release.apk
 sha256sum "$apk"
 ```
 
-El APK adjunto a la RC3 es `IA-Rebellion-v1.0.0-rc3-arm64.apk`. Su SHA-256 es `91d25b435aa65c99008b474c3a6c2a3aa295f32ab721534835a1721a831b995b`.
+El APK adjunto a la RC4 es `IA-Rebellion-v1.0.0-rc4-arm64.apk`. Su SHA-256 es `33157371f125fea07cbc6fa8e0b4fdcfb5bfe2db4d696a2f4de8ed71e23c50e1`.

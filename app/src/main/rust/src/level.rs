@@ -16,21 +16,21 @@ const BOSS_WARNING_PROGRESS: f32 = 0.965;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StagePhase {
     HorizontalRight, // Sección 1 & 4: Vuelo horizontal hacia adelante (Megaciudad / Autopista aérea)
-    AscendUp,        // Sección 2: Ascenso vertical (scrolling UP) por cajas de ascensores y rascacielos
-    DescendDown,     // Sección 3: Descenso vertical (scrolling DOWN) a fundiciones y fosas subterráneas
-    BossEncounter,   // Arena de combate contra el Jefe Colosal (velocidad estabilizada)
+    AscendUp, // Sección 2: Ascenso vertical (scrolling UP) por cajas de ascensores y rascacielos
+    DescendDown, // Sección 3: Descenso vertical (scrolling DOWN) a fundiciones y fosas subterráneas
+    BossEncounter, // Arena de combate contra el Jefe Colosal (velocidad estabilizada)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ObstacleStyle {
-    SteelGirder,      // Stage 1: Vigas Warren, tuberías y pilares urbanos
-    SmeltingPress,    // Stage 2: Prensas hidráulicas y crisoles de fundición
-    MarsCanyonRock,   // Stage 3: Formaciones de óxido marciano y pilones mineros
-    CryoIcePillar,    // Stage 4: Columnas criogénicas de Europa y bio-nodos Abadox
-    SolarShield,      // Stage 5: Blindajes térmicos solares y colectores Dyson
-    MethaneTank,      // Stage 6: Silos de metano líquido y celosías de Titán
-    ArmadaBulkhead,   // Stage 7: Mamparas acorazadas y torretas de la flota nodriza
-    QuantumMonolith,  // Stage 8: Monolitos cuánticos y bobinas de singularidad
+    SteelGirder,     // Stage 1: Vigas Warren, tuberías y pilares urbanos
+    SmeltingPress,   // Stage 2: Prensas hidráulicas y crisoles de fundición
+    MarsCanyonRock,  // Stage 3: Formaciones de óxido marciano y pilones mineros
+    CryoIcePillar,   // Stage 4: Columnas criogénicas de Europa y bio-nodos Abadox
+    SolarShield,     // Stage 5: Blindajes térmicos solares y colectores Dyson
+    MethaneTank,     // Stage 6: Silos de metano líquido y celosías de Titán
+    ArmadaBulkhead,  // Stage 7: Mamparas acorazadas y torretas de la flota nodriza
+    QuantumMonolith, // Stage 8: Monolitos cuánticos y bobinas de singularidad
 }
 
 #[derive(Clone, Debug)]
@@ -76,6 +76,8 @@ pub struct StageConfig {
 pub struct LevelManager {
     pub current_stage: u8,
     // Vector de cámara 2D y velocidades
+    // Desplazamiento integrado, incluido el tramo anterior si se cruzó una esquina.
+    pub camera_delta: (f32, f32),
     pub scroll_x: f32,
     pub scroll_y: f32,
     pub scroll_vx: f32,
@@ -134,6 +136,7 @@ impl LevelManager {
         let speed = config.scroll_speed;
         Self {
             current_stage: clamped_stage,
+            camera_delta: (0., 0.),
             scroll_x: 0.0,
             scroll_y: 0.0,
             scroll_vx: speed,
@@ -180,6 +183,7 @@ impl LevelManager {
         self.current_stage = stage.clamp(1, 8);
         self.config = Self::get_config(self.current_stage);
         let speed = self.config.scroll_speed;
+        self.camera_delta = (0., 0.);
         self.scroll_x = 0.0;
         self.scroll_y = 0.0;
         self.scroll_vx = speed;
@@ -294,36 +298,30 @@ impl LevelManager {
         }
     }
 
-    fn phase_banner_text(stage: u8, phase: StagePhase) -> &'static str {
-        match phase {
-            StagePhase::AscendUp => match stage {
-                1 => ">>> ASCENSO ABIERTO: SOBRE LOS RASCACIELOS >>>",
-                3 => ">>> ASCENSO VERTICAL: TORRE MINERA >>>",
-                5 => ">>> ASCENSO VERTICAL: ESPIRA SOLAR DYSON >>>",
-                6 => ">>> ASCENSO VERTICAL: ELEVADOR DE TITÁN >>>",
-                8 => ">>> ASCENSO CUÁNTICO: VÓRTICE DE NYX >>>",
-                _ => ">>> ASCENSO VERTICAL: POZO DE TORRE >>>",
-            },
-            StagePhase::DescendDown => match stage {
-                1 => ">>> DESCENSO: REGRESO A LA CIUDAD >>>",
-                2 => ">>> DESCENSO: CRISOLES DE FUNDICIÓN >>>",
-                4 => ">>> DESCENSO: FOSA SUBGLACIAL ABADOX >>>",
-                7 => ">>> DESCENSO: TRINCHERA DEL ACORAZADO >>>",
-                8 => ">>> DESCENSO: HORIZONTE DE SUCESOS >>>",
-                _ => ">>> DESCENSO: FUNDICIÓN SUBTERRÁNEA >>>",
-            },
-            StagePhase::HorizontalRight => match stage {
-                1 => ">>> CORREDOR DE ASALTO HORIZONTAL: AZOTEAS >>>",
-                2 => ">>> CORREDOR HORIZONTAL: LÍNEA DE MONTAJE >>>",
-                3 => ">>> CORREDOR HORIZONTAL: CAÑÓN DE ÓXIDO >>>",
-                4 => ">>> CORREDOR HORIZONTAL: CAVERNAS DE HIELO >>>",
-                5 => ">>> CORREDOR HORIZONTAL: CORONA HEFESTO >>>",
-                6 => ">>> CORREDOR HORIZONTAL: MUELLE DE METANO >>>",
-                7 => ">>> CORREDOR HORIZONTAL: FUEGO ANTIAÉREO >>>",
-                _ => ">>> CORREDOR DE ASALTO HORIZONTAL >>>",
-            },
-            StagePhase::BossEncounter => "",
+    /// La distancia recorre una polilínea en coordenadas del mundo. Un paso que
+    /// contiene una esquina se divide exactamente en el hito, incluso a pocos FPS.
+    fn route_position(&self, distance: f32) -> (f32, f32) {
+        let mut x = 0.;
+        let mut y = 0.;
+        let mut phase = StagePhase::HorizontalRight;
+        let mut start = 0.;
+        let end = (1., StagePhase::BossEncounter);
+        for &(at, next) in self.phase_transitions().iter().chain(std::iter::once(&end)) {
+            let stop = at * self.config.stage_length;
+            let length = distance.min(stop) - start;
+            match phase {
+                StagePhase::HorizontalRight => x += length,
+                StagePhase::AscendUp => y -= length,
+                StagePhase::DescendDown => y += length,
+                StagePhase::BossEncounter => break,
+            }
+            if distance <= stop {
+                break;
+            }
+            start = stop;
+            phase = next;
         }
+        (x, y)
     }
 
     pub fn update(
@@ -341,8 +339,17 @@ impl LevelManager {
         self.event_airlock = false;
         self.event_mid_alert = false;
 
-        // 1. Determinar fase y ejecutar giros de cámara bloqueados por eje (Final Mission).
         let prev_phase = self.current_phase;
+        if !self.boss_spawned {
+            self.distance_traveled = (self.distance_traveled + self.config.scroll_speed * dt)
+                .min(self.config.stage_length);
+            self.stage_progress = self.distance_traveled / self.config.stage_length;
+        }
+        let (x, y) = self.route_position(self.distance_traveled);
+        self.camera_delta = (x - self.scroll_x, y - self.scroll_y);
+        self.scroll_x = x;
+        self.scroll_y = y;
+        self.horiz_scroll_x = x;
         self.update_phase_and_trajectory(dt);
 
         if self.current_phase != prev_phase {
@@ -352,7 +359,6 @@ impl LevelManager {
             }
             self.spawn_timer = self.spawn_timer.max(0.7);
             self.obstacle_timer = self.obstacle_timer.max(1.1);
-            self.handle_phase_transition(screen_w, screen_h, enemies);
         }
 
         // 1b. Actualizar indicadores y avisos justo antes de giros o compuerta de cámara
@@ -398,27 +404,15 @@ impl LevelManager {
         self.scroll_vx = self.target_vx;
         self.scroll_vy = self.target_vy;
 
-        // 3. Integración continua del vector de desplazamiento 2D y scrolls dedicados
-        self.scroll_x += self.scroll_vx * dt;
-        self.scroll_y += self.scroll_vy * dt;
-
-        match self.current_phase {
-            StagePhase::HorizontalRight | StagePhase::BossEncounter => {
-                if self.scroll_vx.abs() > 0.1 {
-                    self.horiz_scroll_x += self.scroll_vx * dt;
-                }
-            }
-            StagePhase::AscendUp | StagePhase::DescendDown => {
-                self.shaft_scroll_y += self.scroll_vy * dt;
-            }
-        }
+        self.shaft_scroll_y += self.camera_delta.1;
 
         // 3b. Interpolación suave de mezclas visuales de pozo vertical y cámara interior
         let target_shaft = match self.current_phase {
             StagePhase::AscendUp | StagePhase::DescendDown => 1.0,
             StagePhase::HorizontalRight | StagePhase::BossEncounter => 0.0,
         };
-        self.shaft_blend = Self::approach(self.shaft_blend, target_shaft, dt / 0.72).clamp(0.0, 1.0);
+        self.shaft_blend =
+            Self::approach(self.shaft_blend, target_shaft, dt / 0.72).clamp(0.0, 1.0);
 
         let target_chamber = if self.inside_chamber { 1.0 } else { 0.0 };
         self.chamber_blend =
@@ -433,8 +427,8 @@ impl LevelManager {
             if !obs.active {
                 continue;
             }
-            obs.x -= self.scroll_vx * dt;
-            obs.y -= self.scroll_vy * dt;
+            obs.x -= self.camera_delta.0;
+            obs.y -= self.camera_delta.1;
             if obs.x < -160.0
                 || obs.x > screen_w + 220.0
                 || obs.y < -160.0
@@ -450,8 +444,8 @@ impl LevelManager {
             if !nest.active {
                 continue;
             }
-            nest.x -= self.scroll_vx * dt;
-            nest.y -= self.scroll_vy * dt;
+            nest.x -= self.camera_delta.0;
+            nest.y -= self.camera_delta.1;
             if nest.hit_flash > 0.0 {
                 nest.hit_flash = (nest.hit_flash - dt * 7.0).max(0.0);
             }
@@ -465,7 +459,7 @@ impl LevelManager {
                 } else {
                     nest.spawn_cd -= dt;
                     if nest.spawn_cd <= 0.0 {
-                        nest.spawn_cd = 0.20;
+                        nest.spawn_cd += 0.135;
                         let idx = nest.spawned_count;
                         nest.spawned_count = nest.spawned_count.saturating_add(1);
                         nest.spawn_remaining -= 1;
@@ -503,11 +497,6 @@ impl LevelManager {
         }
         self.swarm_nests.retain(|n| n.active);
 
-        // 5. Acumular distancia lineal recorrida a lo largo de la ruta
-        let speed = (self.scroll_vx * self.scroll_vx + self.scroll_vy * self.scroll_vy).sqrt();
-        self.distance_traveled += speed * dt;
-        self.stage_progress = (self.distance_traveled / self.config.stage_length).clamp(0.0, 1.0);
-
         // 5b. Pulso único de alerta de radio a mitad de nivel (nunca en fase de jefe)
         if !self.mid_alert_sent
             && !self.boss_spawned
@@ -522,9 +511,8 @@ impl LevelManager {
         // 6. Comprueba si debe spawnear el Boss al culminar el trayecto
         if self.stage_progress >= 1.0 && !self.boss_spawned {
             self.boss_spawned = true;
-            self.previous_phase = self.current_phase;
             self.current_phase = StagePhase::BossEncounter;
-                self.turn_timer = 0.0;
+            self.turn_timer = 0.0;
             self.turn_hint = 0;
             self.transition_timer = 0.0;
             self.transition_text = "";
@@ -558,65 +546,17 @@ impl LevelManager {
 
             self.swarm_nest_timer -= dt;
             if self.swarm_nest_timer <= 0.0 && !self.inside_chamber {
-                self.swarm_nest_timer = 11.5 + (self.nest_index % 3) as f32 * 2.0;
+                self.swarm_nest_timer = 9.0 + (self.nest_index % 3) as f32 * 1.6;
                 self.spawn_swarm_nest(screen_w, screen_h);
             }
         }
         false
     }
 
-    /// Gestiona la transición limpia entre orientaciones de nivel:
-    /// Banners cinemáticos compactos en español (transition_timer = 1.2s),
-    /// sin sobrescribir el banner de cámara interior ni tapar el combate contra el jefe.
-    pub fn handle_phase_transition(
-        &mut self,
-        _screen_w: f32,
-        _screen_h: f32,
-        enemies: &mut Vec<Enemy>,
-    ) {
-        if self.current_phase == StagePhase::BossEncounter {
-            self.transition_timer = 0.0;
-            self.transition_text = "";
-        } else if !(self.inside_chamber && self.current_phase == StagePhase::HorizontalRight) {
-            self.transition_timer = 1.2;
-            self.transition_text = Self::phase_banner_text(self.current_stage, self.current_phase);
-        }
-
-        match self.current_phase {
-            StagePhase::AscendUp | StagePhase::DescendDown => {
-                // Transición continua a pozo vertical estilo Final Mission:
-                // No se eliminan torretas ni obstáculos bruscamente; se dejan desplazar
-                // de forma natural con el vector de cámara hasta salir de pantalla.
-                for e in enemies.iter_mut() {
-                    if e.anchor == EnemyAnchor::FreeFlying {
-                        if self.current_phase == StagePhase::AscendUp {
-                            e.vy += (120.0 - e.vy) * 0.5;
-                        } else {
-                            e.vy += (-120.0 - e.vy) * 0.5;
-                        }
-                    }
-                }
-            }
-            StagePhase::HorizontalRight => {
-                // Transición continua a corredor horizontal:
-                for e in enemies.iter_mut() {
-                    if e.anchor == EnemyAnchor::FreeFlying {
-                        e.vx += (-160.0 - e.vx) * 0.5;
-                        e.vy *= 0.5;
-                    }
-                }
-            }
-            StagePhase::BossEncounter => {
-                self.obstacles.clear();
-                self.swarm_nests.clear();
-            }
-        }
-    }
-
     fn update_phase_and_trajectory(&mut self, dt: f32) {
         if self.boss_spawned || self.stage_progress >= 1.0 {
             self.current_phase = StagePhase::BossEncounter;
-                self.turn_timer = 0.0;
+            self.turn_timer = 0.0;
             self.turn_hint = 0;
             self.target_vx = 0.0;
             self.target_vy = 0.0;
@@ -776,23 +716,15 @@ impl LevelManager {
     /// Límites del jugador coherentes con la orientación activa de la cámara.
     /// Solo los pozos subterráneos/subglaciales cerrados (Sectores 2 y 4) estrechan los laterales.
     pub fn get_player_bounds(&self, screen_w: f32, screen_h: f32) -> (f32, f32, f32, f32) {
-        match self.current_phase {
-            StagePhase::BossEncounter => (40.0, screen_w - 40.0, 70.0, screen_h - 60.0),
-            StagePhase::AscendUp | StagePhase::DescendDown => {
-                if matches!(self.current_stage, 2 | 4) {
-                    (70.0, screen_w - 70.0, 74.0, screen_h - 52.0)
-                } else {
-                    (38.0, screen_w - 38.0, 74.0, screen_h - 52.0)
-                }
-            }
-            StagePhase::HorizontalRight => {
-                if self.inside_chamber {
-                    (38.0, screen_w - 38.0, 68.0, screen_h - 64.0)
-                } else {
-                    (38.0, screen_w - 38.0, 74.0, screen_h - 60.0)
-                }
-            }
-        }
+        let side = 38.
+            + if matches!(self.current_stage, 2 | 4) {
+                32. * self.shaft_blend
+            } else {
+                0.
+            };
+        let top = 74. - 6. * self.chamber_blend;
+        let bottom = 60. - 8. * self.shaft_blend + 4. * self.chamber_blend;
+        (side, screen_w - side, top, screen_h - bottom)
     }
 
     #[inline]
@@ -860,6 +792,49 @@ impl LevelManager {
     }
 
     fn spawn_wave(&mut self, screen_w: f32, screen_h: f32, enemies: &mut Vec<Enemy>) {
+        let first = enemies.len();
+        self.spawn_formation(screen_w, screen_h, enemies);
+        // Las patrullas humanas solo protegen puntos de acceso. En el océano
+        // predominan las unidades acuáticas y en las fábricas los interceptores.
+        let humanoid = |e: &Enemy| {
+            matches!(
+                e.enemy_type,
+                EnemyType::SynthRifle | EnemyType::SynthKatana | EnemyType::StealthStriker
+            )
+        };
+        let mut count = enemies[..first]
+            .iter()
+            .filter(|e| e.active && humanoid(e))
+            .count();
+        let limit = if self.current_stage == 4 {
+            0
+        } else if self.inside_chamber {
+            2
+        } else {
+            1
+        };
+        for e in &mut enemies[first..] {
+            if !humanoid(e) {
+                continue;
+            }
+            count += 1;
+            if count <= limit {
+                continue;
+            }
+            let alt = match self.current_stage {
+                4 => EnemyType::AbadoxOrbitalCell,
+                1 | 3 | 6 => EnemyType::PredatoryDrone,
+                8 => EnemyType::KamikazeWasp,
+                _ => EnemyType::PatrolDrone,
+            };
+            let (vx, vy) = (e.vx, e.vy);
+            *e = Enemy::new(e.x, e.y, alt);
+            e.vx = vx;
+            e.vy = vy;
+        }
+    }
+
+    fn spawn_formation(&mut self, screen_w: f32, screen_h: f32, enemies: &mut Vec<Enemy>) {
         self.wave_index += 1;
 
         // Flanqueo periódico estilo Final Mission: unidades rápidas que entran por el
@@ -1000,13 +975,7 @@ impl LevelManager {
                             ));
                         }
                         _ => {
-                            Self::push_fish_school_horizontal(
-                                enemies,
-                                sx,
-                                screen_h,
-                                &[0, 0],
-                                0.34,
-                            );
+                            Self::push_fish_school_horizontal(enemies, sx, screen_h, &[0, 0], 0.34);
                             enemies.push(Enemy::new_anchored(
                                 sx + 68.0,
                                 floor_y,
@@ -1043,7 +1012,11 @@ impl LevelManager {
                             ));
                         }
                         2 => {
-                            enemies.push(Enemy::new(sx + 14.0, screen_h * 0.56, EnemyType::AsteroidLeech));
+                            enemies.push(Enemy::new(
+                                sx + 14.0,
+                                screen_h * 0.56,
+                                EnemyType::AsteroidLeech,
+                            ));
                             enemies.push(Enemy::new(
                                 sx + 62.0,
                                 screen_h * 0.32,
@@ -1081,13 +1054,7 @@ impl LevelManager {
                             ));
                         }
                         _ => {
-                            Self::push_fish_school_horizontal(
-                                enemies,
-                                sx,
-                                screen_h,
-                                &[0, 0],
-                                0.34,
-                            );
+                            Self::push_fish_school_horizontal(enemies, sx, screen_h, &[0, 0], 0.34);
                             enemies.push(Enemy::new_anchored(
                                 sx + 68.0,
                                 floor_y,
@@ -1355,7 +1322,13 @@ impl LevelManager {
                             EnemyType::CyberCrab,
                             -105.0,
                         ));
-                        Self::push_fish_school_vertical(enemies, screen_w, sy + 24.0, &[0, 0], -155.0);
+                        Self::push_fish_school_vertical(
+                            enemies,
+                            screen_w,
+                            sy + 24.0,
+                            &[0, 0],
+                            -155.0,
+                        );
                     }
                 }
             }
@@ -1376,11 +1349,7 @@ impl LevelManager {
         match self.current_phase {
             StagePhase::HorizontalRight => match w_idx % 7 {
                 0 => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.36,
-                        EnemyType::ShieldedPhalanx,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.36, EnemyType::ShieldedPhalanx));
                     enemies.push(Enemy::new(
                         sx + 60.0,
                         screen_h * 0.62,
@@ -1434,11 +1403,7 @@ impl LevelManager {
                         screen_h * 0.50,
                         EnemyType::BioMechLeviathan,
                     ));
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.28,
-                        EnemyType::KamikazeWasp,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.28, EnemyType::KamikazeWasp));
                     enemies.push(Enemy::new(
                         sx + 64.0,
                         screen_h * 0.72,
@@ -1464,11 +1429,7 @@ impl LevelManager {
                     ));
                 }
                 _ => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.38,
-                        EnemyType::ShieldedPhalanx,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.38, EnemyType::ShieldedPhalanx));
                     if self.inside_chamber {
                         enemies.push(Enemy::new(
                             sx + 64.0,
@@ -1639,11 +1600,7 @@ impl LevelManager {
                     ));
                 }
                 4 => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.34,
-                        EnemyType::StealthStriker,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.34, EnemyType::StealthStriker));
                     enemies.push(Enemy::new(
                         sx + 58.0,
                         screen_h * 0.62,
@@ -1659,11 +1616,7 @@ impl LevelManager {
                     Self::push_fish_school_horizontal(enemies, sx, screen_h, &[2, 2, 0], 0.34);
                 }
                 _ => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.40,
-                        EnemyType::ShieldedPhalanx,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.40, EnemyType::ShieldedPhalanx));
                     enemies.push(Enemy::new(
                         sx + 56.0,
                         screen_h * 0.26,
@@ -1845,13 +1798,7 @@ impl LevelManager {
                         screen_h * 0.48,
                         EnemyType::AbadoxOrbitalCell,
                     ));
-                    Self::push_fish_school_horizontal(
-                        enemies,
-                        sx + 34.0,
-                        screen_h,
-                        &[1, 1],
-                        0.32,
-                    );
+                    Self::push_fish_school_horizontal(enemies, sx + 34.0, screen_h, &[1, 1], 0.32);
                 }
                 _ => {
                     enemies.push(Enemy::new_anchored(
@@ -1990,11 +1937,7 @@ impl LevelManager {
         match self.current_phase {
             StagePhase::HorizontalRight => match w_idx % 7 {
                 0 => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.34,
-                        EnemyType::ShieldedPhalanx,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.34, EnemyType::ShieldedPhalanx));
                     enemies.push(Enemy::new(
                         sx + 56.0,
                         screen_h * 0.62,
@@ -2062,11 +2005,7 @@ impl LevelManager {
                     ));
                 }
                 5 => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.32,
-                        EnemyType::StealthStriker,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.32, EnemyType::StealthStriker));
                     enemies.push(Enemy::new(
                         sx + 52.0,
                         screen_h * 0.64,
@@ -2079,11 +2018,7 @@ impl LevelManager {
                     ));
                 }
                 _ => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.36,
-                        EnemyType::ShieldedPhalanx,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.36, EnemyType::ShieldedPhalanx));
                     enemies.push(Enemy::new(
                         sx + 60.0,
                         screen_h * 0.56,
@@ -2220,11 +2155,7 @@ impl LevelManager {
                     Self::push_fish_school_horizontal(enemies, sx, screen_h, &[2, 2, 2], 0.28);
                 }
                 1 => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.34,
-                        EnemyType::StealthStriker,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.34, EnemyType::StealthStriker));
                     enemies.push(Enemy::new(
                         sx + 60.0,
                         screen_h * 0.62,
@@ -2269,11 +2200,7 @@ impl LevelManager {
                     }
                 }
                 4 => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.28,
-                        EnemyType::PredatoryDrone,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.28, EnemyType::PredatoryDrone));
                     enemies.push(Enemy::new(
                         sx + 34.0,
                         screen_h * 0.48,
@@ -2419,11 +2346,7 @@ impl LevelManager {
         match self.current_phase {
             StagePhase::HorizontalRight => match w_idx % 7 {
                 0 => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.34,
-                        EnemyType::ShieldedPhalanx,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.34, EnemyType::ShieldedPhalanx));
                     enemies.push(Enemy::new(
                         sx + 54.0,
                         screen_h * 0.62,
@@ -2510,11 +2433,7 @@ impl LevelManager {
                     ));
                 }
                 _ => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.34,
-                        EnemyType::StealthStriker,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.34, EnemyType::StealthStriker));
                     enemies.push(Enemy::new(
                         sx + 58.0,
                         screen_h * 0.62,
@@ -2657,11 +2576,7 @@ impl LevelManager {
                     Self::push_fish_school_horizontal(enemies, sx, screen_h, &[0, 1, 2], 0.28);
                 }
                 1 => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.34,
-                        EnemyType::ShieldedPhalanx,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.34, EnemyType::ShieldedPhalanx));
                     enemies.push(Enemy::new(
                         sx + 56.0,
                         screen_h * 0.62,
@@ -2733,11 +2648,7 @@ impl LevelManager {
                     ));
                 }
                 5 => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.32,
-                        EnemyType::StealthStriker,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.32, EnemyType::StealthStriker));
                     enemies.push(Enemy::new(
                         sx + 52.0,
                         screen_h * 0.64,
@@ -2755,20 +2666,10 @@ impl LevelManager {
                         screen_h * 0.36,
                         EnemyType::AbadoxOrbitalCell,
                     ));
-                    Self::push_fish_school_horizontal(
-                        enemies,
-                        sx + 34.0,
-                        screen_h,
-                        &[2, 1],
-                        0.40,
-                    );
+                    Self::push_fish_school_horizontal(enemies, sx + 34.0, screen_h, &[2, 1], 0.40);
                 }
                 _ => {
-                    enemies.push(Enemy::new(
-                        sx,
-                        screen_h * 0.36,
-                        EnemyType::ShieldedPhalanx,
-                    ));
+                    enemies.push(Enemy::new(sx, screen_h * 0.36, EnemyType::ShieldedPhalanx));
                     enemies.push(Enemy::new(
                         sx + 56.0,
                         screen_h * 0.56,
@@ -2975,7 +2876,7 @@ impl LevelManager {
     fn spawn_swarm_nest(&mut self, screen_w: f32, screen_h: f32) {
         let idx = self.nest_index;
         self.nest_index = self.nest_index.wrapping_add(1);
-        let (nx, ny) = match self.current_phase {
+        let (mut nx, mut ny) = match self.current_phase {
             StagePhase::HorizontalRight => {
                 let lane = match idx % 3 {
                     0 => screen_h * 0.30,
@@ -3002,12 +2903,25 @@ impl LevelManager {
             }
             StagePhase::BossEncounter => return,
         };
-        let too_close = self
-            .obstacles
-            .iter()
-            .any(|o| o.active && (o.x - nx).abs() < 110.0 && (o.y - ny).abs() < 90.0);
-        if too_close {
-            return;
+        let blocked = |x: f32, y: f32| {
+            self.obstacles
+                .iter()
+                .any(|o| o.active && (o.x - x).abs() < 110. && (o.y - y).abs() < 90.)
+        };
+        if blocked(nx, ny) {
+            if self.current_phase == StagePhase::HorizontalRight {
+                ny = if ny > screen_h * 0.5 {
+                    120.
+                } else {
+                    screen_h - 112.
+                };
+            } else {
+                nx = screen_w - nx;
+            }
+            if blocked(nx, ny) {
+                self.swarm_nest_timer = 1.2;
+                return;
+            }
         }
         self.swarm_nests.push(SwarmNest {
             x: nx,
@@ -3015,7 +2929,7 @@ impl LevelManager {
             radius: 28.0,
             health: 135.0,
             max_health: 135.0,
-            telegraph: 0.78,
+            telegraph: 0.52,
             spawn_remaining: 5,
             spawn_cd: 0.0,
             spawned_count: 0,
@@ -3066,7 +2980,11 @@ impl LevelManager {
                 if !self.inside_chamber {
                     // En vuelo sobre las azoteas de Neo-NY evitar bunkers de calle flotando en el cielo
                     let effective_pat = if open_air_rooftops && matches!(pattern, 1 | 3) {
-                        if pattern == 1 { 0 } else { 2 }
+                        if pattern == 1 {
+                            0
+                        } else {
+                            2
+                        }
                     } else {
                         pattern
                     };
@@ -3342,9 +3260,17 @@ mod tests {
             all_enemies.extend(step_enemies);
 
             // Verificar que horiz_scroll_x no cambia durante pozos verticales
-            if matches!(lm.current_phase, StagePhase::AscendUp | StagePhase::DescendDown) {
+            if matches!(
+                lm.current_phase,
+                StagePhase::AscendUp | StagePhase::DescendDown
+            ) {
                 assert!(
-                    (lm.horiz_scroll_x - prev_horiz).abs() < 1e-4,
+                    (lm.horiz_scroll_x - prev_horiz).abs()
+                        <= if prev_phase == StagePhase::HorizontalRight {
+                            lm.config.scroll_speed * dt + 0.002
+                        } else {
+                            1e-4
+                        },
                     "Stage {}: horiz_scroll_x cambió en pozo vertical",
                     stage
                 );
@@ -3433,6 +3359,43 @@ mod tests {
             max_chamber_blend,
             banners,
         )
+    }
+
+    #[test]
+    fn camera_splits_each_corner_and_ends_at_the_same_position_at_any_rate() {
+        for stage in 1..=8 {
+            let mut finish = None;
+            for dt in [1. / 60., 1. / 24., 0.09] {
+                let mut lm = LevelManager::new(stage);
+                let mut units = Vec::new();
+                for _ in 0..12000 {
+                    units.clear();
+                    let prev = lm.distance_traveled;
+                    let done = lm.update(dt, 960., 540., &mut units);
+                    let (dx, dy) = lm.camera_delta;
+                    let travelled = lm.distance_traveled - prev;
+                    // En la inversión de NYX los dos tramos se recorren en sentidos opuestos.
+                    if stage != 8
+                        || !lm.event_turn_start
+                        || lm.current_phase != StagePhase::AscendUp
+                    {
+                        assert!((dx.abs() + dy.abs() - travelled).abs() < 0.004);
+                    }
+                    if lm.event_turn_start {
+                        assert_eq!(lm.transition_timer, 0.);
+                    }
+                    if done {
+                        break;
+                    }
+                }
+                assert!(lm.boss_spawned);
+                let pos = (lm.scroll_x, lm.scroll_y);
+                assert_eq!(*finish.get_or_insert(pos), pos);
+                if stage == 1 {
+                    assert!(pos.1.abs() < 0.003);
+                }
+            }
+        }
     }
 
     #[test]

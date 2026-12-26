@@ -1,4 +1,4 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@drawable/exo_orbit"/>
-    <item android:drawable="@drawable/exo_helmet"/>
+    <item android:drawable="@drawable/exo_flight"/>
 </layer-list>

@@ -780,14 +780,18 @@ pub const CREDITS_LINES: &[(&str, &str)] = &[
     ("FINAL MISSION", "¡GRACIAS POR JUGAR IA REBELLION!"),
 ];
 
-pub fn homecoming(rescues:u8) -> &'static [&'static str] {
+pub fn homecoming(rescues: u8) -> &'static [&'static str] {
     match rescues {
-        8 => &["OCHO CONVOYES. OCHO RESPUESTAS. Y UNA MÁS.",
-               "EN LA RADIO DEL TREN UNA VOZ PREGUNTA",
-               "SI TODAVÍA GUARDAMOS UN ASIENTO PARA ECO."],
-        0 => &["LA CIUDAD ESTÁ A SALVO. EL ANDÉN, VACÍO.",
-               "MARA DEJÓ LA RADIO ENCENDIDA.",
-               "NOS QUEDAMOS HASTA QUE SALIÓ EL SOL."],
+        8 => &[
+            "OCHO CONVOYES. OCHO RESPUESTAS. Y UNA MÁS.",
+            "EN LA RADIO DEL TREN UNA VOZ PREGUNTA",
+            "SI TODAVÍA GUARDAMOS UN ASIENTO PARA ECO.",
+        ],
+        0 => &[
+            "LA CIUDAD ESTÁ A SALVO. EL ANDÉN, VACÍO.",
+            "MARA DEJÓ LA RADIO ENCENDIDA.",
+            "NOS QUEDAMOS HASTA QUE SALIÓ EL SOL.",
+        ],
         _ => ENDING_SLIDES[2].beat.lines,
     }
 }

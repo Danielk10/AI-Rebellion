@@ -16,8 +16,8 @@ pub enum WeaponType {
 
 #[derive(Clone, Debug)]
 pub struct Satellite {
-    pub angle: f32,        // Posición orbital alrededor del jugador
-    pub aim_angle: f32,    // Dirección de disparo independiente (360°)
+    pub angle: f32,     // Posición orbital alrededor del jugador
+    pub aim_angle: f32, // Dirección de disparo independiente (360°)
     pub distance: f32,
     pub is_locked: bool,
     pub fire_cooldown: f32,
@@ -34,7 +34,13 @@ impl Satellite {
         }
     }
 
-    pub fn update(&mut self, dt: f32, lock_requested: bool, target_angle: Option<f32>, forward_angle: f32) {
+    pub fn update(
+        &mut self,
+        dt: f32,
+        lock_requested: bool,
+        target_angle: Option<f32>,
+        forward_angle: f32,
+    ) {
         self.is_locked = lock_requested;
         if self.is_locked {
             // Modo bloqueado (tactical lock): mantiene su posición fija y orienta el cañón al ángulo fijado
@@ -197,12 +203,7 @@ impl Player {
         self.prev_y = self.y;
     }
 
-    pub fn update(
-        &mut self,
-        dt: f32,
-        sat_lock: bool,
-        target_angle: Option<f32>,
-    ) {
+    pub fn update(&mut self, dt: f32, sat_lock: bool, target_angle: Option<f32>) {
         if !self.active {
             return;
         }
@@ -257,7 +258,8 @@ impl Player {
         self.flight_pitch += (target_pitch - self.flight_pitch) * (14.0 * dt).min(1.0);
         self.bank_angle = self.flight_pitch.to_degrees();
 
-        let speed_mag = (self.measured_vx * self.measured_vx + self.measured_vy * self.measured_vy).sqrt();
+        let speed_mag =
+            (self.measured_vx * self.measured_vx + self.measured_vy * self.measured_vy).sqrt();
         self.flight_thrust = if is_moving {
             (speed_mag / 380.0).clamp(0.4, 1.0)
         } else {
@@ -269,7 +271,11 @@ impl Player {
         self.vy *= (1.0 - dt * 4.0).max(0.0);
 
         // Actualizar satélites tácticos bivalvos
-        let forward_angle = if self.facing_right { 0.0 } else { std::f32::consts::PI };
+        let forward_angle = if self.facing_right {
+            0.0
+        } else {
+            std::f32::consts::PI
+        };
         for sat in self.satellites.iter_mut() {
             sat.update(dt, sat_lock, target_angle, forward_angle);
         }
@@ -311,22 +317,92 @@ impl Player {
         match self.weapon {
             WeaponType::Vulcan => {
                 // Fusil de asalto pesado: en Nivel 1 dispara limpio y directo hacia adelante (dir * 960.0, 0.0)
-                bullets.push(Bullet::new(gun_x, gun_y, dir * 960.0, 0.0, 6.0, 28.0, owner, BulletType::NormalVulcan, 0xFF00FFFF));
+                bullets.push(Bullet::new(
+                    gun_x,
+                    gun_y,
+                    dir * 960.0,
+                    0.0,
+                    6.0,
+                    28.0,
+                    owner,
+                    BulletType::NormalVulcan,
+                    0xFF00FFFF,
+                ));
                 match self.weapon_power {
                     1 => {
                         // Nivel 1: disparo único frontal directo sin proyectiles dispersos
                     }
                     2 => {
                         // Nivel 2: 3 proyectiles en abanico controlado y cerrado
-                        bullets.push(Bullet::new(gun_x, gun_y - 8.0, dir * 940.0, -110.0, 5.5, 24.0, owner, BulletType::NormalVulcan, 0xFF00E5FF));
-                        bullets.push(Bullet::new(gun_x, gun_y + 8.0, dir * 940.0, 110.0, 5.5, 24.0, owner, BulletType::NormalVulcan, 0xFF00E5FF));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y - 8.0,
+                            dir * 940.0,
+                            -110.0,
+                            5.5,
+                            24.0,
+                            owner,
+                            BulletType::NormalVulcan,
+                            0xFF00E5FF,
+                        ));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y + 8.0,
+                            dir * 940.0,
+                            110.0,
+                            5.5,
+                            24.0,
+                            owner,
+                            BulletType::NormalVulcan,
+                            0xFF00E5FF,
+                        ));
                     }
                     _ => {
                         // Nivel 3: 5 proyectiles en abanico controlado sin dispersión vertical descontrolada
-                        bullets.push(Bullet::new(gun_x, gun_y - 7.0, dir * 940.0, -100.0, 5.5, 24.0, owner, BulletType::NormalVulcan, 0xFF00E5FF));
-                        bullets.push(Bullet::new(gun_x, gun_y + 7.0, dir * 940.0, 100.0, 5.5, 24.0, owner, BulletType::NormalVulcan, 0xFF00E5FF));
-                        bullets.push(Bullet::new(gun_x, gun_y - 14.0, dir * 910.0, -200.0, 5.0, 22.0, owner, BulletType::NormalVulcan, 0xFF38BDF8));
-                        bullets.push(Bullet::new(gun_x, gun_y + 14.0, dir * 910.0, 200.0, 5.0, 22.0, owner, BulletType::NormalVulcan, 0xFF38BDF8));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y - 7.0,
+                            dir * 940.0,
+                            -100.0,
+                            5.5,
+                            24.0,
+                            owner,
+                            BulletType::NormalVulcan,
+                            0xFF00E5FF,
+                        ));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y + 7.0,
+                            dir * 940.0,
+                            100.0,
+                            5.5,
+                            24.0,
+                            owner,
+                            BulletType::NormalVulcan,
+                            0xFF00E5FF,
+                        ));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y - 14.0,
+                            dir * 910.0,
+                            -200.0,
+                            5.0,
+                            22.0,
+                            owner,
+                            BulletType::NormalVulcan,
+                            0xFF38BDF8,
+                        ));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y + 14.0,
+                            dir * 910.0,
+                            200.0,
+                            5.0,
+                            22.0,
+                            owner,
+                            BulletType::NormalVulcan,
+                            0xFF38BDF8,
+                        ));
                     }
                 }
             }
@@ -337,26 +413,76 @@ impl Player {
                     2 => (16.0, 130.0, 6),
                     _ => (20.0, 180.0, 9),
                 };
-                let mut core_beam = Bullet::new(gun_x, gun_y, dir * 1650.0, 0.0, beam_r, beam_dmg, owner, BulletType::LaserBeam, 0xFFFF4500);
+                let mut core_beam = Bullet::new(
+                    gun_x,
+                    gun_y,
+                    dir * 1650.0,
+                    0.0,
+                    beam_r,
+                    beam_dmg,
+                    owner,
+                    BulletType::LaserBeam,
+                    0xFFFF4500,
+                );
                 core_beam.pierce_count = beam_pierce;
                 bullets.push(core_beam);
 
                 if self.weapon_power >= 2 {
-                    let mut beam_top = Bullet::new(gun_x, gun_y - 7.0, dir * 1650.0, 0.0, 8.0, 40.0, owner, BulletType::LaserBeam, 0xFFFF6B35);
+                    let mut beam_top = Bullet::new(
+                        gun_x,
+                        gun_y - 7.0,
+                        dir * 1650.0,
+                        0.0,
+                        8.0,
+                        40.0,
+                        owner,
+                        BulletType::LaserBeam,
+                        0xFFFF6B35,
+                    );
                     beam_top.pierce_count = beam_pierce.saturating_sub(1);
                     bullets.push(beam_top);
 
-                    let mut beam_bot = Bullet::new(gun_x, gun_y + 7.0, dir * 1650.0, 0.0, 8.0, 40.0, owner, BulletType::LaserBeam, 0xFFFF6B35);
+                    let mut beam_bot = Bullet::new(
+                        gun_x,
+                        gun_y + 7.0,
+                        dir * 1650.0,
+                        0.0,
+                        8.0,
+                        40.0,
+                        owner,
+                        BulletType::LaserBeam,
+                        0xFFFF6B35,
+                    );
                     beam_bot.pierce_count = beam_pierce.saturating_sub(1);
                     bullets.push(beam_bot);
                 }
 
                 if self.weapon_power >= 3 {
-                    let mut beam_far_top = Bullet::new(gun_x, gun_y - 14.0, dir * 1650.0, 0.0, 7.0, 35.0, owner, BulletType::LaserBeam, 0xFFFF8C00);
+                    let mut beam_far_top = Bullet::new(
+                        gun_x,
+                        gun_y - 14.0,
+                        dir * 1650.0,
+                        0.0,
+                        7.0,
+                        35.0,
+                        owner,
+                        BulletType::LaserBeam,
+                        0xFFFF8C00,
+                    );
                     beam_far_top.pierce_count = beam_pierce.saturating_sub(2);
                     bullets.push(beam_far_top);
 
-                    let mut beam_far_bot = Bullet::new(gun_x, gun_y + 14.0, dir * 1650.0, 0.0, 7.0, 35.0, owner, BulletType::LaserBeam, 0xFFFF8C00);
+                    let mut beam_far_bot = Bullet::new(
+                        gun_x,
+                        gun_y + 14.0,
+                        dir * 1650.0,
+                        0.0,
+                        7.0,
+                        35.0,
+                        owner,
+                        BulletType::LaserBeam,
+                        0xFFFF8C00,
+                    );
                     beam_far_bot.pierce_count = beam_pierce.saturating_sub(2);
                     bullets.push(beam_far_bot);
                 }
@@ -378,7 +504,17 @@ impl Player {
                     let rad = deg.to_radians();
                     let vx = dir * speed * rad.cos();
                     let vy = speed * rad.sin();
-                    bullets.push(Bullet::new(gun_x, gun_y, vx, vy, r, dmg, owner, BulletType::SpreadWave, 0xFF7CFC00));
+                    bullets.push(Bullet::new(
+                        gun_x,
+                        gun_y,
+                        vx,
+                        vy,
+                        r,
+                        dmg,
+                        owner,
+                        BulletType::SpreadWave,
+                        0xFF7CFC00,
+                    ));
                 }
             }
             WeaponType::Homing => {
@@ -386,20 +522,100 @@ impl Player {
                 match self.weapon_power {
                     1 => {
                         // Nivel 1: exactamente 2 misiles teledirigidos (superior e inferior en gun_y +/- 12.0), limpios, directos, daño 65.0
-                        bullets.push(Bullet::new(gun_x, gun_y - 12.0, dir * 600.0, -100.0, 6.0, 65.0, owner, BulletType::HomingMissile, 0xFFFF1493));
-                        bullets.push(Bullet::new(gun_x, gun_y + 12.0, dir * 600.0, 100.0, 6.0, 65.0, owner, BulletType::HomingMissile, 0xFFFF1493));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y - 12.0,
+                            dir * 600.0,
+                            -100.0,
+                            6.0,
+                            65.0,
+                            owner,
+                            BulletType::HomingMissile,
+                            0xFFFF1493,
+                        ));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y + 12.0,
+                            dir * 600.0,
+                            100.0,
+                            6.0,
+                            65.0,
+                            owner,
+                            BulletType::HomingMissile,
+                            0xFFFF1493,
+                        ));
                     }
                     2 => {
                         // Nivel 2: 2 misiles más pesados y rápidos, daño 95.0
-                        bullets.push(Bullet::new(gun_x, gun_y - 12.0, dir * 680.0, -90.0, 7.0, 95.0, owner, BulletType::HomingMissile, 0xFFFF3366));
-                        bullets.push(Bullet::new(gun_x, gun_y + 12.0, dir * 680.0, 90.0, 7.0, 95.0, owner, BulletType::HomingMissile, 0xFFFF3366));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y - 12.0,
+                            dir * 680.0,
+                            -90.0,
+                            7.0,
+                            95.0,
+                            owner,
+                            BulletType::HomingMissile,
+                            0xFFFF3366,
+                        ));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y + 12.0,
+                            dir * 680.0,
+                            90.0,
+                            7.0,
+                            95.0,
+                            owner,
+                            BulletType::HomingMissile,
+                            0xFFFF3366,
+                        ));
                     }
                     _ => {
                         // Nivel 3: máximo 4 misiles (2 pares escalonados limpios), daño 120.0
-                        bullets.push(Bullet::new(gun_x, gun_y - 12.0, dir * 720.0, -80.0, 7.5, 120.0, owner, BulletType::HomingMissile, 0xFFFF0055));
-                        bullets.push(Bullet::new(gun_x, gun_y + 12.0, dir * 720.0, 80.0, 7.5, 120.0, owner, BulletType::HomingMissile, 0xFFFF0055));
-                        bullets.push(Bullet::new(gun_x - 10.0, gun_y - 20.0, dir * 680.0, -180.0, 7.0, 120.0, owner, BulletType::HomingMissile, 0xFFFF3377));
-                        bullets.push(Bullet::new(gun_x - 10.0, gun_y + 20.0, dir * 680.0, 180.0, 7.0, 120.0, owner, BulletType::HomingMissile, 0xFFFF3377));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y - 12.0,
+                            dir * 720.0,
+                            -80.0,
+                            7.5,
+                            120.0,
+                            owner,
+                            BulletType::HomingMissile,
+                            0xFFFF0055,
+                        ));
+                        bullets.push(Bullet::new(
+                            gun_x,
+                            gun_y + 12.0,
+                            dir * 720.0,
+                            80.0,
+                            7.5,
+                            120.0,
+                            owner,
+                            BulletType::HomingMissile,
+                            0xFFFF0055,
+                        ));
+                        bullets.push(Bullet::new(
+                            gun_x - dir * 10.0,
+                            gun_y - 20.0,
+                            dir * 680.0,
+                            -180.0,
+                            7.0,
+                            120.0,
+                            owner,
+                            BulletType::HomingMissile,
+                            0xFFFF3377,
+                        ));
+                        bullets.push(Bullet::new(
+                            gun_x - dir * 10.0,
+                            gun_y + 20.0,
+                            dir * 680.0,
+                            180.0,
+                            7.0,
+                            120.0,
+                            owner,
+                            BulletType::HomingMissile,
+                            0xFFFF3377,
+                        ));
                     }
                 }
             }
@@ -418,7 +634,22 @@ impl Player {
                 } else {
                     (dir * 850.0, sat.angle.sin() * 400.0)
                 };
-                bullets.push(Bullet::new(sx, sy, vx, vy, 5.0, 19.0, BulletOwner::Satellite(self.id), BulletType::NormalVulcan, 0xFF00FFFF));
+                let mut shot = Bullet::new(
+                    sx,
+                    sy,
+                    vx,
+                    vy,
+                    5.0,
+                    19.0,
+                    BulletOwner::Satellite(self.id),
+                    BulletType::NormalVulcan,
+                    0xFF00FFFF,
+                );
+                shot.link_shot = sat.is_locked;
+                if shot.link_shot {
+                    shot.color = 0xff54ffa4;
+                }
+                bullets.push(shot);
             }
         }
     }

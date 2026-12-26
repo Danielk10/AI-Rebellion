@@ -208,7 +208,9 @@ impl TouchControls {
             let step_dx = x - prev_x;
             let step_dy = y - prev_y;
             self.secondary_path_len += (step_dx * step_dx + step_dy * step_dy).sqrt();
-            self.secondary_max_dy = self.secondary_max_dy.max((y - self.secondary_origin_y).abs());
+            self.secondary_max_dy = self
+                .secondary_max_dy
+                .max((y - self.secondary_origin_y).abs());
 
             let origin_dx = x - self.secondary_origin_x;
             let origin_dy = y - self.secondary_origin_y;
@@ -292,7 +294,9 @@ impl TouchControls {
             let final_step_dy = y - self.secondary_y;
             let final_path_len = self.secondary_path_len
                 + (final_step_dx * final_step_dx + final_step_dy * final_step_dy).sqrt();
-            let final_max_dy = self.secondary_max_dy.max((y - self.secondary_origin_y).abs());
+            let final_max_dy = self
+                .secondary_max_dy
+                .max((y - self.secondary_origin_y).abs());
 
             let total_dx = x - self.secondary_origin_x;
             let total_dy = y - self.secondary_origin_y;
@@ -325,7 +329,8 @@ impl TouchControls {
 
             if is_clean_short_tap {
                 if self.secondary_tap_gap <= DOUBLE_TAP_WINDOW_SECS
-                    && self.time_since_last_tap <= DOUBLE_TAP_WINDOW_SECS + SECONDARY_TAP_MAX_DURATION
+                    && self.time_since_last_tap
+                        <= DOUBLE_TAP_WINDOW_SECS + SECONDARY_TAP_MAX_DURATION
                 {
                     self.trigger_bomb = true;
                     self.time_since_last_tap = 10.0;

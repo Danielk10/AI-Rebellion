@@ -119,9 +119,9 @@ impl MultiplayerManager {
         self.status = match self.radio.as_mut().and_then(|r| r.refresh(ask).ok()) {
             Some(Status::Ready) => {
                 ready = true;
-                "ELIGE CREAR O UNIRTE CON UN TELÉFONO VINCULADO"
+                ""
             }
-            Some(Status::Permission) => "AUTORIZA DISPOSITIVOS CERCANOS Y VUELVE A TOCAR",
+            Some(Status::Permission) => "SE NECESITA PERMISO PARA DISPOSITIVOS CERCANOS",
             Some(Status::Off) => "ACTIVA BLUETOOTH EN ANDROID",
             None => "BLUETOOTH NO DISPONIBLE",
         };
@@ -193,36 +193,46 @@ impl Game {
             return;
         }
         let m = &mut self.multiplayer;
-        if l.host.contains(x, y) {
-            m.listen();
+        if m.waiting {
+            // No reiniciar sockets al tocar una tarjeta en una sala ya abierta.
+            if m.is_host && l.start.contains(x, y) && m.mask().count_ones() > 1 {
+                for i in 1..4 {
+                    if !m.connected_players[i] {
+                        m.links[i] = None;
+                    }
+                }
+                self.play_sfx(crate::audio::SoundEffect::UiConfirm);
+                self.launch_team();
+            }
+            return;
+        }
+        // Las tarjetas funcionan sin radio ni permisos. Elegir P1 selecciona
+        // el rol de anfitrión y cualquier otro piloto selecciona el de invitado.
+        if let Some(slot) = l.slots.iter().position(|r| r.contains(x, y)) {
+            m.set_mode(slot == 0, slot as u8);
+            self.play_sfx(crate::audio::SoundEffect::UiMove);
+        } else if l.host.contains(x, y) {
+            m.set_mode(true, 0);
+            self.play_sfx(crate::audio::SoundEffect::UiMove);
         } else if l.client.contains(x, y) {
-            if !m.is_host && !m.waiting && m.radio.as_ref().is_some_and(|r| r.device().is_some()) {
+            m.set_mode(false, m.local_player_id.max(1));
+            self.play_sfx(crate::audio::SoundEffect::UiMove);
+        } else if !m.is_host && l.device.contains(x, y) {
+            if m.radio.as_ref().is_some_and(|r| r.device().is_some()) {
                 if let Some(r) = &mut m.radio {
                     r.next();
                 }
-            } else {
-                m.reset();
-                if m.refresh() {
-                    m.set_mode(false, 1);
-                    m.status = "TOCA UNIRSE PARA CAMBIAR DE TELÉFONO Y ELIGE UNA PLAZA";
-                }
+            } else if m.refresh() && m.radio.as_ref().is_none_or(|r| r.device().is_none()) {
+                m.status = "VINCULA EL TELÉFONO DE P1 EN ANDROID";
             }
-        } else if !m.waiting && !m.is_host {
-            for i in 1..4 {
-                if l.slots[i].contains(x, y) {
-                    m.set_mode(false, i as u8);
-                }
-            }
-            if l.start.contains(x, y) {
+            self.play_sfx(crate::audio::SoundEffect::UiMove);
+        } else if l.start.contains(x, y) {
+            if m.is_host {
+                m.listen();
+            } else if m.radio.as_ref().is_some_and(|r| r.device().is_some()) || m.refresh() {
                 m.join();
             }
-        } else if m.waiting && m.is_host && l.start.contains(x, y) && m.mask().count_ones() > 1 {
-            for i in 1..4 {
-                if !m.connected_players[i] {
-                    m.links[i] = None;
-                }
-            }
-            self.launch_team();
+            self.play_sfx(crate::audio::SoundEffect::UiConfirm);
         }
     }
     fn launch_team(&mut self) {
@@ -365,8 +375,10 @@ impl Game {
                     Err(TryRecvError::Disconnected) => {
                         if self.multiplayer.is_host && !self.multiplayer.connected_players[i] {
                             self.multiplayer.links[i] = None;
-                            self.multiplayer.status =
-                                "PLAZA NO DISPONIBLE  //  TOCA CREAR PARA REINTENTAR";
+                            if self.multiplayer.links.iter().all(Option::is_none) {
+                                self.multiplayer.waiting = false;
+                            }
+                            self.multiplayer.status = "PLAZA NO DISPONIBLE. VUELVE A ABRIR LA SALA";
                             break;
                         }
                         self.end_link();
@@ -436,6 +448,27 @@ mod tests {
     use super::*;
     use crate::audio::AudioEngine;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn lobby_can_select_any_pilot_before_permission_or_pairing() {
+        for w in [960, 1209, 1440] {
+            let mut g = Game::new_with_audio(w, 540, Arc::new(Mutex::new(AudioEngine::new())));
+            let menu = ui::TitleLayout::with_checkpoint(w as f32, 540., false);
+            g.on_touch_down(0, menu.multiplayer.cx(), menu.multiplayer.cy());
+            assert_eq!(g.state, GameState::MultiplayerMenu);
+            let l = ui::MultiplayerLayout::new(w as f32, 540.);
+            for i in [3, 2, 0, 1, 3] {
+                g.on_touch_down(0, l.slots[i].cx(), l.slots[i].cy());
+                assert_eq!(g.multiplayer.local_player_id, i as u8);
+                assert_eq!(g.multiplayer.is_host, i == 0);
+            }
+            g.on_touch_down(0, l.start.cx(), l.start.cy());
+            assert_eq!(g.multiplayer.local_player_id, 3);
+            assert!(!g.multiplayer.waiting);
+            g.on_touch_down(0, l.back.cx(), l.back.cy());
+            assert_eq!(g.state, GameState::TitleMenu);
+        }
+    }
 
     #[test]
     fn three_clients_join_send_input_pause_retry_and_leave() {

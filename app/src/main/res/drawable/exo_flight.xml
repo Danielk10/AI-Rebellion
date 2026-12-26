@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- EXO en vuelo con los dos satélites de apuntado -->
+    <path android:fillColor="#FF461D" android:pathData="M51,53L19,68L37,65L24,74L53,60Z M46,51L18,59L46,57Z"/>
+    <path android:fillColor="#FFD335" android:pathData="M48,52L26,65L40,62L33,67L49,59Z M46,53L26,57H47Z"/>
+    <path android:fillColor="#FFFFD9" android:pathData="M48,54L35,61L48,58Z"/>
+    <path android:fillColor="#041128" android:strokeColor="#68DDFF" android:strokeWidth="1.2"
+        android:pathData="M52,42L57,35L66,33L72,36L74,44L70,49L82,47L84,55L63,60L64,65L52,74L46,70L51,64L38,69L33,65L41,58L36,51L40,46Z"/>
+    <!-- Botas y coraza propulsora -->
+    <path android:fillColor="#2064AC" android:pathData="M48,58L55,60L39,67L36,65Z M55,60L61,60L62,65L53,72L49,70L57,65Z M38,51L49,45L54,46L41,56Z"/>
+    <path android:fillColor="#CAEEFF" android:pathData="M42,61L49,58L42,64L37,65Z M54,66L60,64L54,70L50,70Z M39,50L51,44L50,48L42,53Z"/>
+    <!-- Casco de perfil, visera y respirador -->
+    <path android:fillColor="#EFFBFF" android:pathData="M53,43L58,36L65,34L71,37L72,39L62,41L60,46Z M65,46L72,43L69,49L64,50Z"/>
+    <path android:fillColor="#4D99DE" android:pathData="M53,43L59,38L64,37L60,41L59,46Z M65,46L70,46L69,49L64,50Z"/>
+    <path android:fillColor="#00E9FF" android:pathData="M62,42L73,39L72,43L66,45Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M63,42L72,39L71,41Z"/>
+    <!-- Hombrera, brazo y cañón -->
+    <path android:fillColor="#178AE3" android:pathData="M44,55L53,45L61,48L62,54L54,60L49,60Z M58,55L68,52L70,57L59,60Z"/>
+    <path android:fillColor="#EEF9FF" android:pathData="M45,54L53,45L60,48L56,52L51,51L48,56Z M54,56L59,52L62,54L69,52L68,55L59,58Z M69,51L81,48L81,51L70,54Z"/>
+    <path android:fillColor="#FF9025" android:pathData="M49,55L52,52L55,54L51,58Z M73,54L82,52L81,54L74,56Z"/>
+    <path android:fillColor="#0B2041" android:strokeColor="#E7FAFF" android:strokeWidth="1.5"
+        android:pathData="M34,40L39,35L46,36L44,42L38,45Z M65,71L69,66L76,67L74,73L68,76Z"/>
+    <path android:fillColor="#FFCE46" android:pathData="M37,40L40,37L44,38L42,41L39,42Z M68,71L71,68L74,69L72,72L70,73Z"/>
+    <path android:fillColor="#00FFFF" android:pathData="M24,47L35,41L37,44Z M53,78L65,72L67,75Z"/>
+</vector>

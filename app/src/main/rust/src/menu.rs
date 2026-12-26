@@ -4,13 +4,13 @@ use crate::{
     player::Player,
     renderer::Renderer,
     story,
-    ui::{self, Rect},
+    ui::{self},
 };
 
 impl Renderer {
     pub fn render_title_menu(&self, b: &mut [u32], t: f32, profile: Profile) {
         let (w, h) = (self.width as f32, self.height as f32);
-        let layout = ui::TitleLayout::new(w, h);
+        let layout = ui::TitleLayout::with_checkpoint(w, h, profile.checkpoint.is_some());
         let cx = layout.start.x * 0.50;
         for y in 0..self.height {
             let c = Self::lerp_color(0xff030817, 0xff182447, y as f32 / h);
@@ -82,10 +82,9 @@ impl Renderer {
             self.draw_volumetric_light(b, x, y, 26., ui::RED, 0.9);
         }
         for (id, dx, dy, size) in [
-            (2, -203., 34., 0.8),
             (3, 119., -33., 0.85),
-            (1, -128., -19., 1.35),
-            (0, -19., 7., 2.35),
+            (1, -156., -12., 1.08),
+            (0, -19., 7., 2.13),
         ] {
             let mut p = Player::new(id, cx + dx, 363. + dy + (t * 1.3 + id as f32).sin() * 6.);
             p.anim_timer = t + id as f32;
@@ -93,17 +92,24 @@ impl Renderer {
             for sat in &mut p.satellites {
                 sat.angle += t * 1.35;
             }
-            self.draw_modern_commando_opts(b, &p, size, false, true);
+            self.draw_modern_commando_opts(b, &p, size, id != 0, true);
         }
+        // Barrido de escáner sutil sobre el arte de fondo, SIEMPRE detrás del
+        // título y los botones para no ensuciar su lectura.
+        let sweep = (t * 52.) as isize % (self.height as isize + 24);
+        for j in 0..8 {
+            self.draw_rect(
+                b,
+                0,
+                sweep - j * 2,
+                self.width,
+                2,
+                ((8 - j as u32) * 3 << 24) | 0x00c877,
+            );
+        }
+        self.draw_rect(b, 0, sweep, self.width, 1, 0x5500ff77);
+
         let x = cx as isize;
-        self.draw_text_centered(
-            b,
-            "D I A M O N   B L A C K    / /    2 0 9 9",
-            x,
-            50,
-            ui::CYAN,
-            1,
-        );
         for (word, y, scale, c) in [("IA", 77, 7, ui::RED), ("REBELLION", 139, 9, ui::CYAN)] {
             self.draw_text_centered(b, word, x + 3, y + 5, 0xff0b1425, scale);
             self.draw_text_centered(b, word, x, y + 3, c, scale);
@@ -125,36 +131,29 @@ impl Renderer {
         self.draw_simple_text(b, "POWERED BY", gx + 34, gy - 14, ui::TEXT_DIM, 1);
         self.draw_simple_text(b, "R U S T", gx + 34, gy, 0xffff843d, 2);
 
-        let sweep = (t * 64.) as isize % self.height as isize;
-        for j in 0..10 {
-            self.draw_rect(
+        let pulse = (t * 2.8).sin() * 0.24 + 0.72;
+        let mx = layout.start.cx() as isize;
+        let shift = 0.;
+        let top = if profile.checkpoint.is_none() {
+            layout.start.y + shift
+        } else {
+            layout.resume.y
+        };
+        if profile.best > 0 {
+            self.draw_text_centered(
                 b,
-                0,
-                sweep - j * 2,
-                self.width,
-                2,
-                ((10 - j as u32) * 3 << 24) | 0x00ff77,
+                &format!("RÉCORD  {:06}", profile.best),
+                mx,
+                top as isize - 28,
+                ui::GOLD,
+                1,
             );
         }
-        self.draw_rect(b, 0, sweep, self.width, 1, 0x9900ff77);
-
-        let mx = layout.start.cx() as isize;
-        self.draw_text_centered(b, "CENTRO DE MANDO", mx, 73, ui::TEXT, 2);
-        self.draw_text_centered(
-            b,
-            &format!("RÉCORD  {:06}", profile.best),
-            mx,
-            98,
-            ui::GOLD,
-            1,
-        );
-        let pulse = (t * 2.8).sin() * 0.5 + 0.5;
         if let Some(c) = profile.checkpoint {
             let info = format!(
-                "SECTOR 0{}  //  {}  //  {:06} PTS",
+                "SECTOR 0{}   /   {}",
                 c.stage,
-                story::operator_profile(c.operator).name,
-                c.score
+                story::operator_profile(c.operator).name
             );
             self.draw_menu_button(
                 b,
@@ -165,92 +164,123 @@ impl Renderer {
                 ui::GREEN,
                 pulse,
             );
-        } else {
-            self.draw_text_centered(
+        }
+        for (r, name, c) in [
+            (layout.start, "NUEVA PARTIDA", ui::CYAN),
+            (layout.multiplayer, "MULTIJUGADOR", ui::CYAN_SOFT),
+            (layout.awards, "LOGROS", ui::GOLD),
+            (layout.settings, "AJUSTES", ui::TEXT_DIM),
+        ] {
+            let hot = r == layout.start && profile.checkpoint.is_none();
+            self.draw_menu_button(
                 b,
-                "SIN PARTIDA GUARDADA",
-                mx,
-                layout.resume.text_y(1),
-                ui::TEXT_DIM,
-                1,
+                r,
+                name,
+                None,
+                c,
+                if hot { c } else { ui::TEXT },
+                if hot { pulse } else { 0. },
             );
         }
-        self.draw_menu_button(
-            b,
-            layout.start,
-            "NUEVA PARTIDA",
-            Some("ELEGIR OPERADOR"),
-            ui::CYAN,
-            0xffffffff,
-            pulse,
-        );
-        self.draw_menu_button(
-            b,
-            layout.multiplayer,
-            "COOPERATIVO",
-            Some("BLUETOOTH  //  2 A 4 JUGADORES"),
-            ui::CYAN_SOFT,
-            ui::TEXT,
-            0.,
-        );
-        self.draw_menu_button(
-            b,
-            layout.awards,
-            "LOGROS",
-            Some(&format!("{} DE 8", profile.awards.count_ones())),
-            ui::GOLD,
-            ui::GOLD,
-            0.,
-        );
-        self.draw_menu_button(
-            b,
-            layout.settings,
-            "AJUSTES",
-            Some("MÚSICA Y EFECTOS"),
-            ui::TEXT_DIM,
-            ui::TEXT,
-            0.,
-        );
     }
 
     pub fn render_roster(&self, b: &mut [u32], t: f32, id: u8, profile: Profile, awards: bool) {
         let l = ui::OperatorLayout::new(self.width as f32, self.height as f32);
         let cx = l.panel.cx() as isize;
-        self.draw_menu_backdrop(b, t, ui::GREEN);
+        self.draw_menu_backdrop(b, t, if awards { ui::GOLD } else { ui::CYAN });
         self.draw_menu_panel(b, l.panel, ui::CYAN);
         self.draw_menu_button(b, l.back, "VOLVER", None, ui::CYAN, ui::TEXT, 0.);
         if awards {
-            self.draw_text_centered(b, "LOGROS", cx, l.panel.iy() + 22, ui::GOLD, 3);
+            self.draw_text_centered(b, "LOGROS", cx, l.panel.iy() + 20, ui::GOLD, 3);
+            let row_w = l.panel.w - 44.0;
+            let row_h = 28.0;
+            let row_step = 34.0;
             for (i, (_, title, rule)) in AWARDS.iter().enumerate() {
-                let color = if profile.awards & (1 << i) != 0 {
-                    ui::GREEN
+                let unlocked = profile.awards & (1 << i) != 0;
+                let y = l.panel.y + 62.0 + i as f32 * row_step;
+                let row = ui::Rect::new(l.panel.x + 22.0, y, row_w, row_h);
+                let edge = if unlocked { ui::GREEN } else { 0xff243449 };
+                let fill = if unlocked {
+                    Self::lerp_color(0xff0e1d2e, ui::GREEN, 0.07)
                 } else {
-                    ui::TEXT_DARK
+                    0xff0a1220
                 };
-                let x = l.panel.ix() + 35;
-                let y = l.panel.iy() + 73 + i as isize * 33;
-                self.draw_circle(b, x, y + 6, 5, color);
-                self.draw_simple_text(b, title, x + 22, y, color, 2);
-                self.draw_text_right(b, rule, l.panel.right() as isize - 35, y + 3, ui::TEXT, 1);
+                self.draw_menu_button(b, row, "", None, edge, ui::TEXT, 0.);
+                let dot_x = row.x as isize + 18;
+                let dot_y = row.cy() as isize;
+                if unlocked {
+                    self.draw_aa_circle(b, row.x + 18.0, row.cy(), 5.5, ui::GREEN, 0xFFFFFFFF, 1.0);
+                } else {
+                    self.draw_aa_circle(
+                        b,
+                        row.x + 18.0,
+                        row.cy(),
+                        5.5,
+                        0xff0d1726,
+                        0xff3b4d63,
+                        1.0,
+                    );
+                }
+                let _ = (dot_x, dot_y, fill);
+                self.draw_simple_text(
+                    b,
+                    title,
+                    row.ix() + 34,
+                    row.cy() as isize - 7,
+                    if unlocked { ui::TEXT } else { ui::TEXT_DIM },
+                    2,
+                );
+                self.draw_text_right(
+                    b,
+                    rule,
+                    row.right() as isize - 14,
+                    row.cy() as isize - 4,
+                    if unlocked {
+                        ui::TEXT_DIM
+                    } else {
+                        ui::TEXT_DARK
+                    },
+                    1,
+                );
             }
-            self.draw_text_centered(
+            self.draw_menu_panel(b, l.start, ui::GOLD);
+            self.label(
                 b,
-                &format!("{} DE 8 DESBLOQUEADOS", profile.awards.count_ones()),
-                cx,
-                l.start.text_y(1),
+                l.start,
+                &format!("{} / 8 DESBLOQUEADOS", profile.awards.count_ones()),
                 ui::GOLD,
-                1,
+                2,
             );
             return;
         }
-        self.draw_text_centered(b, "ELIGE TU OPERADOR", cx, l.panel.iy() + 22, ui::TEXT, 3);
+        self.draw_text_centered(b, "ELIGE TU OPERADOR", cx, l.panel.iy() + 20, ui::TEXT, 3);
         for (op, r) in story::OPERATORS.iter().zip(l.slots) {
             let selected = id == op.id;
             self.draw_menu_panel(b, r, if selected { op.accent } else { ui::TEXT_DARK });
+            if selected {
+                let bar_w = r.iw().saturating_sub(20);
+                self.draw_rect(
+                    b,
+                    r.ix() + 10,
+                    r.iy() + r.ih() as isize - 7,
+                    bar_w,
+                    3,
+                    op.accent,
+                );
+                self.draw_aa_circle(
+                    b,
+                    r.right() - 16.0,
+                    r.y + 16.0,
+                    4.0,
+                    op.accent,
+                    ui::TEXT,
+                    1.0,
+                );
+            }
             self.draw_portrait(
                 b,
                 op.portrait,
-                Rect::new(r.cx() - 57., r.y + 14., 114., 114.),
+                ui::Rect::new(r.cx() - 57., r.y + 14., 114., 114.),
                 t,
                 false,
             );
@@ -274,6 +304,7 @@ impl Renderer {
         } else {
             "SECTOR 01  //  TIERRA"
         };
+        let pulse = (t * 2.8).sin() * 0.22 + 0.72;
         self.draw_menu_button(
             b,
             l.start,
@@ -281,7 +312,7 @@ impl Renderer {
             Some(hint),
             ui::GOLD,
             ui::GOLD,
-            0.,
+            pulse,
         );
     }
 }

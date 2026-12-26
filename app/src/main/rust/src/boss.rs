@@ -87,6 +87,10 @@ pub struct Boss {
     pub weak_open: bool,
     pub shield_angle: f32,
     pub is_ground_anchored: bool,
+    /// Ángulo actual hacia el piloto (para torretas/barbetas que giran en el render)
+    pub aim_angle: f32,
+    /// Posición Y previa al camuflaje de Kronos-Void (para el señuelo holográfico)
+    pub cloak_ghost_y: f32,
     /// Esbirros en cola `(EnemyType, x, y, variant)` drenados por `game.rs`
     pub pending_minions: Vec<(EnemyType, f32, f32, u8)>,
 
@@ -94,9 +98,9 @@ pub struct Boss {
     entering: bool,
     anchor_x: f32,
     pending_attack_id: u8,
-    minion_timer: f32,
-    drill_state: u8, // 0=idle, 1=charging_forward, 2=retracting
-    drill_timer: f32,
+    pub(crate) minion_timer: f32,
+    pub(crate) drill_state: u8, // 0=idle, 1=charging_forward, 2=retracting
+    pub(crate) drill_timer: f32,
     cloak_target_y: f32,
     base_part_y: [f32; 2],
 }
@@ -318,6 +322,8 @@ impl Boss {
             weak_open: false,
             shield_angle: 0.0,
             is_ground_anchored,
+            aim_angle: std::f32::consts::PI,
+            cloak_ghost_y: start_y,
             pending_minions: Vec::with_capacity(6),
             entering: true,
             anchor_x: start_x,
@@ -333,6 +339,39 @@ impl Boss {
     #[inline(always)]
     pub fn part_alive(&self, idx: usize) -> bool {
         self.parts.get(idx).map(|p| !p.destroyed).unwrap_or(false)
+    }
+
+    /// ¿El jefe proyecta actualmente un arco de escudo/parrilla rotatorio?
+    pub fn shield_active(&self) -> bool {
+        match self.id {
+            BossId::Stage5LuxFortress => self.part_alive(0) || self.part_alive(1),
+            BossId::Stage8NyxOvermind => self.part_alive(0) && self.part_alive(1),
+            _ => false,
+        }
+    }
+
+    /// Centro angular del arco de escudo (mira hacia la izquierda, donde llega el fuego del piloto).
+    #[inline]
+    pub fn shield_center(&self) -> f32 {
+        std::f32::consts::PI + self.shield_angle
+    }
+
+    #[inline]
+    pub fn shield_half_angle(&self) -> f32 {
+        match self.id {
+            BossId::Stage5LuxFortress => 0.66,
+            BossId::Stage8NyxOvermind => 0.70,
+            _ => 0.0,
+        }
+    }
+
+    #[inline]
+    pub fn shield_mitigation(&self) -> f32 {
+        match self.id {
+            BossId::Stage5LuxFortress => 0.30,
+            BossId::Stage8NyxOvermind => 0.35,
+            _ => 1.0,
+        }
     }
 
     #[inline(always)]
@@ -410,6 +449,7 @@ impl Boss {
         }
 
         self.move_timer += dt;
+        self.aim_angle = (player_y - self.y).atan2(player_x - self.x);
         self.hit_flash = (self.hit_flash - 9.0 * dt).max(0.0);
         for part in self.parts.iter_mut() {
             if part.hit_flash > 0.0 {
@@ -583,6 +623,38 @@ impl Boss {
             }
 
             if self.dash_offset_x <= max_lunge + 2.0 {
+                // Stage 3: al clavar el taladro al máximo, derrumbe sísmico del cañón
+                // (rocas lentas alternando borde superior e inferior con carriles libres).
+                if self.id == BossId::Stage3SentinelHunter {
+                    for k in 0..4 {
+                        let bx = (self.x - 150.0 + k as f32 * 54.0).clamp(90.0, screen_w - 70.0);
+                        if k % 2 == 0 {
+                            bullets.push(Bullet::new(
+                                bx,
+                                72.0,
+                                -150.0,
+                                122.0,
+                                9.5,
+                                18.0,
+                                BulletOwner::Boss,
+                                BulletType::EnemyPlasma,
+                                0xFFFFA51A,
+                            ));
+                        } else {
+                            bullets.push(Bullet::new(
+                                bx,
+                                screen_h - 116.0,
+                                -150.0,
+                                -122.0,
+                                9.5,
+                                18.0,
+                                BulletOwner::Boss,
+                                BulletType::EnemyPlasma,
+                                0xFFFFA51A,
+                            ));
+                        }
+                    }
+                }
                 self.drill_state = 2;
                 self.drill_timer = 0.0;
             }
@@ -723,7 +795,7 @@ impl Boss {
                 } else {
                     7.4
                 };
-                if self.part_alive(0) || both_dead {
+                if self.part_alive(0) {
                     let (sx, sy) = self.part_origin(0);
                     self.pending_minions.push((
                         EnemyType::KamikazeWasp,
@@ -889,7 +961,8 @@ impl Boss {
                 }
             }
 
-            // Stage 3: Disparo láser francotirador de inspección roja (aimed_sniper)
+            // Stage 3: Disparo láser francotirador de inspección roja (aimed_sniper).
+            // En Fase 3 las mandíbulas añaden una V-Wave de plasma que enmarca un pasillo central.
             3 => {
                 let rays = if self.phase >= 3 { 3 } else { 1 };
                 for i in 0..rays {
@@ -906,6 +979,23 @@ impl Boss {
                         20.0,
                         0xFFFF2244,
                     );
+                }
+                if self.phase >= 3 {
+                    for side in [-1.0f32, 1.0] {
+                        let jaw_y = self.y + side * 27.0;
+                        fire_boss_beam_stream(
+                            bullets,
+                            self.x - 44.0,
+                            jaw_y,
+                            std::f32::consts::PI + side * 0.17,
+                            470.0,
+                            4,
+                            27.0,
+                            9.0,
+                            19.0,
+                            0xFFFFA51A,
+                        );
+                    }
                 }
             }
 
@@ -963,6 +1053,17 @@ impl Boss {
                         0xFFFFE066,
                     );
                 }
+                // Refracción de prismas solares vivos: haces diagonales convergentes
+                // hacia la última posición del piloto (jaula en X legible, menos si uno cae).
+                for idx in 0..2 {
+                    if self.part_alive(idx) {
+                        let (px, py) = self.part_origin(idx);
+                        let refract = (player_y - py).atan2(player_x - px);
+                        fire_boss_beam_stream(
+                            bullets, px, py, refract, 490.0, 3, 22.0, 6.5, 17.5, 0xFFFFEE88,
+                        );
+                    }
+                }
             }
 
             // Stage 6: Descamuflaje de Kronos-Void -> misiles presurizados de metano + anillo de choque
@@ -996,9 +1097,31 @@ impl Boss {
                         0xFFEAB308,
                     ));
                 }
-                // Anillo de onda expansiva al materializarse
-                let ring_n = if self.phase >= 3 { 10 } else { 8 };
+                // Cuchilla de anillo de Saturno: media luna de escamas de plasma
+                // hacia delante, alternando cian/dorado, con hueco central limpio.
+                let crescent = if self.phase >= 3 { 5 } else { 3 };
+                for i in 0..crescent {
+                    let off = (i as f32 - (crescent - 1) as f32 * 0.5) * 0.21;
+                    fire_boss_wavy(
+                        bullets,
+                        self.x - 26.0,
+                        self.y,
+                        std::f32::consts::PI + off,
+                        365.0,
+                        7.5,
+                        18.0,
+                        BulletType::ScalePlasma,
+                        if i % 2 == 0 { 0xFFFDE047 } else { 0xFF38BDF8 },
+                        15.0,
+                        4.2,
+                    );
+                }
+                // Anillo de onda expansiva al materializarse (con pasillos cardinales).
+                let ring_n = if self.phase >= 3 { 12 } else { 10 };
                 for i in 0..ring_n {
+                    if i % 3 == 0 {
+                        continue;
+                    }
                     let a = (i as f32) * (std::f32::consts::TAU / ring_n as f32);
                     let col = if i % 2 == 0 { 0xFF38BDF8 } else { 0xFFFDE047 };
                     fire_boss_bullet(
@@ -1006,7 +1129,7 @@ impl Boss {
                         self.x,
                         self.y,
                         a,
-                        295.0,
+                        285.0,
                         7.0,
                         18.0,
                         BulletType::EnemyPlasma,
@@ -1062,6 +1185,76 @@ impl Boss {
                         18.0,
                         BulletType::EnemyPlasma,
                         if i % 2 == 0 { 0xFF00F0FF } else { 0xFFFF0055 },
+                    );
+                }
+            }
+
+            // Stage 4: Látigo de tentáculo Abadox — abanico bio-ácido dirigido + anillo lento
+            10 => {
+                let (ox, oy) = (self.x - 30.0, self.y);
+                for i in -2i32..=2 {
+                    fire_boss_wavy(
+                        bullets,
+                        ox,
+                        oy,
+                        aim + i as f32 * 0.17,
+                        295.0 + (i.abs() as f32) * 18.0,
+                        7.5,
+                        17.0,
+                        BulletType::BioAcid,
+                        if i % 2 == 0 { 0xFF39FF14 } else { 0xFF00E5D4 },
+                        16.0 * if i >= 0 { 1.0 } else { -1.0 },
+                        5.0,
+                    );
+                }
+                let ring = if self.phase == 3 { 8 } else { 6 };
+                for i in 0..ring {
+                    let a = self.aim_angle + (i as f32) * (std::f32::consts::TAU / ring as f32);
+                    if (a - aim).abs() < 0.26 {
+                        continue;
+                    }
+                    fire_boss_bullet(
+                        bullets,
+                        ox,
+                        oy,
+                        a,
+                        175.0,
+                        10.5,
+                        19.0,
+                        BulletType::BioAcid,
+                        0xFF2BD67B,
+                    );
+                }
+            }
+
+            // Stage 2: Pistón de magma — chorro industrial central + gotas perpendiculares
+            11 => {
+                let y = self.telegraph_y.clamp(92.0, screen_h - 78.0);
+                fire_boss_beam_stream(
+                    bullets,
+                    self.x - 70.0,
+                    y,
+                    std::f32::consts::PI,
+                    460.0,
+                    5,
+                    26.0,
+                    10.5,
+                    21.0,
+                    0xFFFF6600,
+                );
+                for &off in &[-0.55f32, 0.55] {
+                    fire_boss_wavy(
+                        bullets,
+                        self.x - 54.0,
+                        y,
+                        std::f32::consts::PI + off,
+                        250.0,
+                        7.5,
+                        17.0,
+                        BulletType::EnemyPlasma,
+                        0xFFFFAA00,
+                        12.0,
+                        3.4,
                     );
                 }
             }
@@ -1158,19 +1351,26 @@ impl Boss {
                             let (mx, my) = self.part_origin(1);
                             let count = if self.phase >= 2 { 5 } else { 3 };
                             for i in 0..count {
-                                let a = -2.75 + (i as f32) * 0.24;
+                                let frac = if count > 1 {
+                                    i as f32 / (count - 1) as f32
+                                } else {
+                                    0.5
+                                };
+                                // Trayectoria balística elevada: sale hacia arriba-izquierda
+                                // y ondula en arcos verticales amplios antes de caer.
+                                let a = -2.88 + frac * 0.48;
                                 fire_boss_wavy(
                                     bullets,
                                     mx,
                                     my,
                                     a,
-                                    300.0 + (i % 2) as f32 * 38.0,
-                                    7.5,
+                                    265.0 + (i % 2) as f32 * 34.0,
+                                    8.0,
                                     17.0,
                                     BulletType::EnemyPlasma,
                                     0xFFFF8C00,
-                                    10.0,
-                                    3.2,
+                                    24.0,
+                                    2.35,
                                 );
                             }
                         } else {
@@ -1230,7 +1430,7 @@ impl Boss {
                 };
                 self.weak_open = self.phase >= 2;
 
-                match step % 3 {
+                match step % 4 {
                     0 => {
                         // Cortina de escoria fundida con amplio carril seguro
                         let rows = if self.phase >= 2 { 7usize } else { 6usize };
@@ -1303,6 +1503,14 @@ impl Boss {
                                 );
                             }
                         }
+                    }
+                    2 => {
+                        // Pistón hidráulico de magma: telegrafía un carril horizontal
+                        self.telegraph_timer = if self.phase == 3 { 0.50 } else { 0.60 };
+                        self.telegraph_kind = 5;
+                        self.telegraph_y = self.y;
+                        self.telegraph_angle = std::f32::consts::PI;
+                        self.pending_attack_id = 11;
                     }
                     _ => {
                         // Telegraph horizontal de llama de horno (telegraph_kind = 1)
@@ -1469,36 +1677,45 @@ impl Boss {
                         }
                     }
                     _ => {
-                        // Doble corriente espiral contracurvada desde el núcleo abierto
-                        let count = if self.phase >= 2 { 3 } else { 2 };
-                        for k in 0..count {
-                            let spd = 285.0 + k as f32 * 30.0;
-                            fire_boss_wavy(
-                                bullets,
-                                self.x - 32.0,
-                                self.y,
-                                aim,
-                                spd,
-                                7.0,
-                                16.0,
-                                BulletType::BioAcid,
-                                0xFF76EE00,
-                                19.0,
-                                5.6,
-                            );
-                            fire_boss_wavy(
-                                bullets,
-                                self.x - 32.0,
-                                self.y,
-                                aim,
-                                spd,
-                                7.0,
-                                16.0,
-                                BulletType::BioAcid,
-                                0xFF00E5FF,
-                                -19.0,
-                                5.6,
-                            );
+                        if self.phase >= 2 {
+                            // Látigo de tentáculo Abadox: telegrafía la línea bio-ácida
+                            self.telegraph_timer = if self.phase == 3 { 0.48 } else { 0.58 };
+                            self.telegraph_kind = 3;
+                            self.telegraph_angle = aim;
+                            self.telegraph_y = self.y;
+                            self.pending_attack_id = 10;
+                        } else {
+                            // Doble corriente espiral contracurvada desde el núcleo abierto
+                            let count = 2;
+                            for k in 0..count {
+                                let spd = 285.0 + k as f32 * 30.0;
+                                fire_boss_wavy(
+                                    bullets,
+                                    self.x - 32.0,
+                                    self.y,
+                                    aim,
+                                    spd,
+                                    7.0,
+                                    16.0,
+                                    BulletType::BioAcid,
+                                    0xFF76EE00,
+                                    19.0,
+                                    5.6,
+                                );
+                                fire_boss_wavy(
+                                    bullets,
+                                    self.x - 32.0,
+                                    self.y,
+                                    aim,
+                                    spd,
+                                    7.0,
+                                    16.0,
+                                    BulletType::BioAcid,
+                                    0xFF00E5FF,
+                                    -19.0,
+                                    5.6,
+                                );
+                            }
                         }
                     }
                 }
@@ -1613,6 +1830,7 @@ impl Boss {
                         // se reposiciona a nueva Y y al aparecer dispara misiles de metano + onda de choque.
                         self.telegraph_timer = if self.phase == 3 { 0.80 } else { 0.92 };
                         self.telegraph_kind = 4;
+                        self.cloak_ghost_y = self.y;
                         self.cloak_target_y = if self.y < screen_h * 0.5 {
                             (screen_h * 0.74).min(screen_h - 105.0)
                         } else {
@@ -1686,6 +1904,22 @@ impl Boss {
                                 0xFFFDE047,
                             );
                         }
+                        if self.phase >= 2 {
+                            // Pulso gravitatorio: lanza de iones cian por el hueco central
+                            // entre los orbes de gravedad.
+                            fire_boss_beam_stream(
+                                bullets,
+                                self.x - 40.0,
+                                self.y,
+                                aim,
+                                560.0,
+                                3,
+                                24.0,
+                                5.5,
+                                17.0,
+                                0xFF38BDF8,
+                            );
+                        }
                     }
                 }
             }
@@ -1707,13 +1941,14 @@ impl Boss {
                         let shots = if self.phase >= 2 { 4 } else { 3 };
                         if self.part_alive(0) {
                             let (bx, by) = self.part_origin(0);
+                            let t_aim = (player_y - by).atan2(player_x - bx);
                             for i in 0..shots {
-                                let a = std::f32::consts::PI - 0.18 + i as f32 * 0.15;
+                                let off = (i as f32 - (shots - 1) as f32 * 0.5) * 0.11;
                                 fire_boss_bullet(
                                     bullets,
                                     bx,
                                     by,
-                                    a,
+                                    t_aim + off,
                                     355.0,
                                     7.5,
                                     18.0,
@@ -1724,13 +1959,14 @@ impl Boss {
                         }
                         if self.part_alive(1) {
                             let (bx, by) = self.part_origin(1);
+                            let t_aim = (player_y - by).atan2(player_x - bx);
                             for i in 0..shots {
-                                let a = std::f32::consts::PI + 0.18 - i as f32 * 0.15;
+                                let off = (i as f32 - (shots - 1) as f32 * 0.5) * 0.11;
                                 fire_boss_bullet(
                                     bullets,
                                     bx,
                                     by,
-                                    a,
+                                    t_aim + off,
                                     355.0,
                                     7.5,
                                     18.0,
@@ -1938,6 +2174,27 @@ impl Boss {
                                     0xFFFF0055,
                                 );
                             }
+                            // Eco prismático corrupto de Lux: los nodos vivos refractan
+                            // haces cruzados cian/carmesí hacia el carril del piloto.
+                            for idx in 0..2 {
+                                if self.part_alive(idx) {
+                                    let (nx, ny) = self.part_origin(idx);
+                                    let sign = if idx == 0 { 1.0 } else { -1.0 };
+                                    let cross = (player_y - ny).atan2(player_x - nx) + sign * 0.16;
+                                    fire_boss_beam_stream(
+                                        bullets,
+                                        nx,
+                                        ny,
+                                        cross,
+                                        430.0,
+                                        3,
+                                        25.0,
+                                        6.0,
+                                        16.0,
+                                        if idx == 0 { 0xFF00F0FF } else { 0xFFFF0055 },
+                                    );
+                                }
+                            }
                         }
                     },
 
@@ -2022,6 +2279,26 @@ impl Boss {
                                     4.0,
                                 );
                             }
+                            // Colapso de singularidad: anillo lento de orbes gravitatorios
+                            // que enmarca el mandala sin cerrar los pasillos de 30°.
+                            for k in 0..4 {
+                                let a = -self.shield_angle * 0.8
+                                    + k as f32 * (std::f32::consts::TAU / 4.0)
+                                    + 0.39;
+                                fire_boss_wavy(
+                                    bullets,
+                                    self.x - 12.0,
+                                    self.y,
+                                    a,
+                                    150.0,
+                                    11.0,
+                                    20.0,
+                                    BulletType::GravityOrb,
+                                    0xFF9333EA,
+                                    8.0,
+                                    3.0,
+                                );
+                            }
                         }
                     },
                 }
@@ -2060,7 +2337,14 @@ impl Boss {
                 if self.parts[i].health <= 0.0 {
                     self.parts[i].health = 0.0;
                     self.parts[i].destroyed = true;
-                    // Bonus de ruptura estructural: 12% del HP máximo del núcleo
+                    // Bonus de ruptura estructural: 12% del HP máximo del núcleo.
+                    // En Gaia, romper ambos sacos abre el costillar permanentemente.
+                    if self.id == BossId::Stage4GaiaBioCore
+                        && !self.part_alive(0)
+                        && !self.part_alive(1)
+                    {
+                        self.weak_open = true;
+                    }
                     let bonus_dmg = self.max_health * 0.12;
                     let defeated = self.take_damage(bonus_dmg);
                     return (true, defeated, Some((px, py)));
@@ -2077,8 +2361,29 @@ impl Boss {
         let dy = by - self.y;
         let hit_r = br + self.radius;
         if dx * dx + dy * dy < hit_r * hit_r {
+            let mut core_dmg = dmg;
+            // Ventana de núcleo expuesto: bonus de daño (nunca inmunidad).
+            if self.weak_open {
+                core_dmg *= if self.id == BossId::Stage4GaiaBioCore {
+                    1.35
+                } else {
+                    1.30
+                };
+            }
+            // Arco de escudo rotatorio parcial: mitiga solo impactos dentro del sector
+            // mientras los módulos que lo sostienen sigan vivos (se rompe al destruirlos).
+            if self.shield_active() {
+                let impact = dy.atan2(dx);
+                let mut diff = (impact - self.shield_center()).abs() % std::f32::consts::TAU;
+                if diff > std::f32::consts::PI {
+                    diff = std::f32::consts::TAU - diff;
+                }
+                if diff <= self.shield_half_angle() {
+                    core_dmg *= self.shield_mitigation();
+                }
+            }
             let live = self.parts.iter().filter(|p| !p.destroyed).count();
-            let defeated = self.take_damage(dmg * (1. - 0.20 * live as f32));
+            let defeated = self.take_damage(core_dmg * (1. - 0.20 * live as f32));
             return (true, defeated, None);
         }
 

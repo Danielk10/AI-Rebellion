@@ -27,6 +27,9 @@ pub enum BulletType {
 
 #[derive(Clone, Debug)]
 pub struct Bullet {
+    /// El pulso de enlace depende de la puntería al disparar, no al impactar.
+    pub link_shot: bool,
+    pub target_id: Option<u32>,
     pub x: f32,
     pub y: f32,
     pub vx: f32,
@@ -78,11 +81,17 @@ impl Bullet {
             life,
             active: true,
             color,
+            link_shot: false,
+            target_id: None,
             pierce_count: pierce,
             wave_amp: 0.0,
             wave_freq: 0.0,
             age: 0.0,
         }
+    }
+
+    pub fn guide(&mut self, dt: f32, target: Option<(f32, f32)>, w: f32, h: f32) {
+        self.update_internal(dt, target, w, h);
     }
 
     /// Crea un proyectil con ondulación sinusoidal lateral suave (ideal para `BioAcid`,
@@ -136,17 +145,22 @@ impl Bullet {
         if let Some((target_x, target_y)) = target {
             match self.b_type {
                 BulletType::HomingMissile => {
-                    // Misil aliado ágil estilo Final Mission
+                    // Rotar en el arco corto conserva el impulso incluso si el blanco
+                    // está detrás. El radio se cierra en la aproximación terminal.
                     let dx = target_x - self.x;
                     let dy = target_y - self.y;
-                    let dist = (dx * dx + dy * dy).sqrt();
-                    if dist > 5.0 {
-                        let speed = (self.vx * self.vx + self.vy * self.vy).sqrt().max(520.0);
-                        let turn_rate = (9.5 * dt).min(1.0);
-                        let target_vx = (dx / dist) * speed;
-                        let target_vy = (dy / dist) * speed;
-                        self.vx += (target_vx - self.vx) * turn_rate;
-                        self.vy += (target_vy - self.vy) * turn_rate;
+                    let distance = dx.hypot(dy);
+                    let speed = self.vx.hypot(self.vy).max(1.);
+                    let heading = self.vy.atan2(self.vx);
+                    let error = (self.vx * dy - self.vy * dx).atan2(self.vx * dx + self.vy * dy);
+                    let turn = (2.2 * speed / distance.max(1.)).clamp(8.5, 32.) * dt;
+                    let angle = heading + error.clamp(-turn, turn);
+                    self.vx = speed * angle.cos();
+                    self.vy = speed * angle.sin();
+                    if distance <= speed * dt && error.abs() <= turn {
+                        // No saltar al otro lado de un blanco pequeño en un fotograma lento.
+                        self.x = target_x - self.vx * dt;
+                        self.y = target_y - self.vy * dt;
                     }
                 }
                 BulletType::EnemyHoming => {
@@ -165,8 +179,7 @@ impl Bullet {
                             let target_vy = (dy / dist) * speed;
                             self.vx += (target_vx - self.vx) * turn_rate;
                             self.vy += (target_vy - self.vy) * turn_rate;
-                            let new_speed =
-                                (self.vx * self.vx + self.vy * self.vy).sqrt().max(1.0);
+                            let new_speed = (self.vx * self.vx + self.vy * self.vy).sqrt().max(1.0);
                             self.vx = (self.vx / new_speed) * speed;
                             self.vy = (self.vy / new_speed) * speed;
                         }
@@ -205,10 +218,9 @@ impl Bullet {
             if speed > 1.0 {
                 let perp_x = -self.vy / speed;
                 let perp_y = self.vx / speed;
-                let lateral_vel = ((self.age * self.wave_freq).cos()
-                    * self.wave_amp
-                    * self.wave_freq)
-                    .clamp(-320.0, 320.0);
+                let lateral_vel =
+                    ((self.age * self.wave_freq).cos() * self.wave_amp * self.wave_freq)
+                        .clamp(-320.0, 320.0);
                 self.x += perp_x * lateral_vel * dt;
                 self.y += perp_y * lateral_vel * dt;
             }
@@ -233,6 +245,34 @@ impl Bullet {
 
         if self.life <= 0.0 || out_of_bounds {
             self.active = false;
+        }
+    }
+}
+
+#[test]
+fn missile_arcs_without_losing_speed_or_skipping_the_target() {
+    for dt in [1. / 120., 1. / 60., 1. / 30., 0.08] {
+        for (x, y) in [(155., 268.), (414., 72.), (950., 435.), (498., 269.)] {
+            let mut b = Bullet::new(
+                480.,
+                270.,
+                600.,
+                -100.,
+                6.,
+                50.,
+                BulletOwner::Player(0),
+                BulletType::HomingMissile,
+                0,
+            );
+            let speed = b.vx.hypot(b.vy);
+            for _ in 0..250 {
+                b.guide(dt, Some((x, y)), 960., 540.);
+                assert!(b.active && (speed - b.vx.hypot(b.vy)).abs() < 0.01);
+                if (b.x - x).hypot(b.y - y) < 8. {
+                    break;
+                }
+            }
+            assert!((b.x - x).hypot(b.y - y) < 8., "{dt}, {x}, {y}");
         }
     }
 }
