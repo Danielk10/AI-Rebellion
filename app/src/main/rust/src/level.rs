@@ -46,6 +46,23 @@ pub struct StageObstacle {
     pub active: bool,
 }
 
+/// Cueva, túnel, brecha estructural o hangar desde donde emergen enjambres de IA.
+#[derive(Clone, Debug)]
+pub struct SwarmNest {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    pub health: f32,
+    pub max_health: f32,
+    pub telegraph: f32,
+    pub spawn_remaining: u8,
+    pub spawn_cd: f32,
+    pub spawned_count: u8,
+    pub active: bool,
+    pub biome_stage: u8,
+    pub hit_flash: f32,
+}
+
 #[derive(Clone, Debug)]
 pub struct StageConfig {
     pub name: String,
@@ -77,6 +94,8 @@ pub struct LevelManager {
     pub spawn_timer: f32,
     pub obstacle_timer: f32,
     pub obstacles: Vec<StageObstacle>,
+    pub swarm_nest_timer: f32,
+    pub swarm_nests: Vec<SwarmNest>,
     pub config: StageConfig,
     pub wave_index: usize,
     pub stage_carrier_count: usize,
@@ -105,6 +124,7 @@ pub struct LevelManager {
     boss_warning_sent: bool,
     warned_transition_idx: usize,
     obstacle_index: usize,
+    nest_index: usize,
 }
 
 impl LevelManager {
@@ -132,6 +152,8 @@ impl LevelManager {
             spawn_timer: 1.0,
             obstacle_timer: 1.8,
             obstacles: Vec::with_capacity(24),
+            swarm_nest_timer: 7.5,
+            swarm_nests: Vec::with_capacity(6),
             config,
             wave_index: 0,
             stage_carrier_count: 0,
@@ -150,6 +172,7 @@ impl LevelManager {
             boss_warning_sent: false,
             warned_transition_idx: 0,
             obstacle_index: 0,
+            nest_index: 0,
         }
     }
 
@@ -175,6 +198,8 @@ impl LevelManager {
         self.spawn_timer = 1.0;
         self.obstacle_timer = 1.8;
         self.obstacles.clear();
+        self.swarm_nest_timer = 7.5;
+        self.swarm_nests.clear();
         self.wave_index = 0;
         self.stage_carrier_count = 0;
 
@@ -194,6 +219,7 @@ impl LevelManager {
         self.boss_warning_sent = false;
         self.warned_transition_idx = 0;
         self.obstacle_index = 0;
+        self.nest_index = 0;
     }
 
     /// Progresión lógica de armamento y suministros estilo arcade clásico Final Mission:
@@ -271,7 +297,7 @@ impl LevelManager {
     fn phase_banner_text(stage: u8, phase: StagePhase) -> &'static str {
         match phase {
             StagePhase::AscendUp => match stage {
-                1 => ">>> ASCENSO VERTICAL: POZO DE TORRE >>>",
+                1 => ">>> ASCENSO ABIERTO: SOBRE LOS RASCACIELOS >>>",
                 3 => ">>> ASCENSO VERTICAL: TORRE MINERA >>>",
                 5 => ">>> ASCENSO VERTICAL: ESPIRA SOLAR DYSON >>>",
                 6 => ">>> ASCENSO VERTICAL: ELEVADOR DE TITÁN >>>",
@@ -279,7 +305,7 @@ impl LevelManager {
                 _ => ">>> ASCENSO VERTICAL: POZO DE TORRE >>>",
             },
             StagePhase::DescendDown => match stage {
-                1 => ">>> DESCENSO: FUNDICIÓN SUBTERRÁNEA >>>",
+                1 => ">>> DESCENSO: REGRESO A LA CIUDAD >>>",
                 2 => ">>> DESCENSO: CRISOLES DE FUNDICIÓN >>>",
                 4 => ">>> DESCENSO: FOSA SUBGLACIAL ABADOX >>>",
                 7 => ">>> DESCENSO: TRINCHERA DEL ACORAZADO >>>",
@@ -419,6 +445,64 @@ impl LevelManager {
         }
         self.obstacles.retain(|o| o.active);
 
+        // 4b. Desplazar cuevas/brechas de enjambre y liberar enjambres IA al entrar en pantalla
+        for nest in self.swarm_nests.iter_mut() {
+            if !nest.active {
+                continue;
+            }
+            nest.x -= self.scroll_vx * dt;
+            nest.y -= self.scroll_vy * dt;
+            if nest.hit_flash > 0.0 {
+                nest.hit_flash = (nest.hit_flash - dt * 7.0).max(0.0);
+            }
+            let on_screen = nest.x > 48.0
+                && nest.x < screen_w - 32.0
+                && nest.y > 76.0
+                && nest.y < screen_h - 68.0;
+            if on_screen && nest.spawn_remaining > 0 {
+                if nest.telegraph > 0.0 {
+                    nest.telegraph = (nest.telegraph - dt).max(0.0);
+                } else {
+                    nest.spawn_cd -= dt;
+                    if nest.spawn_cd <= 0.0 {
+                        nest.spawn_cd = 0.20;
+                        let idx = nest.spawned_count;
+                        nest.spawned_count = nest.spawned_count.saturating_add(1);
+                        nest.spawn_remaining -= 1;
+                        if enemies.iter().filter(|e| e.active).count() < 20 {
+                            let spread = ((idx as f32 - 2.0) * 0.26).clamp(-0.6, 0.6);
+                            let (base_vx, base_vy) = match self.current_phase {
+                                StagePhase::AscendUp => (spread * 190.0, 175.0),
+                                StagePhase::DescendDown => (spread * 190.0, -175.0),
+                                _ => (-215.0, spread * 175.0),
+                            };
+                            let parasite = idx == 2;
+                            let hackable = idx == 4;
+                            let sx = nest.x.clamp(16.0, screen_w - 16.0);
+                            let sy = nest.y.clamp(68.0, screen_h - 48.0);
+                            enemies.push(Enemy::new_swarm_unit(
+                                sx,
+                                sy,
+                                base_vx,
+                                base_vy,
+                                parasite,
+                                hackable,
+                                idx as f32 * 0.95,
+                            ));
+                        }
+                    }
+                }
+            }
+            if nest.x < -120.0
+                || nest.x > screen_w + 180.0
+                || nest.y < -120.0
+                || nest.y > screen_h + 180.0
+            {
+                nest.active = false;
+            }
+        }
+        self.swarm_nests.retain(|n| n.active);
+
         // 5. Acumular distancia lineal recorrida a lo largo de la ruta
         let speed = (self.scroll_vx * self.scroll_vx + self.scroll_vy * self.scroll_vy).sqrt();
         self.distance_traveled += speed * dt;
@@ -449,25 +533,33 @@ impl LevelManager {
             self.scroll_vx = 0.0;
             self.scroll_vy = 0.0;
             self.obstacles.clear();
+            self.swarm_nests.clear();
             return true;
         }
 
-        // 7. Oleadas periódicas de enemigos y obstáculos de escenario adaptados a la dirección lineal
+        // 7. Oleadas periódicas de enemigos, cuevas de enjambre y obstáculos distribuidos
         if !self.boss_spawned && self.stage_progress < 0.975 {
             self.spawn_timer -= dt;
             if self.spawn_timer <= 0.0 {
-                if enemies.iter().filter(|e|e.active).count() >= 16 {
-                    self.spawn_timer = 0.35;
+                if enemies.iter().filter(|e| e.active).count() >= 15 {
+                    self.spawn_timer = 0.42;
                 } else {
-                    self.spawn_timer = self.calculate_spawn_timer() * [1.,0.88,1.12,0.84,1.24][self.wave_index as usize % 5];
+                    self.spawn_timer = self.calculate_spawn_timer()
+                        * [1.05, 0.92, 1.15, 0.88, 1.24][self.wave_index % 5];
                     self.spawn_wave(screen_w, screen_h, enemies);
                 }
             }
 
             self.obstacle_timer -= dt;
             if self.obstacle_timer <= 0.0 {
-                self.obstacle_timer = [2.1,1.8,2.5,1.9][self.obstacle_index%4];
+                self.obstacle_timer = [2.4, 2.1, 2.8, 2.2][self.obstacle_index % 4];
                 self.spawn_stage_obstacle(screen_w, screen_h, enemies.as_slice());
+            }
+
+            self.swarm_nest_timer -= dt;
+            if self.swarm_nest_timer <= 0.0 && !self.inside_chamber {
+                self.swarm_nest_timer = 11.5 + (self.nest_index % 3) as f32 * 2.0;
+                self.spawn_swarm_nest(screen_w, screen_h);
             }
         }
         false
@@ -516,6 +608,7 @@ impl LevelManager {
             }
             StagePhase::BossEncounter => {
                 self.obstacles.clear();
+                self.swarm_nests.clear();
             }
         }
     }
@@ -604,13 +697,15 @@ impl LevelManager {
     }
 
     /// Tabla única de hitos de giro por nivel (fuente de verdad para fases y pre-avisos).
+    /// En el Sector 1 la ruta es completamente simétrica: avenida -> ascenso libre sobre los
+    /// rascacielos -> vuelo sobre azoteas al aire libre -> descenso de vuelta a la ciudad -> fortaleza.
     fn phase_transitions(&self) -> &'static [(f32, StagePhase)] {
         match self.current_stage {
             1 => &[
-                (0.28, StagePhase::AscendUp),
-                (0.52, StagePhase::HorizontalRight),
-                (0.68, StagePhase::DescendDown),
-                (0.78, StagePhase::HorizontalRight),
+                (0.24, StagePhase::AscendUp),
+                (0.42, StagePhase::HorizontalRight),
+                (0.58, StagePhase::DescendDown),
+                (0.76, StagePhase::HorizontalRight),
             ],
             2 => &[
                 (0.38, StagePhase::DescendDown),
@@ -679,12 +774,16 @@ impl LevelManager {
     }
 
     /// Límites del jugador coherentes con la orientación activa de la cámara.
-    /// Horizontal: corredor de vuelo. Vertical: pozo estrecho entre muros.
+    /// Solo los pozos subterráneos/subglaciales cerrados (Sectores 2 y 4) estrechan los laterales.
     pub fn get_player_bounds(&self, screen_w: f32, screen_h: f32) -> (f32, f32, f32, f32) {
         match self.current_phase {
             StagePhase::BossEncounter => (40.0, screen_w - 40.0, 70.0, screen_h - 60.0),
             StagePhase::AscendUp | StagePhase::DescendDown => {
-                (70.0, screen_w - 70.0, 74.0, screen_h - 52.0)
+                if matches!(self.current_stage, 2 | 4) {
+                    (70.0, screen_w - 70.0, 74.0, screen_h - 52.0)
+                } else {
+                    (38.0, screen_w - 38.0, 74.0, screen_h - 52.0)
+                }
             }
             StagePhase::HorizontalRight => {
                 if self.inside_chamber {
@@ -813,38 +912,35 @@ impl LevelManager {
     fn spawn_stage1_wave(&mut self, screen_w: f32, screen_h: f32, enemies: &mut Vec<Enemy>) {
         let sx = screen_w + 28.0;
         let floor_y = screen_h - 90.0;
-        let left_x = 52.0;
-        let right_x = screen_w - 52.0;
         let w_idx = self.wave_index;
 
         match self.current_phase {
             StagePhase::HorizontalRight => {
-                if self.stage_progress < 0.28 {
-                    // Sección 1: Autopista aérea de Neo-NY
+                if self.stage_progress < 0.24 {
+                    // Sección 1: Autopista aérea y viaducto de Neo-NY
                     match w_idx % 8 {
                         0 => {
-                            enemies.push(Enemy::new(sx, screen_h * 0.36, EnemyType::PatrolDrone));
+                            enemies.push(Enemy::new(sx, screen_h * 0.34, EnemyType::PatrolDrone));
                             enemies.push(Enemy::new(
-                                sx + 56.0,
-                                screen_h * 0.58,
+                                sx + 62.0,
+                                screen_h * 0.56,
                                 EnemyType::PatrolDrone,
                             ));
                         }
                         1 => {
-                            // Cardumen de Peces Voladores Ciber sobre la autopista (variant 0)
                             Self::push_fish_school_horizontal(
                                 enemies,
                                 sx,
                                 screen_h,
                                 &[0, 0, 0],
-                                0.30,
+                                0.28,
                             );
                         }
                         2 => {
                             let item = self.next_stage_item();
-                            enemies.push(Enemy::new_carrier(sx, screen_h * 0.44, item));
+                            enemies.push(Enemy::new_carrier(sx, screen_h * 0.42, item));
                             enemies.push(Enemy::new(
-                                sx + 64.0,
+                                sx + 68.0,
                                 screen_h * 0.64,
                                 EnemyType::PatrolDrone,
                             ));
@@ -857,49 +953,48 @@ impl LevelManager {
                                 EnemyAnchor::Floor,
                             ));
                             enemies.push(Enemy::new_anchored(
-                                sx + 62.0,
+                                sx + 74.0,
                                 floor_y,
                                 EnemyType::LaserTurret,
                                 EnemyAnchor::Floor,
                             ));
                             enemies.push(Enemy::new(
-                                sx + 32.0,
-                                screen_h * 0.34,
+                                sx + 38.0,
+                                screen_h * 0.32,
                                 EnemyType::KamikazeWasp,
                             ));
                         }
                         4 => {
-                            enemies.push(Enemy::new(sx, screen_h * 0.32, EnemyType::SynthRifle));
+                            enemies.push(Enemy::new(sx, screen_h * 0.30, EnemyType::SynthRifle));
                             enemies.push(Enemy::new(
-                                sx + 56.0,
-                                screen_h * 0.56,
+                                sx + 60.0,
+                                screen_h * 0.54,
                                 EnemyType::PredatoryDrone,
                             ));
                         }
                         5 => {
-                            // CyberCrab blindado avanzando sobre el asfalto de la autopista
                             enemies.push(Enemy::new_anchored(
                                 sx + 30.0,
                                 floor_y,
                                 EnemyType::CyberCrab,
                                 EnemyAnchor::Floor,
                             ));
-                            enemies.push(Enemy::new(sx, screen_h * 0.30, EnemyType::PatrolDrone));
+                            enemies.push(Enemy::new(sx, screen_h * 0.28, EnemyType::PatrolDrone));
                             enemies.push(Enemy::new(
-                                sx + 66.0,
+                                sx + 68.0,
                                 screen_h * 0.48,
-                                EnemyType::PredatoryDrone,
+                                EnemyType::AsteroidLeech,
                             ));
                         }
                         6 => {
-                            enemies.push(Enemy::new(sx, screen_h * 0.40, EnemyType::SynthKatana));
+                            enemies.push(Enemy::new(sx, screen_h * 0.42, EnemyType::SynthKatana));
                             enemies.push(Enemy::new(
-                                sx + 48.0,
-                                screen_h * 0.28,
+                                sx + 54.0,
+                                screen_h * 0.26,
                                 EnemyType::KamikazeWasp,
                             ));
                             enemies.push(Enemy::new(
-                                sx + 68.0,
+                                sx + 72.0,
                                 screen_h * 0.62,
                                 EnemyType::KamikazeWasp,
                             ));
@@ -913,15 +1008,15 @@ impl LevelManager {
                                 0.34,
                             );
                             enemies.push(Enemy::new_anchored(
-                                sx + 64.0,
+                                sx + 68.0,
                                 floor_y,
                                 EnemyType::LaserTurret,
                                 EnemyAnchor::Floor,
                             ));
                         }
                     }
-                } else if self.stage_progress < 0.72 {
-                    // Sección 3: Azoteas y autopista elevada (justo tras alerta de Dra. Kros)
+                } else if self.stage_progress < 0.62 {
+                    // Sección 3: Vuelo al aire libre SOBRE LAS AZOTEAS de Neo-NY
                     match w_idx % 6 {
                         0 => {
                             Self::push_fish_school_horizontal(
@@ -929,64 +1024,59 @@ impl LevelManager {
                                 sx,
                                 screen_h,
                                 &[0, 0, 0],
-                                0.28,
+                                0.26,
                             );
                         }
                         1 => {
                             let item = self.next_stage_item();
-                            enemies.push(Enemy::new_carrier(sx, screen_h * 0.42, item));
+                            enemies.push(Enemy::new_carrier(sx, screen_h * 0.36, item));
                             enemies.push(Enemy::new_anchored(
-                                sx + 64.0,
+                                sx + 66.0,
                                 floor_y,
                                 EnemyType::LaserTurret,
                                 EnemyAnchor::Floor,
                             ));
                             enemies.push(Enemy::new(
-                                sx + 34.0,
-                                screen_h * 0.28,
+                                sx + 38.0,
+                                screen_h * 0.24,
                                 EnemyType::PredatoryDrone,
                             ));
                         }
                         2 => {
-                            enemies.push(Enemy::new_anchored(
-                                sx + 20.0,
-                                floor_y,
-                                EnemyType::CyberCrab,
-                                EnemyAnchor::Floor,
-                            ));
+                            enemies.push(Enemy::new(sx + 14.0, screen_h * 0.56, EnemyType::AsteroidLeech));
                             enemies.push(Enemy::new(
-                                sx + 56.0,
-                                screen_h * 0.36,
+                                sx + 62.0,
+                                screen_h * 0.32,
                                 EnemyType::SynthRifle,
                             ));
                         }
                         3 => {
-                            enemies.push(Enemy::new(sx, screen_h * 0.44, EnemyType::SynthKatana));
+                            enemies.push(Enemy::new(sx, screen_h * 0.40, EnemyType::SynthKatana));
                             enemies.push(Enemy::new(
-                                sx + 46.0,
-                                screen_h * 0.26,
+                                sx + 52.0,
+                                screen_h * 0.24,
                                 EnemyType::KamikazeWasp,
                             ));
                             enemies.push(Enemy::new(
-                                sx + 66.0,
-                                screen_h * 0.64,
+                                sx + 70.0,
+                                screen_h * 0.60,
                                 EnemyType::KamikazeWasp,
                             ));
                         }
                         4 => {
                             enemies.push(Enemy::new(
                                 sx,
-                                screen_h * 0.30,
+                                screen_h * 0.28,
                                 EnemyType::PredatoryDrone,
                             ));
                             enemies.push(Enemy::new(
-                                sx + 58.0,
-                                screen_h * 0.60,
+                                sx + 62.0,
+                                screen_h * 0.54,
                                 EnemyType::PredatoryDrone,
                             ));
                             enemies.push(Enemy::new(
-                                sx + 30.0,
-                                screen_h * 0.46,
+                                sx + 32.0,
+                                screen_h * 0.42,
                                 EnemyType::PatrolDrone,
                             ));
                         }
@@ -996,10 +1086,10 @@ impl LevelManager {
                                 sx,
                                 screen_h,
                                 &[0, 0],
-                                0.38,
+                                0.34,
                             );
                             enemies.push(Enemy::new_anchored(
-                                sx + 66.0,
+                                sx + 68.0,
                                 floor_y,
                                 EnemyType::LaserTurret,
                                 EnemyAnchor::Floor,
@@ -1007,7 +1097,7 @@ impl LevelManager {
                         }
                     }
                 } else {
-                    // Sección 5: Corredor final y Cámara Interior TITAN-01
+                    // Sección 5: Regreso a nivel ciudad y Cámara Interior TITAN-01
                     match w_idx % 6 {
                         0 => {
                             enemies.push(Enemy::new(
@@ -1016,13 +1106,13 @@ impl LevelManager {
                                 EnemyType::PredatoryDrone,
                             ));
                             enemies.push(Enemy::new(
-                                sx + 52.0,
-                                screen_h * 0.50,
+                                sx + 54.0,
+                                screen_h * 0.48,
                                 EnemyType::PatrolDrone,
                             ));
                             enemies.push(Enemy::new(
-                                sx + 20.0,
-                                screen_h * 0.70,
+                                sx + 22.0,
+                                screen_h * 0.68,
                                 EnemyType::PredatoryDrone,
                             ));
                         }
@@ -1030,7 +1120,7 @@ impl LevelManager {
                             enemies.push(Enemy::new(sx, screen_h * 0.34, EnemyType::SynthKatana));
                             enemies.push(Enemy::new(
                                 sx + 64.0,
-                                screen_h * 0.62,
+                                screen_h * 0.60,
                                 EnemyType::SynthRifle,
                             ));
                         }
@@ -1066,12 +1156,12 @@ impl LevelManager {
                             let item = self.next_stage_item();
                             enemies.push(Enemy::new_carrier(sx, screen_h * 0.46, item));
                             enemies.push(Enemy::new(
-                                sx + 54.0,
+                                sx + 56.0,
                                 screen_h * 0.28,
                                 EnemyType::PatrolDrone,
                             ));
                             enemies.push(Enemy::new(
-                                sx + 54.0,
+                                sx + 56.0,
                                 screen_h * 0.66,
                                 EnemyType::PatrolDrone,
                             ));
@@ -1110,29 +1200,18 @@ impl LevelManager {
                 }
             }
             StagePhase::AscendUp => {
-                // Sección 2: Ascenso vertical por pozo de rascacielos
+                // Sección 2: Ascenso al aire libre bordeando los rascacielos hacia las azoteas
                 let sy = -28.0;
                 match w_idx % 6 {
                     0 => {
-                        enemies.push(Enemy::new_anchored(
-                            left_x,
-                            sy,
-                            EnemyType::LaserTurret,
-                            EnemyAnchor::LeftWall,
-                        ));
-                        enemies.push(Enemy::new_anchored(
-                            right_x,
-                            sy - 52.0,
-                            EnemyType::LaserTurret,
-                            EnemyAnchor::RightWall,
-                        ));
+                        Self::push_fish_school_vertical(enemies, screen_w, sy, &[0, 0], 150.0);
                     }
                     1 => {
                         for i in 0..3 {
-                            let x = screen_w * (0.30 + i as f32 * 0.20);
+                            let x = screen_w * (0.24 + i as f32 * 0.26);
                             enemies.push(Self::make_vertical_enemy(
                                 x,
-                                sy - (i as f32 * 26.0),
+                                sy - (i as f32 * 24.0),
                                 EnemyType::KamikazeWasp,
                                 175.0,
                             ));
@@ -1140,13 +1219,13 @@ impl LevelManager {
                     }
                     2 => {
                         enemies.push(Self::make_vertical_enemy(
-                            screen_w * 0.36,
+                            screen_w * 0.32,
                             sy,
                             EnemyType::PredatoryDrone,
                             145.0,
                         ));
                         enemies.push(Self::make_vertical_enemy(
-                            screen_w * 0.64,
+                            screen_w * 0.68,
                             sy - 44.0,
                             EnemyType::PredatoryDrone,
                             145.0,
@@ -1160,64 +1239,64 @@ impl LevelManager {
                             item,
                             68.0,
                         ));
-                        enemies.push(Enemy::new_anchored(
-                            right_x,
+                        enemies.push(Self::make_vertical_enemy(
+                            screen_w * 0.74,
                             sy - 36.0,
-                            EnemyType::LaserTurret,
-                            EnemyAnchor::RightWall,
+                            EnemyType::PatrolDrone,
+                            135.0,
                         ));
                     }
                     4 => {
                         enemies.push(Self::make_vertical_enemy(
-                            screen_w * 0.42,
+                            screen_w * 0.38,
                             sy,
                             EnemyType::SynthRifle,
                             110.0,
                         ));
                         enemies.push(Self::make_vertical_enemy(
-                            screen_w * 0.62,
+                            screen_w * 0.64,
                             sy - 42.0,
-                            EnemyType::CyberCrab,
-                            105.0,
+                            EnemyType::AsteroidLeech,
+                            125.0,
                         ));
                     }
                     _ => {
                         enemies.push(Self::make_vertical_enemy(
-                            screen_w * 0.46,
+                            screen_w * 0.44,
                             sy,
                             EnemyType::SynthKatana,
                             155.0,
                         ));
-                        enemies.push(Enemy::new_anchored(
-                            left_x,
+                        enemies.push(Self::make_vertical_enemy(
+                            screen_w * 0.72,
                             sy - 38.0,
-                            EnemyType::LaserTurret,
-                            EnemyAnchor::LeftWall,
+                            EnemyType::PatrolDrone,
+                            140.0,
                         ));
                     }
                 }
             }
             StagePhase::DescendDown => {
-                // Sección 4: Descenso vertical hacia fundición subterránea
+                // Sección 4: Descenso al aire libre desde las azoteas de vuelta al viaducto urbano
                 let sy = screen_h + 28.0;
                 match w_idx % 6 {
                     0 => {
-                        enemies.push(Enemy::new_anchored(
-                            left_x,
+                        enemies.push(Self::make_vertical_enemy(
+                            screen_w * 0.28,
                             sy,
-                            EnemyType::LaserTurret,
-                            EnemyAnchor::LeftWall,
+                            EnemyType::PatrolDrone,
+                            -145.0,
                         ));
-                        enemies.push(Enemy::new_anchored(
-                            right_x,
-                            sy + 48.0,
-                            EnemyType::LaserTurret,
-                            EnemyAnchor::RightWall,
+                        enemies.push(Self::make_vertical_enemy(
+                            screen_w * 0.72,
+                            sy + 44.0,
+                            EnemyType::AsteroidLeech,
+                            -130.0,
                         ));
                     }
                     1 => {
                         for i in 0..3 {
-                            let x = screen_w * (0.30 + i as f32 * 0.20);
+                            let x = screen_w * (0.24 + i as f32 * 0.26);
                             enemies.push(Self::make_vertical_enemy(
                                 x,
                                 sy + (i as f32 * 26.0),
@@ -1235,7 +1314,7 @@ impl LevelManager {
                             -68.0,
                         ));
                         enemies.push(Self::make_vertical_enemy(
-                            screen_w * 0.68,
+                            screen_w * 0.70,
                             sy + 40.0,
                             EnemyType::PredatoryDrone,
                             -145.0,
@@ -1243,13 +1322,13 @@ impl LevelManager {
                     }
                     3 => {
                         enemies.push(Self::make_vertical_enemy(
-                            screen_w * 0.50,
+                            screen_w * 0.52,
                             sy,
                             EnemyType::SynthRifle,
                             -115.0,
                         ));
                         enemies.push(Self::make_vertical_enemy(
-                            screen_w * 0.34,
+                            screen_w * 0.30,
                             sy + 40.0,
                             EnemyType::PatrolDrone,
                             -140.0,
@@ -1257,16 +1336,16 @@ impl LevelManager {
                     }
                     4 => {
                         enemies.push(Self::make_vertical_enemy(
-                            screen_w * 0.52,
+                            screen_w * 0.50,
                             sy,
                             EnemyType::SynthKatana,
                             -165.0,
                         ));
-                        enemies.push(Enemy::new_anchored(
-                            left_x,
-                            sy + 44.0,
-                            EnemyType::LaserTurret,
-                            EnemyAnchor::LeftWall,
+                        enemies.push(Self::make_vertical_enemy(
+                            screen_w * 0.28,
+                            sy + 42.0,
+                            EnemyType::PredatoryDrone,
+                            -145.0,
                         ));
                     }
                     _ => {
@@ -2891,10 +2970,62 @@ impl LevelManager {
         }
     }
 
-    /// Genera objetos físicos y estructuras del escenario con coherencia física:
-    /// - En cielo abierto: apoyados en la autopista/suelo o vigas transversales Warren suspendidas
-    /// - En cámaras interiores: prensas hidráulicas, mamparas de techo blindado y crisoles
-    /// - En pozos verticales: vigas cantilever ancladas a las paredes laterales o pasarelas centrales
+    /// Genera una cueva, brecha en fachada, fisura volcánica/glacial o hangar desde
+    /// donde emerge un enjambre coordinado de drones y parásitos de la IA.
+    fn spawn_swarm_nest(&mut self, screen_w: f32, screen_h: f32) {
+        let idx = self.nest_index;
+        self.nest_index = self.nest_index.wrapping_add(1);
+        let (nx, ny) = match self.current_phase {
+            StagePhase::HorizontalRight => {
+                let lane = match idx % 3 {
+                    0 => screen_h * 0.30,
+                    1 => screen_h * 0.62,
+                    _ => screen_h * 0.46,
+                };
+                (screen_w + 46.0, lane)
+            }
+            StagePhase::AscendUp => {
+                let lane = if idx % 2 == 0 {
+                    screen_w * 0.24
+                } else {
+                    screen_w * 0.76
+                };
+                (lane, -40.0)
+            }
+            StagePhase::DescendDown => {
+                let lane = if idx % 2 == 0 {
+                    screen_w * 0.28
+                } else {
+                    screen_w * 0.72
+                };
+                (lane, screen_h + 40.0)
+            }
+            StagePhase::BossEncounter => return,
+        };
+        let too_close = self
+            .obstacles
+            .iter()
+            .any(|o| o.active && (o.x - nx).abs() < 110.0 && (o.y - ny).abs() < 90.0);
+        if too_close {
+            return;
+        }
+        self.swarm_nests.push(SwarmNest {
+            x: nx,
+            y: ny,
+            radius: 28.0,
+            health: 135.0,
+            max_health: 135.0,
+            telegraph: 0.78,
+            spawn_remaining: 5,
+            spawn_cd: 0.0,
+            spawned_count: 0,
+            active: true,
+            biome_stage: self.current_stage,
+            hit_flash: 0.0,
+        });
+    }
+
+    /// Genera objetos físicos y estructuras del escenario con distribución limpia y coherencia física.
     fn spawn_stage_obstacle(&mut self, screen_w: f32, screen_h: f32, enemies: &[Enemy]) {
         let style = match self.current_stage {
             1 => ObstacleStyle::SteelGirder,
@@ -2907,32 +3038,43 @@ impl LevelManager {
             _ => ObstacleStyle::QuantumMonolith,
         };
 
-        // La cadencia no debe coincidir con un múltiplo exacto de la velocidad del sector.
-        let pattern = [0,2,1,3,2,0,3,1,2][self.obstacle_index % 9];
-        self.obstacle_index+=1;
+        let pattern = [0, 2, 1, 3, 2, 0, 3, 1, 2][self.obstacle_index % 9];
+        self.obstacle_index += 1;
+        let open_air_rooftops = self.current_stage == 1 && self.scroll_y < -2000.0;
+        let enclosed_shaft = matches!(self.current_stage, 2 | 4);
 
         match self.current_phase {
             StagePhase::HorizontalRight => {
                 let sx = screen_w + 90.0;
 
-                // Evitar solapamiento con torretas ancladas existentes en techo o suelo
+                // Evitar solapamiento con torretas ancladas, cuevas y obstáculos recientes
                 let overlaps_turret = enemies
                     .iter()
-                    .any(|e| e.active && e.is_anchored() && (e.x - sx).abs() < 75.0);
-                if overlaps_turret {
+                    .any(|e| e.active && e.is_anchored() && (e.x - sx).abs() < 92.0);
+                let overlaps_obs = self
+                    .obstacles
+                    .iter()
+                    .any(|o| o.active && (o.x - sx).abs() < 175.0);
+                let overlaps_nest = self
+                    .swarm_nests
+                    .iter()
+                    .any(|n| n.active && (n.x - sx).abs() < 115.0);
+                if overlaps_turret || overlaps_obs || overlaps_nest {
                     return;
                 }
 
                 if !self.inside_chamber {
-                    // === ZONA EXTERIOR / CIELO ABIERTO ===
-                    // Físicamente coherente: estructuras apoyadas en el suelo/autopista o vigas puente suspendidas
-                    match pattern {
+                    // En vuelo sobre las azoteas de Neo-NY evitar bunkers de calle flotando en el cielo
+                    let effective_pat = if open_air_rooftops && matches!(pattern, 1 | 3) {
+                        if pattern == 1 { 0 } else { 2 }
+                    } else {
+                        pattern
+                    };
+                    match effective_pat {
                         0 => {
-                            // Puente / Viga Warren transversal suspendida (ObstacleStyle::SteelGirder)
-                            // A media altura, dejando amplio paso de vuelo arriba y abajo
                             self.obstacles.push(StageObstacle {
                                 x: sx,
-                                y: screen_h * 0.38,
+                                y: screen_h * 0.36,
                                 width: 92.0,
                                 height: 32.0,
                                 style,
@@ -2943,7 +3085,6 @@ impl LevelManager {
                             });
                         }
                         1 => {
-                            // Bunker terrestre / Pilar de autopista derruida elevado desde el suelo
                             self.obstacles.push(StageObstacle {
                                 x: sx,
                                 y: screen_h - 34.0,
@@ -2957,11 +3098,10 @@ impl LevelManager {
                             });
                         }
                         2 => {
-                            // Plataforma flotante / Barcaza tecnológica de suministros (destruible con disparos)
                             let py = if (self.obstacle_index / 2) % 2 == 0 {
-                                screen_h * 0.42
+                                screen_h * 0.44
                             } else {
-                                screen_h * 0.60
+                                screen_h * 0.62
                             };
                             self.obstacles.push(StageObstacle {
                                 x: sx,
@@ -2976,7 +3116,6 @@ impl LevelManager {
                             });
                         }
                         _ => {
-                            // Parapeto de hormigón reforzado en tierra con torre de comunicaciones
                             self.obstacles.push(StageObstacle {
                                 x: sx,
                                 y: screen_h - 39.0,
@@ -2991,11 +3130,8 @@ impl LevelManager {
                         }
                     }
                 } else {
-                    // === CÁMARA INTERIOR / TÚNEL REFORZADO ===
-                    // Techos y suelos de acero blindado con compuertas y prensas industriales
                     match pattern {
                         0 => {
-                            // Prensa hidráulica / Mampara superior descendente desde el techo blindado
                             self.obstacles.push(StageObstacle {
                                 x: sx,
                                 y: 30.0,
@@ -3009,7 +3145,6 @@ impl LevelManager {
                             });
                         }
                         1 => {
-                            // Crisol / Prensas de fundición o bunker inferior
                             self.obstacles.push(StageObstacle {
                                 x: sx,
                                 y: screen_h - 32.0,
@@ -3023,7 +3158,6 @@ impl LevelManager {
                             });
                         }
                         2 => {
-                            // Nodo de blindaje o generador de campo cuántico central (destruible)
                             self.obstacles.push(StageObstacle {
                                 x: sx,
                                 y: screen_h * 0.50,
@@ -3037,7 +3171,6 @@ impl LevelManager {
                             });
                         }
                         _ => {
-                            // Compuerta de esclusa presurizada (estrechamiento superior e inferior)
                             self.obstacles.push(StageObstacle {
                                 x: sx,
                                 y: 30.0,
@@ -3064,22 +3197,38 @@ impl LevelManager {
                     }
                 }
             }
-            StagePhase::AscendUp => {
-                // El jugador asciende: las vigas entran por arriba y bajan
-                let sy = -50.0;
-                let (ox, ow, destructible) = match pattern {
-                    0 => (104.0, 96.0, false),            // Viga cantilever anclada a pared izquierda
-                    1 => (screen_w - 104.0, 96.0, false), // Viga cantilever anclada a pared derecha
-                    _ => (screen_w * 0.5, 100.0, true),   // Pasarela central de mantenimiento destructible
+            StagePhase::AscendUp | StagePhase::DescendDown => {
+                let sy = if self.current_phase == StagePhase::AscendUp {
+                    -50.0
+                } else {
+                    screen_h + 50.0
+                };
+                let (ox, ow, destructible) = if enclosed_shaft {
+                    match pattern {
+                        0 => (104.0, 96.0, false),
+                        1 => (screen_w - 104.0, 96.0, false),
+                        _ => (screen_w * 0.5, 100.0, true),
+                    }
+                } else {
+                    // En cielo abierto: pasarelas o vigas flotantes destructibles bien repartidas
+                    match pattern {
+                        0 => (screen_w * 0.28, 92.0, true),
+                        1 => (screen_w * 0.72, 92.0, true),
+                        _ => (screen_w * 0.50, 104.0, true),
+                    }
                 };
 
                 let overlaps_turret = enemies.iter().any(|e| {
                     e.active
                         && e.is_anchored()
-                        && (e.x - ox).abs() < (ow * 0.5 + 28.0)
-                        && (e.y - sy).abs() < 70.0
+                        && (e.x - ox).abs() < (ow * 0.5 + 32.0)
+                        && (e.y - sy).abs() < 80.0
                 });
-                if overlaps_turret {
+                let overlaps_obs = self
+                    .obstacles
+                    .iter()
+                    .any(|o| o.active && (o.y - sy).abs() < 150.0);
+                if overlaps_turret || overlaps_obs {
                     return;
                 }
 
@@ -3090,39 +3239,8 @@ impl LevelManager {
                     height: 30.0,
                     style,
                     destructible,
-                    health: 160.0,
-                    max_health: 160.0,
-                    active: true,
-                });
-            }
-            StagePhase::DescendDown => {
-                // El jugador desciende: las vigas entran por abajo y suben
-                let sy = screen_h + 50.0;
-                let (ox, ow, destructible) = match pattern {
-                    0 => (104.0, 96.0, false),            // Viga cantilever anclada a pared izquierda
-                    1 => (screen_w - 104.0, 96.0, false), // Viga cantilever anclada a pared derecha
-                    _ => (screen_w * 0.5, 100.0, true),   // Pasarela central de mantenimiento destructible
-                };
-
-                let overlaps_turret = enemies.iter().any(|e| {
-                    e.active
-                        && e.is_anchored()
-                        && (e.x - ox).abs() < (ow * 0.5 + 28.0)
-                        && (e.y - sy).abs() < 70.0
-                });
-                if overlaps_turret {
-                    return;
-                }
-
-                self.obstacles.push(StageObstacle {
-                    x: ox,
-                    y: sy,
-                    width: ow,
-                    height: 30.0,
-                    style,
-                    destructible,
-                    health: 160.0,
-                    max_health: 160.0,
+                    health: 155.0,
+                    max_health: 155.0,
                     active: true,
                 });
             }

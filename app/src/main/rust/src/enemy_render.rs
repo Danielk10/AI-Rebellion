@@ -3,7 +3,7 @@
 //! con la trayectoria de vuelo (heading), luces volumétricas cuadráticas y montaje sólido.
 //! Destacados: Pez Volador Biomecánico (3 variantes), Falange Escudo y Célula Orbital Abadox.
 
-use crate::enemy::{Enemy, EnemyAnchor, EnemyType};
+use crate::enemy::{Enemy, EnemyAnchor, EnemyType, ItemType};
 use crate::renderer::Renderer;
 
 #[inline(always)]
@@ -65,16 +65,7 @@ impl Renderer {
                 self.draw_cyber_crab(buffer, e, self.anim_time);
             }
             EnemyType::AsteroidLeech => {
-                self.draw_cyber_vine(
-                    buffer,
-                    e.x,
-                    e.y,
-                    e.radius * 2.5,
-                    e.aim_angle,
-                    self.anim_time,
-                    0xFF2E1065,
-                    0xFF9333EA,
-                );
+                self.draw_parasite_leech(buffer, e, self.anim_time);
             }
             EnemyType::StealthStriker => {
                 self.draw_modern_humanoid_synth(buffer, e, true, true);
@@ -88,6 +79,101 @@ impl Renderer {
             EnemyType::AbadoxOrbitalCell => {
                 self.draw_abadox_orbital_cell(buffer, e, self.anim_time);
             }
+        }
+
+        // Indicador táctico de unidad hackeable o aliada reprogramada
+        if e.is_allied() {
+            let frac = (e.allied_timer / e.allied_max_timer.max(0.1)).clamp(0.0, 1.0);
+            let ring_r = e.radius + 7.5;
+            let pulse = (self.anim_time * 8.0).sin() * 0.5 + 0.5;
+            self.draw_volumetric_light(buffer, e.x, e.y, ring_r + 12.0, 0xFF00FFAA, 0.24 + pulse * 0.14);
+            self.draw_aa_circle(buffer, e.x, e.y, ring_r, 0x1800FFAA, 0xCC00FFAA, 1.5);
+            // Arco radial discreto indicando el tiempo restante de hackeo aliado
+            let segs = ((frac * 10.0).ceil() as usize).max(1);
+            for s in 0..segs {
+                let a0 = -std::f32::consts::FRAC_PI_2 + (s as f32) * (std::f32::consts::TAU / 10.0);
+                let a1 = a0 + 0.44;
+                self.draw_aa_capsule(
+                    buffer,
+                    e.x + a0.cos() * (ring_r + 2.5),
+                    e.y + a0.sin() * (ring_r + 2.5),
+                    e.x + a1.cos() * (ring_r + 2.5),
+                    e.y + a1.sin() * (ring_r + 2.5),
+                    1.3,
+                    0xFF00F0FF,
+                );
+            }
+        } else if e.hackable {
+            // Señal discreta de enlace neuronal vulnerable al hackeo
+            let ty = e.y - e.radius - 8.5 + (self.anim_time * 6.5).sin() * 2.0;
+            self.draw_aa_capsule(buffer, e.x - 4.5, ty + 2.5, e.x, ty - 2.0, 1.1, 0xCC00F0FF);
+            self.draw_aa_capsule(buffer, e.x, ty - 2.0, e.x + 4.5, ty + 2.5, 1.1, 0xCC00F0FF);
+            self.draw_circle(buffer, e.x as isize, (ty + 3.5) as isize, 1, 0xFFFFFFFF);
+        }
+    }
+
+    /// Parásito biomecánico adherible (`AsteroidLeech`): cuerpo segmentado ágil con mandíbulas
+    /// sifón magenta-carmesí y arcos bioeléctricos al drenar vida y energía del jugador.
+    pub fn draw_parasite_leech(&self, buffer: &mut [u32], enemy: &Enemy, anim_time: f32) {
+        let ex = enemy.x;
+        let ey = enemy.y;
+        let h = enemy.heading;
+        let cos_h = h.cos();
+        let sin_h = h.sin();
+        let rot = |lx: f32, ly: f32| rotate_local(lx, ly, cos_h, sin_h, ex, ey);
+        let latched = enemy.latched_player.is_some();
+        let wriggle = (anim_time * if latched { 22.0 } else { 11.0 } + enemy.phase_seed).sin();
+
+        let mut shell_dark = 0xFF1F0A38;
+        let mut shell_mid = 0xFF581C87;
+        let mut glow_col = if latched { 0xFFFF1A66 } else { 0xFFD946EF };
+        if enemy.hit_flash > 0.0 {
+            shell_dark = Self::lerp_color(shell_dark, 0xFFFFFFFF, enemy.hit_flash * 0.8);
+            shell_mid = Self::lerp_color(shell_mid, 0xFFFFFFFF, enemy.hit_flash * 0.85);
+            glow_col = 0xFFFFFFFF;
+        }
+
+        self.draw_volumetric_light(buffer, ex, ey, if latched { 26.0 } else { 20.0 }, glow_col, if latched { 0.48 } else { 0.28 });
+
+        // Cola segmentada ondulante (3 segmentos acorazados)
+        for seg in 0..3 {
+            let f = seg as f32;
+            let sway = wriggle * (2.5 + f * 2.2);
+            let (sx, sy) = rot(-6.0 - f * 5.2, sway);
+            let sr = (5.2 - f * 1.1).max(2.4);
+            self.draw_aa_circle(buffer, sx, sy, sr, shell_dark, shell_mid, 1.1);
+            self.draw_circle(buffer, sx as isize, sy as isize, 1, glow_col);
+        }
+
+        // Patas / ganchos de sujeción biomecánicos
+        for &side in &[-1.0f32, 1.0] {
+            let (h0x, h0y) = rot(2.0, side * 4.5);
+            let (h1x, h1y) = rot(9.5, side * (8.5 + wriggle * 1.6));
+            let (h2x, h2y) = rot(14.0, side * 4.0);
+            self.draw_aa_capsule(buffer, h0x, h0y, h1x, h1y, 1.8, shell_dark);
+            self.draw_aa_capsule(buffer, h1x, h1y, h2x, h2y, 1.3, glow_col);
+        }
+
+        // Tórax facetado y ojo-sifón incandescente
+        let hull = [
+            rot(10.0, 0.0),
+            rot(3.0, -7.2),
+            rot(-7.0, -5.2),
+            rot(-9.0, 0.0),
+            rot(-7.0, 5.2),
+            rot(3.0, 7.2),
+        ];
+        self.draw_poly(buffer, &hull, shell_mid);
+        self.draw_aa_circle(buffer, ex + cos_h * 2.5, ey + sin_h * 2.5, 3.8, 0xFF140524, glow_col, 1.3);
+        self.draw_circle(buffer, (ex + cos_h * 3.0) as isize, (ey + sin_h * 3.0) as isize, 1, 0xFFFFFFFF);
+
+        // Si está adherido al jugador, arcos de drenaje bioeléctrico
+        if latched {
+            let (tx, ty) = rot(-enemy.latch_offset.0 * 0.7, -enemy.latch_offset.1 * 0.7);
+            let mid_x = (ex + tx) * 0.5 + wriggle * 4.0;
+            let mid_y = (ey + ty) * 0.5 - wriggle * 3.0;
+            self.draw_aa_capsule(buffer, ex, ey, mid_x, mid_y, 1.4, 0xFFFF2277);
+            self.draw_aa_capsule(buffer, mid_x, mid_y, tx, ty, 1.1, 0xFFE879F9);
         }
     }
 
@@ -549,6 +635,7 @@ impl Renderer {
 
         let hover_y = (t * 5.0 + ex * 0.05).sin() * 3.5;
         let cy = ey + hover_y;
+        self.draw_shadow_ellipse(buffer, ex + 3.0, cy + 20.0, 14.0, 6.0, 0.36);
 
         // Alas de energía dorsal orientadas hacia la popa
         let wing_dir = -facing;
@@ -680,6 +767,7 @@ impl Renderer {
         }
 
         let rot = |lx: f32, ly: f32| rotate_local(lx, ly, cos_h, sin_h, ex, ey);
+        self.draw_shadow_ellipse(buffer, ex + 3.0, ey + 6.0, 18.0, 12.0, 0.36);
 
         let (e1_x, e1_y) = rot(-14.0, -8.0);
         let (e2_x, e2_y) = rot(-14.0, 8.0);
@@ -730,6 +818,7 @@ impl Renderer {
         }
 
         let rot = |lx: f32, ly: f32| rotate_local(lx, ly, cos_h, sin_h, ex, ey);
+        self.draw_shadow_ellipse(buffer, ex + 3.0, ey + 6.0, 16.0, 12.0, 0.36);
 
         let t_rot = anim_time * 28.0;
         let fan_blade = (t_rot.sin() * 5.0).abs() + 2.0;
@@ -808,7 +897,8 @@ impl Renderer {
         self.draw_aa_circle(buffer, stinger_x, stinger_y, 1.8, 0xFFFFFFFF, 0xFFFF0055, 0.8);
     }
 
-    /// 5. Torreta Antiaérea Pesada con montaje articulado a superficie y doble cañón
+    /// 5. Torreta Antiaérea Pesada 2.5D tematizada por escenario con escudo inclinado,
+    /// doble cañón flak estriado y montaje sólido en superficie.
     pub fn draw_laser_turret(&self, buffer: &mut [u32], enemy: &Enemy, anim_time: f32) {
         let ex = enemy.x;
         let ey = enemy.y;
@@ -820,79 +910,129 @@ impl Renderer {
         let perp_x = -sin_a;
         let perp_y = cos_a;
 
+        let (armor_dark, armor_mid, armor_hi, accent_col) = match self.current_stage {
+            1 => (0xFF111827, 0xFF334155, 0xFF64748B, 0xFF00E5FF),
+            2 => (0xFF1C0D08, 0xFF4A2516, 0xFF7C3B22, 0xFFFF6600),
+            3 => (0xFF280D06, 0xFF6B2A14, 0xFF9A3E1E, 0xFFFFAA00),
+            4 => (0xFF06202C, 0xFF0E4963, 0xFF38BDF8, 0xFF00FFFF),
+            5 => (0xFF291303, 0xFF6E3408, 0xFFB45309, 0xFFFFEE55),
+            6 => (0xFF1E170A, 0xFF4D3B1A, 0xFF85662B, 0xFF39FF14),
+            7 => (0xFF140D24, 0xFF2E1E4E, 0xFF5B3A91, 0xFFFF007F),
+            _ => (0xFF090612, 0xFF1E1436, 0xFF3D286B, 0xFF00F0FF),
+        };
+
         let base_r = 16.5;
-        let mut base_col = 0xFF0F172A;
+        let mut hull_col = armor_mid;
         if enemy.hit_flash > 0.0 {
-            base_col = Self::lerp_color(base_col, 0xFFFFFFFF, enemy.hit_flash * 0.8);
+            hull_col = Self::lerp_color(hull_col, 0xFFFFFFFF, enemy.hit_flash * 0.85);
         }
-        self.draw_aa_circle(buffer, ex, ey, base_r, base_col, 0xFF334155, 2.4);
-        self.draw_aa_circle(buffer, ex, ey, base_r - 3.5, 0xFF1E293B, 0xFF475569, 1.5);
+
+        // Sombra proyectada sobre el anillo giratorio
+        self.draw_shadow_ellipse(buffer, ex + 2.5, ey + 4.5, base_r + 2.0, base_r, 0.45);
+        self.draw_aa_circle(buffer, ex, ey, base_r, armor_dark, armor_hi, 2.2);
+        self.draw_aa_circle(buffer, ex, ey, base_r - 3.6, hull_col, armor_hi, 1.2);
+        self.draw_aa_circle(buffer, ex - 2.5, ey - 2.5, base_r * 0.48, Self::lerp_color(hull_col, 0xFFFFFFFF, 0.18), 0, 0.0);
 
         for r_i in 0..6 {
-            let r_ang = (r_i as f32) * (std::f32::consts::PI / 3.0) + (anim_time * 0.5);
-            let rx = ex + r_ang.cos() * (base_r - 2.0);
-            let ry = ey + r_ang.sin() * (base_r - 2.0);
-            self.draw_circle(buffer, rx as isize, ry as isize, 1, 0xFF94A3B8);
+            let r_ang = (r_i as f32) * (std::f32::consts::PI / 3.0) + (anim_time * 0.35);
+            let rx = ex + r_ang.cos() * (base_r - 2.2);
+            let ry = ey + r_ang.sin() * (base_r - 2.2);
+            self.draw_circle(buffer, rx as isize, ry as isize, 1, 0xFFCBD5E1);
         }
 
+        // Recámara y bloque de retroceso
         let breech_x = ex + cos_a * 4.0;
         let breech_y = ey + sin_a * 4.0;
-        self.draw_aa_capsule(buffer, breech_x - perp_x * 9.0, breech_y - perp_y * 9.0, breech_x + perp_x * 9.0, breech_y + perp_y * 9.0, 5.0, 0xFF0F172A);
+        self.draw_aa_capsule(
+            buffer,
+            breech_x - perp_x * 9.5,
+            breech_y - perp_y * 9.5,
+            breech_x + perp_x * 9.5,
+            breech_y + perp_y * 9.5,
+            5.2,
+            armor_dark,
+        );
 
-        let barrel_spacing = 5.5;
-        let barrel_len = 20.0;
-        let sleeve_len = 10.0;
+        let barrel_spacing = 5.6;
+        let barrel_len = 21.0;
+        let sleeve_len = 11.0;
+        let recoil_kick = if enemy.fire_timer > 1.0 { 2.0 } else { 0.0 };
 
         for &sign in &[-1.0f32, 1.0f32] {
             let offset_x = perp_x * barrel_spacing * sign;
             let offset_y = perp_y * barrel_spacing * sign;
 
-            let b_start_x = ex + offset_x + cos_a * 2.0;
-            let b_start_y = ey + offset_y + sin_a * 2.0;
+            let b_start_x = ex + offset_x + cos_a * (2.0 - recoil_kick);
+            let b_start_y = ey + offset_y + sin_a * (2.0 - recoil_kick);
             let b_end_x = b_start_x + cos_a * barrel_len;
             let b_end_y = b_start_y + sin_a * barrel_len;
 
-            self.draw_aa_capsule(buffer, b_start_x, b_start_y, b_end_x, b_end_y, 3.2, 0xFF0B0F19);
-            self.draw_aa_capsule(buffer, b_start_x, b_start_y, b_end_x, b_end_y, 1.8, 0xFF1E293B);
+            // Sombra del cañón + tubo principal + reflejo metálico superior
+            self.draw_aa_capsule(buffer, b_start_x + 1.0, b_start_y + 2.0, b_end_x + 1.0, b_end_y + 2.0, 3.2, 0x8802040A);
+            self.draw_aa_capsule(buffer, b_start_x, b_start_y, b_end_x, b_end_y, 3.2, armor_dark);
+            self.draw_aa_capsule(buffer, b_start_x, b_start_y, b_end_x, b_end_y, 1.9, 0xFF64748B);
+            self.draw_aa_capsule(
+                buffer,
+                b_start_x - perp_x * 0.6,
+                b_start_y - perp_y * 0.6,
+                b_end_x - perp_x * 0.6,
+                b_end_y - perp_y * 0.6,
+                0.8,
+                0xFFCBD5E1,
+            );
 
+            // Camisa térmica perforada
             let s_end_x = b_start_x + cos_a * sleeve_len;
             let s_end_y = b_start_y + sin_a * sleeve_len;
-            self.draw_aa_capsule(buffer, b_start_x, b_start_y, s_end_x, s_end_y, 4.2, 0xFF1E293B);
+            self.draw_aa_capsule(buffer, b_start_x, b_start_y, s_end_x, s_end_y, 4.3, armor_mid);
+            for v in 1..=3 {
+                let vx = b_start_x + cos_a * (v as f32 * 2.8);
+                let vy = b_start_y + sin_a * (v as f32 * 2.8);
+                self.draw_circle(buffer, vx as isize, vy as isize, 1, armor_dark);
+            }
 
+            // Freno de boca militar
             let muzzle_x = b_end_x;
             let muzzle_y = b_end_y;
-            let brake_x1 = muzzle_x - perp_x * 2.5;
-            let brake_y1 = muzzle_y - perp_y * 2.5;
-            let brake_x2 = muzzle_x + perp_x * 2.5;
-            let brake_y2 = muzzle_y + perp_y * 2.5;
-            self.draw_aa_capsule(buffer, brake_x1, brake_y1, brake_x2, brake_y2, 3.0, 0xFF0F172A);
-            self.draw_aa_capsule(buffer, brake_x1, brake_y1, brake_x2, brake_y2, 1.5, 0xFF64748B);
-            self.draw_circle(buffer, muzzle_x as isize, muzzle_y as isize, 1, 0xFF020617);
+            let brake_x1 = muzzle_x - perp_x * 2.6;
+            let brake_y1 = muzzle_y - perp_y * 2.6;
+            let brake_x2 = muzzle_x + perp_x * 2.6;
+            let brake_y2 = muzzle_y + perp_y * 2.6;
+            self.draw_aa_capsule(buffer, brake_x1, brake_y1, brake_x2, brake_y2, 3.0, armor_dark);
+            self.draw_aa_capsule(buffer, brake_x1, brake_y1, brake_x2, brake_y2, 1.4, 0xFF94A3B8);
 
             if enemy.fire_timer < 0.35 || enemy.telegraph_timer > 0.0 {
                 let charge_glow = ((0.35 - enemy.fire_timer) / 0.35)
                     .max(enemy.telegraph_timer * 4.0)
                     .clamp(0.0, 1.0);
-                let charge_col = Self::lerp_color(0xFF0099FF, 0xFF00FFFF, charge_glow);
+                let charge_col = Self::lerp_color(accent_col, 0xFFFFFFFF, charge_glow * 0.5);
                 self.draw_circle(buffer, muzzle_x as isize, muzzle_y as isize, 2, charge_col);
-                self.draw_point_light(buffer, muzzle_x as isize, muzzle_y as isize, 8, charge_col, charge_glow * 0.7);
+                self.draw_point_light(buffer, muzzle_x as isize, muzzle_y as isize, 10, accent_col, charge_glow * 0.72);
             }
         }
 
-        let shield_x = ex + cos_a * 6.0;
-        let shield_y = ey + sin_a * 6.0;
-        let s_top_x = shield_x + perp_x * 12.0;
-        let s_top_y = shield_y + perp_y * 12.0;
-        let s_bot_x = shield_x - perp_x * 12.0;
-        let s_bot_y = shield_y - perp_y * 12.0;
-        self.draw_aa_capsule(buffer, s_top_x, s_top_y, s_bot_x, s_bot_y, 4.0, 0xFF1E293B);
-        self.draw_aa_capsule(buffer, s_top_x, s_top_y, s_bot_x, s_bot_y, 2.0, 0xFF64748B);
+        // Mantelete / Escudo blindado inclinado frontal (polígono 2.5D)
+        let sh_b_x = ex + cos_a * 4.0;
+        let sh_b_y = ey + sin_a * 4.0;
+        let sh_f_x = ex + cos_a * 9.5;
+        let sh_f_y = ey + sin_a * 9.5;
+        let shield_poly = [
+            (sh_b_x + perp_x * 13.0, sh_b_y + perp_y * 13.0),
+            (sh_f_x + perp_x * 9.0, sh_f_y + perp_y * 9.0),
+            (sh_f_x - perp_x * 9.0, sh_f_y - perp_y * 9.0),
+            (sh_b_x - perp_x * 13.0, sh_b_y - perp_y * 13.0),
+        ];
+        self.draw_poly(buffer, &shield_poly, hull_col);
+        self.draw_aa_capsule(buffer, shield_poly[0].0, shield_poly[0].1, shield_poly[1].0, shield_poly[1].1, 1.3, armor_hi);
+        self.draw_aa_capsule(buffer, shield_poly[1].0, shield_poly[1].1, shield_poly[2].0, shield_poly[2].1, 1.5, 0xFFE2E8F0);
+        self.draw_aa_capsule(buffer, shield_poly[2].0, shield_poly[2].1, shield_poly[3].0, shield_poly[3].1, 1.3, armor_dark);
 
-        let optic_x = ex - cos_a * 2.0;
-        let optic_y = ey - sin_a * 2.0;
-        self.draw_aa_circle(buffer, optic_x, optic_y, 3.8, 0xFF0F172A, 0xFFFF1133, 1.4);
+        // Sensor óptico telemétrico lateral
+        let optic_x = ex - cos_a * 3.0 + perp_x * 5.0;
+        let optic_y = ey - sin_a * 3.0 + perp_y * 5.0;
+        self.draw_aa_circle(buffer, optic_x, optic_y, 3.8, armor_dark, 0xFFFF1133, 1.3);
         self.draw_circle(buffer, optic_x as isize, optic_y as isize, 1, 0xFFFFFFFF);
-        self.draw_point_light(buffer, optic_x as isize, optic_y as isize, 10, 0xFFFF0033, 0.5);
+        self.draw_point_light(buffer, optic_x as isize, optic_y as isize, 10, 0xFFFF2244, 0.45);
     }
 
     /// 6. Cangrejo Cibernético Blindado rotado limpiamente con `heading` (funciona en pozos verticales)
@@ -937,8 +1077,10 @@ impl Renderer {
             shell_col = Self::lerp_color(shell_col, 0xFFFFFFFF, enemy.hit_flash * 0.85);
         }
 
+        self.draw_shadow_ellipse(buffer, ex + 3.0, ey + 6.0, r * 0.92, r * 0.78, 0.42);
         self.draw_aa_circle(buffer, ex, ey, r * 0.82, shell_col, 0xFFC2410C, 2.8);
         self.draw_aa_circle(buffer, ex, ey, r * 0.62, 0xFF0F172A, 0xFFEA580C, 1.8);
+        self.draw_aa_circle(buffer, ex - 3.0, ey - 3.0, r * 0.32, 0x44FFFFFF, 0, 0.0);
 
         // Franjas doradas de blindaje alineadas con el eje de avance
         let (st1a_x, st1a_y) = rot(-8.0, -4.5);
@@ -1005,73 +1147,140 @@ impl Renderer {
         self.draw_volumetric_light(buffer, ex, ey, 45.0, core_col, 0.85);
     }
 
-    /// 8. Dron Transportador Dorado con Cápsula de Suministro rotado limpiamente con `heading`
-    /// (propulsores siempre hacia `-heading`, impecable también en pozos verticales)
+    /// 8. Dron Transportador Blindado 2.5D con Compuerta de Suministro rotado con `heading`
+    /// 8. Lanzadera Táctica de Suministros (`ItemCarrier`) — Dron blindado angular 2.5D con alas
+    /// en flecha de titanio, pinzas de sujeción y núcleo cristalino visible del power-up que transporta.
     pub fn draw_item_carrier(&self, buffer: &mut [u32], enemy: &Enemy, anim_time: f32) {
         let ex = enemy.x;
         let ey = enemy.y;
-        let r = enemy.radius;
         let h = enemy.heading;
         let cos_h = h.cos();
         let sin_h = h.sin();
         let rot = |lx: f32, ly: f32| rotate_local(lx, ly, cos_h, sin_h, ex, ey);
-        let pulse = (anim_time * 5.0).sin().abs();
+        let pulse = (anim_time * 5.0).sin() * 0.5 + 0.5;
 
-        let glow_col = 0xFFFFD700;
-        self.draw_volumetric_light(buffer, ex, ey, r * 2.6, glow_col, 0.55 + pulse * 0.35);
-        self.draw_volumetric_light(buffer, ex, ey, r * 1.4, 0xFFFFFBEB, 0.8);
+        let cargo_col = match enemy.item_drop {
+            Some(ItemType::WeaponLaser) => 0xFF00E5FF,
+            Some(ItemType::WeaponSpread) => 0xFFFF2A5F,
+            Some(ItemType::WeaponHoming) => 0xFF22EE66,
+            Some(ItemType::Bomb) => 0xFFC044FF,
+            Some(ItemType::Shield) => 0xFF00F0C8,
+            _ => 0xFFFFB703,
+        };
 
-        let ring_spin = anim_time * 3.2;
-        for i in 0..6 {
-            let a = ring_spin + (i as f32) * (std::f32::consts::PI / 3.0);
-            let rx = ex + a.cos() * (r + 5.0 + pulse * 2.0);
-            let ry = ey + a.sin() * (r * 0.75 + pulse * 1.5);
-            self.draw_aa_circle(buffer, rx, ry, 1.8, 0xFFFFFFFF, 0xFFFFD700, 0.6);
-        }
-
-        // Propulsores traseros orientados exactamente a lo largo de `-heading`
-        let (t1_x, t1_y) = rot(-r * 0.75, -5.0);
-        let (t2_x, t2_y) = rot(-r * 0.75, 5.0);
-        self.draw_plasma_plume(buffer, t1_x, t1_y, -cos_h, -sin_h, 15.0 + pulse * 6.0, 3.8, 0xFFFFFFFF, 0xFF00E5FF);
-        self.draw_plasma_plume(buffer, t2_x, t2_y, -cos_h, -sin_h, 15.0 + pulse * 6.0, 3.8, 0xFFFFFFFF, 0xFF00E5FF);
-
-        // Barquillas laterales rotadas con el rumbo
-        for &ny in &[-(r + 2.0), r + 2.0] {
-            let (n0_x, n0_y) = rot(-8.0, ny);
-            let (n1_x, n1_y) = rot(10.0, ny);
-            let (nm_x, nm_y) = rot(0.0, ny);
-            self.draw_aa_capsule(buffer, n0_x, n0_y, n1_x, n1_y, 4.2, 0xFF1E293B);
-            self.draw_aa_capsule(buffer, n0_x, n0_y, n1_x, n1_y, 2.2, 0xFFFFD700);
-            self.draw_volumetric_light(buffer, nm_x, nm_y, 14.0, 0xFF00E5FF, 0.5);
-        }
-
-        let mut hull_outer = 0xFFB45309;
-        let mut hull_gold = 0xFFFFD700;
+        let mut hull_dark = 0xFF0F172A;
+        let mut hull_mid = 0xFF334155;
+        let mut hull_hi = 0xFF94A3B8;
+        let mut accent_trim = 0xFFCBD5E1;
         if enemy.hit_flash > 0.0 {
-            hull_outer = Self::lerp_color(hull_outer, 0xFFFFFFFF, enemy.hit_flash * 0.8);
-            hull_gold = Self::lerp_color(hull_gold, 0xFFFFFFFF, enemy.hit_flash * 0.85);
+            let hf = enemy.hit_flash;
+            hull_dark = Self::lerp_color(hull_dark, 0xFFFFFFFF, hf * 0.78);
+            hull_mid = Self::lerp_color(hull_mid, 0xFFFFFFFF, hf * 0.85);
+            hull_hi = 0xFFFFFFFF;
+            accent_trim = 0xFFFFFFFF;
         }
 
-        let (c_rear_x, c_rear_y) = rot(-10.0, 0.0);
-        let (c_fwd_x, c_fwd_y) = rot(8.0, 0.0);
-        let (hi_r_x, hi_r_y) = rot(-6.0, -3.0);
-        let (hi_f_x, hi_f_y) = rot(5.0, -3.0);
-        self.draw_aa_capsule(buffer, c_rear_x, c_rear_y, c_fwd_x, c_fwd_y, r * 0.86, hull_outer);
-        self.draw_aa_capsule(buffer, c_rear_x, c_rear_y, c_fwd_x, c_fwd_y, r * 0.75, hull_gold);
-        self.draw_aa_capsule(buffer, hi_r_x, hi_r_y, hi_f_x, hi_f_y, 2.2, 0xFFFFFBEB);
+        // 1. Sombra suave proyectada y halo sutil del contenedor energético
+        self.draw_shadow_ellipse(buffer, ex + 3.5, ey + 6.5, 22.0, 14.0, 0.42);
+        self.draw_volumetric_light(buffer, ex, ey, 32.0, cargo_col, 0.22 + pulse * 0.12);
 
-        let (dome_x, dome_y) = rot(1.0, 0.0);
-        self.draw_aa_circle(buffer, dome_x, dome_y, 9.0, 0xFF0A4D68, 0xFFFFFFFF, 1.2);
-
-        let crystal_rot = anim_time * 4.5;
-        for c in 0..4 {
-            let ca = crystal_rot + (c as f32) * (std::f32::consts::PI * 0.5);
-            let cx = dome_x + ca.cos() * 5.2;
-            let cy = dome_y + ca.sin() * 5.2;
-            self.draw_aa_capsule(buffer, dome_x, dome_y, cx, cy, 1.4, 0xFFFFFFFF);
-            self.draw_aa_circle(buffer, cx, cy, 1.8, 0xFFFFFFFF, 0xFFFFD700, 0.5);
+        // 2. Toberas vectorizadas traseras con plumas limpias de plasma azul
+        for &sy in &[-7.5f32, 7.5] {
+            let (tx, ty) = rot(-16.0, sy);
+            self.draw_plasma_plume(
+                buffer,
+                tx,
+                ty,
+                -cos_h,
+                -sin_h,
+                11.0 + pulse * 4.0,
+                2.5,
+                0xFFFFFFFF,
+                0xFF38BDF8,
+            );
         }
-        self.draw_aa_circle(buffer, dome_x, dome_y, 4.0, 0xFFFFFFFF, 0xFFFDE047, 1.0);
+
+        // 3. Alas tácticas en flecha 2.5D (titanio cepillado con bisel metálico superior)
+        let wing_poly = [
+            rot(15.0, -3.5),
+            rot(4.0, -18.5),
+            rot(-12.0, -17.0),
+            rot(-18.0, -7.5),
+            rot(-18.0, 7.5),
+            rot(-12.0, 17.0),
+            rot(4.0, 18.5),
+            rot(15.0, 3.5),
+        ];
+        self.draw_poly(buffer, &wing_poly, hull_dark);
+
+        let upper_deck = [
+            rot(13.0, -2.5),
+            rot(3.0, -15.5),
+            rot(-10.0, -14.0),
+            rot(-15.0, -5.0),
+            rot(-15.0, 5.0),
+            rot(-10.0, 14.0),
+            rot(3.0, 15.5),
+            rot(13.0, 2.5),
+        ];
+        self.draw_poly(buffer, &upper_deck, hull_mid);
+
+        // Faceta superior iluminada por luz cenital
+        let lit_top = [
+            rot(12.0, -2.0),
+            rot(3.0, -14.5),
+            rot(-9.0, -13.0),
+            rot(-13.0, -3.5),
+            rot(6.0, -2.0),
+        ];
+        self.draw_poly(buffer, &lit_top, hull_hi);
+
+        // Cantos metálicos especulares y franjas de señalización en puntas alares
+        for &side in &[-1.0f32, 1.0] {
+            let (a0, a1) = (rot(14.0, side * 3.0), rot(3.5, side * 16.5));
+            let (b0, b1) = (rot(3.5, side * 16.5), rot(-11.0, side * 15.2));
+            self.draw_aa_capsule(buffer, a0.0, a0.1, a1.0, a1.1, 1.2, accent_trim);
+            self.draw_aa_capsule(buffer, b0.0, b0.1, b1.0, b1.1, 1.4, cargo_col);
+        }
+
+        // Proa blindada biselada
+        let nose = [rot(21.0, 0.0), rot(12.0, -5.5), rot(8.0, 0.0), rot(12.0, 5.5)];
+        self.draw_poly(buffer, &nose, accent_trim);
+
+        // 4. Bahía abierta con pinzas hidráulicas sujetando el módulo cristalino del power-up
+        let bay = [
+            rot(7.5, -7.5),
+            rot(-9.5, -7.5),
+            rot(-9.5, 7.5),
+            rot(7.5, 7.5),
+        ];
+        self.draw_poly(buffer, &bay, 0xFF060B15);
+
+        let pod = [
+            rot(6.0, 0.0),
+            rot(1.5, -5.5),
+            rot(-5.5, -5.5),
+            rot(-8.0, 0.0),
+            rot(-5.5, 5.5),
+            rot(1.5, 5.5),
+        ];
+        self.draw_poly(buffer, &pod, Self::lerp_color(0xFF0A1424, cargo_col, 0.72 + pulse * 0.22));
+        let (cx, cy) = rot(-1.0, 0.0);
+        self.draw_aa_circle(buffer, cx, cy, 3.2, 0xFFFFFFFF, cargo_col, 1.1);
+
+        // Pinzas metálicas transversales sobre la bahía
+        for &lx in &[-5.5f32, 3.5] {
+            let (p0, p1) = (rot(lx, -8.8), rot(lx, -4.2));
+            let (q0, q1) = (rot(lx, 4.2), rot(lx, 8.8));
+            self.draw_aa_capsule(buffer, p0.0, p0.1, p1.0, p1.1, 1.5, accent_trim);
+            self.draw_aa_capsule(buffer, q0.0, q0.1, q1.0, q1.1, 1.5, accent_trim);
+        }
+
+        // Baliza estroboscópica de navegación en aleta trasera
+        if (anim_time * 7.0).sin() > 0.2 {
+            let (bx, by) = rot(-14.5, 0.0);
+            self.draw_circle(buffer, bx as isize, by as isize, 2, 0xFFFFD700);
+        }
     }
 
     /// 9. Torretas de Esporas Biomecánicas
@@ -1090,6 +1299,7 @@ impl Renderer {
             pod_col = Self::lerp_color(pod_col, 0xFFFFFFFF, enemy.hit_flash * 0.85);
         }
 
+        self.draw_shadow_ellipse(buffer, ex + 2.5, ey + 5.0, bulb_r + 2.0, bulb_r * 0.9, 0.40);
         self.draw_aa_circle(buffer, ex, ey, bulb_r, pod_col, 0xFF581C87, 2.5);
         self.draw_aa_circle(buffer, ex, ey, bulb_r - 3.5, 0xFF1A0B2E, 0xFF7E22CE, 1.5);
 
@@ -1169,7 +1379,7 @@ impl Renderer {
         }
     }
 
-    /// Base de anclaje físico reforzado para torretas fijadas a superficies
+    /// Base de anclaje físico 2.5D tematizada por nivel para torretas antiaéreas y bio-torretas
     pub fn draw_turret_mounting_base(
         &self,
         buffer: &mut [u32],
@@ -1178,56 +1388,93 @@ impl Renderer {
         anchor: EnemyAnchor,
         _anim_time: f32,
     ) {
+        let (base_top, base_bot, hi_trim, lo_trim, accent) = match self.current_stage {
+            1 => (0xFF334155, 0xFF141E2B, 0xFF94A3B8, 0xFF090E16, 0xFF38BDF8),
+            2 => (0xFF4A2516, 0xFF1F0E08, 0xFFFF8800, 0xFF0E0603, 0xFFFF5500),
+            3 => (0xFF6B2A14, 0xFF2D0F06, 0xFFEA580C, 0xFF140602, 0xFFFFCC00),
+            4 => (0xFF0E4963, 0xFF05202E, 0xFF7DD3FC, 0xFF020E14, 0xFF00FFFF),
+            5 => (0xFF6E3408, 0xFF291202, 0xFFFDE047, 0xFF120701, 0xFFFFEE55),
+            6 => (0xFF4D3B1A, 0xFF1E170A, 0xFFFBBF24, 0xFF0D0A04, 0xFF39FF14),
+            7 => (0xFF2E1E4E, 0xFF140D24, 0xFFA855F7, 0xFF070410, 0xFFFF007F),
+            _ => (0xFF1E1436, 0xFF090612, 0xFF38BDF8, 0xFF040208, 0xFFFF0055),
+        };
+
         match anchor {
             EnemyAnchor::Floor => {
                 let base_y = ey + 14.0;
                 let ground_y = (ey + 55.0).min(self.height as f32);
-                let foot_w = 46.0;
-                self.draw_rect(buffer, (ex - foot_w * 0.5) as isize, base_y as isize + 10, foot_w as usize, (ground_y - base_y - 8.0).max(12.0) as usize, 0xFF334155);
-                self.draw_rect(buffer, (ex - foot_w * 0.5) as isize, base_y as isize + 10, foot_w as usize, 2, 0xFF64748B);
+                let foot_w = 50usize;
+                let foot_h = (ground_y - base_y - 6.0).max(14.0) as usize;
+                self.draw_beveled_panel(
+                    buffer,
+                    ex as isize - (foot_w as isize / 2),
+                    base_y as isize + 8,
+                    foot_w,
+                    foot_h,
+                    base_top,
+                    base_bot,
+                    hi_trim,
+                    lo_trim,
+                    3,
+                );
+                // Franjas de seguridad / ventilación en el búnker inferior
+                self.draw_rect(buffer, ex as isize - 18, base_y as isize + 12, 36, 3, accent);
+                self.draw_aa_capsule(buffer, ex - 22.0, base_y + 8.0, ex + 22.0, base_y + 8.0, 4.0, base_bot);
+                self.draw_aa_capsule(buffer, ex - 18.0, base_y + 6.5, ex + 18.0, base_y + 6.5, 1.8, hi_trim);
 
-                self.draw_aa_capsule(buffer, ex - 22.0, base_y + 10.0, ex + 22.0, base_y + 10.0, 4.0, 0xFF1E293B);
-                self.draw_aa_capsule(buffer, ex - 18.0, base_y + 8.0, ex + 18.0, base_y + 8.0, 2.0, 0xFF94A3B8);
+                self.draw_aa_capsule(buffer, ex - 18.0, base_y + 7.0, ex - 8.0, ey + 4.0, 4.0, lo_trim);
+                self.draw_aa_capsule(buffer, ex - 16.0, base_y + 5.0, ex - 8.0, ey + 4.0, 1.8, accent);
+                self.draw_aa_capsule(buffer, ex + 18.0, base_y + 7.0, ex + 8.0, ey + 4.0, 4.0, lo_trim);
+                self.draw_aa_capsule(buffer, ex + 16.0, base_y + 5.0, ex + 8.0, ey + 4.0, 1.8, accent);
 
-                self.draw_aa_capsule(buffer, ex - 18.0, base_y + 8.0, ex - 8.0, ey + 4.0, 4.0, 0xFF0F172A);
-                self.draw_aa_capsule(buffer, ex - 16.0, base_y + 6.0, ex - 8.0, ey + 4.0, 1.8, 0xFF38BDF8);
-                self.draw_aa_capsule(buffer, ex + 18.0, base_y + 8.0, ex + 8.0, ey + 4.0, 4.0, 0xFF0F172A);
-                self.draw_aa_capsule(buffer, ex + 16.0, base_y + 6.0, ex + 8.0, ey + 4.0, 1.8, 0xFF38BDF8);
-
-                self.draw_aa_circle(buffer, ex, ey + 7.0, 8.0, 0xFF0F172A, 0xFF475569, 1.8);
+                self.draw_aa_circle(buffer, ex, ey + 7.0, 8.0, lo_trim, hi_trim, 1.6);
             }
             EnemyAnchor::Ceiling => {
                 let ceiling_y = 0.0f32;
                 let bracket_y = ey - 14.0;
-                self.draw_rect(buffer, (ex - 9.0) as isize, ceiling_y as isize, 18, (bracket_y - ceiling_y).max(14.0) as usize, 0xFF1E293B);
-                self.draw_rect(buffer, (ex - 10.0) as isize, ceiling_y as isize, 2, (bracket_y - ceiling_y).max(14.0) as usize, 0xFF475569);
-                self.draw_rect(buffer, (ex + 8.0) as isize, ceiling_y as isize, 2, (bracket_y - ceiling_y).max(14.0) as usize, 0xFF475569);
+                let col_h = (bracket_y - ceiling_y).max(14.0) as usize;
+                self.draw_rect_hgrad(buffer, (ex - 10.0) as isize, ceiling_y as isize, 20, col_h, base_top, base_bot);
+                self.draw_rect(buffer, (ex - 10.0) as isize, ceiling_y as isize, 2, col_h, hi_trim);
 
-                self.draw_rect(buffer, (ex - 20.0) as isize, bracket_y as isize - 8, 40, 6, 0xFFFFD700);
+                self.draw_beveled_panel(
+                    buffer,
+                    (ex - 22.0) as isize,
+                    bracket_y as isize - 9,
+                    44,
+                    8,
+                    0xFFFBBF24,
+                    0xFFD97706,
+                    0xFFFEF08A,
+                    lo_trim,
+                    2,
+                );
                 self.draw_rect(buffer, (ex - 14.0) as isize, bracket_y as isize - 8, 6, 6, 0xFF111111);
                 self.draw_rect(buffer, (ex + 6.0) as isize, bracket_y as isize - 8, 6, 6, 0xFF111111);
 
-                self.draw_aa_capsule(buffer, ex - 18.0, bracket_y, ex - 7.0, ey - 4.0, 4.0, 0xFF0F172A);
-                self.draw_aa_capsule(buffer, ex + 18.0, bracket_y, ex + 7.0, ey - 4.0, 4.0, 0xFF0F172A);
+                self.draw_aa_capsule(buffer, ex - 18.0, bracket_y, ex - 7.0, ey - 4.0, 4.0, lo_trim);
+                self.draw_aa_capsule(buffer, ex + 18.0, bracket_y, ex + 7.0, ey - 4.0, 4.0, lo_trim);
 
-                self.draw_circle(buffer, ex as isize, bracket_y as isize - 10, 3, 0xFFFF0033);
-                self.draw_point_light(buffer, ex as isize, bracket_y as isize - 10, 14, 0xFFFF0033, 0.6);
+                self.draw_circle(buffer, ex as isize, bracket_y as isize - 11, 3, accent);
+                self.draw_point_light(buffer, ex as isize, bracket_y as isize - 11, 14, accent, 0.52);
             }
             EnemyAnchor::LeftWall => {
-                let wall_x = 0.0f32;
                 let bracket_x = ex - 14.0;
-                self.draw_rect(buffer, wall_x as isize, (ey - 9.0) as isize, (bracket_x - wall_x).max(12.0) as usize, 18, 0xFF1E293B);
-                self.draw_aa_capsule(buffer, bracket_x, ey - 18.0, bracket_x, ey + 18.0, 4.5, 0xFF334155);
-                self.draw_aa_capsule(buffer, bracket_x, ey - 14.0, ex - 4.0, ey - 6.0, 3.8, 0xFF0F172A);
-                self.draw_aa_capsule(buffer, bracket_x, ey + 14.0, ex - 4.0, ey + 6.0, 3.8, 0xFF0F172A);
+                let bw = bracket_x.max(12.0) as usize;
+                self.draw_beveled_panel(buffer, 0, (ey - 11.0) as isize, bw, 22, base_top, base_bot, hi_trim, lo_trim, 2);
+                self.draw_aa_capsule(buffer, bracket_x, ey - 18.0, bracket_x, ey + 18.0, 4.5, base_top);
+                self.draw_aa_capsule(buffer, bracket_x, ey - 14.0, ex - 4.0, ey - 6.0, 3.8, lo_trim);
+                self.draw_aa_capsule(buffer, bracket_x, ey + 14.0, ex - 4.0, ey + 6.0, 3.8, lo_trim);
+                self.draw_circle(buffer, bracket_x as isize - 5, ey as isize, 2, accent);
             }
             EnemyAnchor::RightWall => {
                 let right_w = self.width as f32;
                 let bracket_x = ex + 14.0;
-                self.draw_rect(buffer, bracket_x as isize, (ey - 9.0) as isize, (right_w - bracket_x).max(12.0) as usize, 18, 0xFF1E293B);
-                self.draw_aa_capsule(buffer, bracket_x, ey - 18.0, bracket_x, ey + 18.0, 4.5, 0xFF334155);
-                self.draw_aa_capsule(buffer, bracket_x, ey - 14.0, ex + 4.0, ey - 6.0, 3.8, 0xFF0F172A);
-                self.draw_aa_capsule(buffer, bracket_x, ey + 14.0, ex + 4.0, ey + 6.0, 3.8, 0xFF0F172A);
+                let bw = (right_w - bracket_x).max(12.0) as usize;
+                self.draw_beveled_panel(buffer, bracket_x as isize, (ey - 11.0) as isize, bw, 22, base_top, base_bot, hi_trim, lo_trim, 2);
+                self.draw_aa_capsule(buffer, bracket_x, ey - 18.0, bracket_x, ey + 18.0, 4.5, base_top);
+                self.draw_aa_capsule(buffer, bracket_x, ey - 14.0, ex + 4.0, ey - 6.0, 3.8, lo_trim);
+                self.draw_aa_capsule(buffer, bracket_x, ey + 14.0, ex + 4.0, ey + 6.0, 3.8, lo_trim);
+                self.draw_circle(buffer, bracket_x as isize + 5, ey as isize, 2, accent);
             }
             EnemyAnchor::FreeFlying => {}
         }

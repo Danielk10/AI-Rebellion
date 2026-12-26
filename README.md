@@ -10,15 +10,19 @@
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Prelanzamiento Android ARM64 v1.0.0-rc2](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc2) · [Plan, pruebas y relevo](PLAN.md)
+[Prelanzamiento Android ARM64 v1.0.0-rc3](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc3) · [Plan, pruebas y relevo](PLAN.md)
 
 ## Campaña
 
-| Centro de mando | Nueva York en ruinas |
+| Centro de mando (TECNO BF7) | Prólogo · Mara Vance y asteroides |
 | :---: | :---: |
-| ![Menú con partida guardada](docs/rc2/menu.png) | ![Vuelo sobre Nueva York](docs/rc2/vuelo.png) |
+| ![Menú con partida guardada](docs/rc3/menu.png) | ![Acto 2 del prólogo con Mara Vance y asteroides](docs/rc3/prologo.png) |
 
-Capturas del APK de producción en un TECNO BF7 de 1612 × 720.
+| Vuelo al aire libre sobre azoteas (Sector 1) | Power-ups 2.5D, lanzadera, aliado hackeado y cueva IA |
+| :---: | :---: |
+| ![Asalto sobre azoteas de Neo-NY](docs/rc3/azoteas.png) | ![Módulos de suministro, torretas AA y nido IA](docs/rc3/suministros.png) |
+
+Menú capturado directamente en un TECNO BF7 de 1612 × 720 y escenas del motor nativo RC3.
 
 * **Nueva partida** te permite elegir uno de los cuatro operadores. Puedes volver al menú sin perder el avance hasta que despegues.
 * **Continuar** recupera el comienzo del último sector alcanzado en solitario, con tu operador, armamento, vidas, bombas, puntos y rescates. El cooperativo mantiene este guardado separado.
@@ -32,7 +36,7 @@ Optimizado en software para ARM64 Cortex-A53 con renderizado directo a `ANativeW
 1. **Suavizado Subpixel (Signed Distance Fields - SDF):** Cobertura geométrica continua en círculos (`draw_aa_circle`) y cápsulas articuladas (`draw_aa_capsule`), sin bordes dentados.
 2. **Iluminación Volumétrica Cuadrática Ultra-Rápida:** Atenuación $(1 - d^2/r^2)^2$ sin `sqrt()` en el bucle interno de píxeles para *bloom* aditivo fluido a 60 FPS.
 3. **Exosuit con Cinemática 3D (`commando.rs`):** Giro corporal continuo (`facing_scale`), inclinación de vuelo (`flight_pitch`), postura de contra-empuje (*backpedaling* estilo *Final Mission*), retroceso reactivo del fusil y plumas de plasma con *shock diamonds*.
-4. **Cámara y profundidad.** Los giros cambian el eje de marcha sin frenar. El decorado se desliza durante 0,72 s y vuelve al horizonte del sector al salir del pozo. Los ventanales del jefe mantienen la vista del exterior.
+4. **Cámara lineal continua 2D y profundidad 2.5D:** Los giros cambian el eje de avance sobre la misma escena continua sin cortes ni cambios de decorado (en el Sector 1 se asciende junto a los rascacielos al cielo abierto sobre las azoteas y se desciende de regreso a la ciudad), cambiando únicamente al pasar de nivel o cruzar la compuerta de la cámara interior del jefe. Incluye derrumbes de edificios lejanos, fuego antiaéreo a distancia, enemigos hackeables que luchan como aliados temporales, parásitos adheribles y cuevas/brechas de enjambres IA.
 
 ---
 

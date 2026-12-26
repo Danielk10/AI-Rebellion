@@ -73,6 +73,9 @@ pub struct Player {
     pub speed: f32,
     pub health: f32,
     pub max_health: f32,
+    pub energy: f32,
+    pub max_energy: f32,
+    pub parasite_drain_timer: f32,
     pub lives: i32,
     pub score: u32,
     pub bombs: u8,
@@ -108,6 +111,9 @@ impl Player {
             speed: 460.0,
             health: 100.0,
             max_health: 100.0,
+            energy: 100.0,
+            max_energy: 100.0,
+            parasite_drain_timer: 0.0,
             lives: 3,
             score: 0,
             bombs: 3,
@@ -209,6 +215,11 @@ impl Player {
         if self.fire_timer > 0.0 {
             self.fire_timer -= dt;
         }
+        if self.parasite_drain_timer > 0.0 {
+            self.parasite_drain_timer = (self.parasite_drain_timer - dt).max(0.0);
+        } else if self.energy < self.max_energy {
+            self.energy = (self.energy + 18.0 * dt).min(self.max_energy);
+        }
 
         // Medir velocidad real de desplazamiento (incluye arrastre táctil)
         let raw_vx = (self.x - self.prev_x) / dt.max(0.0001);
@@ -280,6 +291,9 @@ impl Player {
             WeaponType::Spread => 0.17,
             WeaponType::Homing => 0.35,
         };
+        if self.energy < 35.0 {
+            self.fire_timer *= 1.38;
+        }
 
         // Gatilla el retroceso físico del arma instantáneamente
         self.recoil_anim = 1.0;
@@ -409,6 +423,33 @@ impl Player {
         }
     }
 
+    /// Drenaje continuo de vida y energía causado por enemigos parásitos adheridos.
+    /// Respeta la invulnerabilidad y reduce la cadencia si la energía cae por debajo del 35%.
+    pub fn drain_by_parasite(&mut self, hp_loss: f32, energy_loss: f32) -> bool {
+        if !self.active || self.invulnerable_timer > 0.0 {
+            return false;
+        }
+        self.parasite_drain_timer = 0.35;
+        self.energy = (self.energy - energy_loss).max(0.0);
+        self.health -= hp_loss;
+        if self.health <= 0.0 {
+            self.lives -= 1;
+            self.invulnerable_timer = 2.0;
+            self.energy = self.max_energy;
+            self.parasite_drain_timer = 0.0;
+            if self.lives > 0 {
+                self.health = self.max_health;
+                self.weapon_power = 1.max(self.weapon_power.saturating_sub(1));
+                self.facing_right = true;
+            } else {
+                self.active = false;
+            }
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn take_damage(&mut self, dmg: f32) -> bool {
         if self.invulnerable_timer > 0.0 || !self.active {
             return false;
@@ -419,6 +460,8 @@ impl Player {
 
         if self.health <= 0.0 {
             self.lives -= 1;
+            self.energy = self.max_energy;
+            self.parasite_drain_timer = 0.0;
             if self.lives > 0 {
                 self.health = self.max_health;
                 self.weapon_power = 1.max(self.weapon_power.saturating_sub(1));

@@ -1,35 +1,37 @@
 # IA Rebellion · Plan y relevo de desarrollo
 
-**25 de diciembre de 2026 · [Prelanzamiento v1.0.0-rc2](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc2)**
+**26 de diciembre de 2026 · [Prelanzamiento v1.0.0-rc3](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc3)**
 
-La base de esta entrega fue `26431e1`. Los cambios del motor están en `2ca7d53` y `35c2fd1`. El paquete Android es `com.diamon.iarebellion`, versión `1.0.0-rc2`, código 2. El motor y la lógica del juego siguen en Rust. Se conservan los gestos de dos dedos.
+La base de esta entrega fue `63b7ba2` (`v1.0.0-rc2`). El paquete Android es `com.diamon.iarebellion`, versión `1.0.0-rc3`, código 3. El motor y la lógica del juego siguen 100 % en Rust (`android.app.NativeActivity`) con biblioteca `arm64-v8a` alineada a páginas de 16 KB (`0x4000`). Se conservan todos los gestos táctiles de dos dedos y el progreso guardado.
 
-## Implementado
+## Implementado en RC3
 
-- [x] Recuperar el engranaje animado de Rust de `9259523`. Adaptar el doble pulso de 240 ms y las ramificaciones de los rayos del [Level.java de Final-Mission-Android](https://github.com/Danielk10/Final-Mission-Android/blob/5dbe90b4b4cd9e4d673bb9e2d8b70daeece8dcf8/app/src/main/java/com/diamon/finalmission/world/Level.java), anterior al cambio `aeb47a2`.
-- [x] Portada con la defensa orbital, formación EXO, línea verde de escáner y emblema de Rust. Icono Android con el casco EXO y el visor de NYX. Revisar el menú, los textos, los diez retratos y el HUD.
-- [x] Ampliar la historia con Mara Vance y ECO, dos personajes de radio. Cuatro operadores jugables. Añadir una misión de rescate a cada uno de los ocho sectores existentes y tres desenlaces en la última escena según los rescates.
-- [x] Conservar la velocidad en cada viraje ortogonal. El barrido del fondo dura 0,72 s. Reubicar la luna, mejorar el paralaje, añadir invasión a escala, sombras, más obstáculos destructibles, oleadas escalonadas y cápsulas con rótulo flotante.
-- [x] Rediseñar los ocho jefes. Cada módulo protege el núcleo y solo dispara si sigue activo al terminar el aviso. Los misiles buscan módulos vivos. Evitar que el mismo láser golpee al jefe en fotogramas sucesivos.
-- [x] Implementar guardado individual automático al inicio de sector y al terminar el anterior, aviso antes de reemplazar, continuar, nueva partida, récord, opciones y ocho logros locales. Pausar el sintetizador y silenciar efectos sin perder el tiempo de la escena.
-- [x] Implementar sala Bluetooth para un anfitrión y hasta tres invitados, permisos, tres UUID RFCOMM, mandos independientes, sincronización, pausa, reintento y salida. El cooperativo conserva la partida individual. [Instrucciones para jugar](README.md#cómo-jugar-por-bluetooth).
-- [x] Compilar Rust y el APK de producción firmado. Verificar e instalar como actualización sin borrar datos. Añadir [captura de menú](docs/rc2/menu.png) y [captura de juego](docs/rc2/vuelo.png).
+- [x] **Cámara lineal continua 2D estilo *Final Mission*** (`level.rs`, `renderer.rs`, `scenery.rs`): se eliminó el cambio brusco a una escena cerrada distinta en giros verticales. En el Sector 1 la trayectoria es simétrica (`0.24` ascenso, `0.42` vuelo al aire libre sobre las azoteas de Neo-NY, `0.58` descenso, `0.76` regreso lineal al nivel del viaducto urbano y `0.80` entrada a la cámara interior `TITAN-01`). Los muros laterales cerrados solo se aplican en pozos subterráneos/subglaciales (Sectores 2 y 4).
+- [x] **Rediseño completo de power-ups y lanzaderas de suministro** (`renderer.rs`, `enemy_render.rs`): módulos energéticos hexagonales 2.5D en titanio cepillado con lente luminoso de plasma, brillo curvo de cristal, corchetes holográficos y letras vectoriales nítidas (`P`, `L`, `S`, `M`, `B`, `H`, `1UP`) sin cajas toscas ni piso inferior. `ItemCarrier` rediseñado como lanzadera táctica militar angular con pinzas y núcleo cristalino del suministro.
+- [x] **Prólogo más realista y retrato restaurado de Mara Vance** (`portraits.rs`): retrato dedicado `draw_portrait_mara` sin elementos superpuestos sobre el rostro, matriz holográfica para `ECO`, asteroides facetados con cráteres, grietas incandescentes y humo/estelas cayendo sobre Neo-NY 2.5D, nubes orgánicas en órbita terrestre y base de lanzamiento tormentosa.
+- [x] **Escenarios, edificios, antiaéreos y eventos de fondo 2.5D** (`renderer.rs`, `scenery.rs`, `enemy_render.rs`, `commando.rs`): profundidad 2.5D con fachadas, biseles, sombras e iluminación en los 8 sectores y sus obstáculos; torretas antiaéreas `LaserTurret` adaptadas al bioma; eventos de fondo a distancia de bajo contraste (derrumbes de edificios con polvo y escombros, trazadoras AA, cazas lejanos y eventos propios de los Sectores 2–8).
+- [x] **Nuevas mecánicas de combate IA y mejor distribución** (`enemy.rs`, `player.rs`, `level.rs`, `game.rs`):
+  - **Hackeo de enemigos**: unidades cibernéticas señalizadas pasan a luchar como aliados temporales (`11.5 s` al ser derrotados o `13 s` mediante EMP, hasta 3 simultáneos) disparando plasma aliado contra enemigos y jefes.
+  - **Parásitos adheribles** (`AsteroidLeech` y micro-parásitos de enjambre): se adhieren temporalmente al exotraje (`2.6 s`) drenando vida y energía (barra `EN` en HUD); se sueltan al sacudirse rápido, girar 180° o activar EMP.
+  - **Enjambres de IA desde cuevas/brechas** (`SwarmNest`): cuevas, brechas urbanas, fisuras y hangares por bioma que telegrafían con ojos luminosos antes de liberar enjambres coordinados y pueden sellarse a disparos.
+  - Separación mínima entre obstáculos, torretas y nidos; cadencia coordinada de suministros; optimización del rasterizador en entero fijo (`draw_volumetric_light`, `draw_point_light`), rechazo temprano en SDF (`draw_aa_circle`, `draw_aa_capsule`) y límite de partículas (`220`).
+- [x] **Compilación y firma de producción RC3**: 29/29 pruebas Rust aprobadas, `libai_rebellion.so` ARM64 verificada (`DYN`, `LOAD` `0x4000`), APK Release firmado (`apksigner` v1/v2 y `zipalign -c -P 16 4` válidos). Capturas en [docs/rc3/](docs/rc3/).
 
 ## Qué comprobar en la próxima sesión
 
-1. **Bluetooth físico**. Solo hubo un TECNO BF7 conectado. En Android 12 el permiso de dispositivos cercanos quedó sin conceder. Con la misma RC2 en varios móviles vinculados, aceptar el permiso en cada uno. Empezar con P1 y P2, luego repetir con P1 a P4. Verificar plazas, disparo, EMP, cambio de fase, pausa, reintento y corte del enlace. Medir latencia y comprobar la sincronía al llegar al jefe. La desconexión de un jugador termina la sala y hay que crear otra.
-2. **Play Juegos**. Faltan los identificadores publicados de esta app y sus ocho logros. Vincular las claves de `campaign::AWARDS` a la consola y sincronizar los bits ya obtenidos tras autenticar al jugador. Las credenciales de otros proyectos no se usan.
-3. **Equilibrio**. El recorrido automático completo usa invulnerabilidad para probar transiciones y colisiones sin reiniciar. Falta completar la campaña manualmente con daño normal y medir rendimiento sostenido en diferentes teléfonos. Revisar en particular las dos misiones de módulos y las oleadas tardías.
+1. **Validación en vivo en TECNO BF7 del APK final RC3 (`91d25b43...`)**: una vez reconectado el túnel ADB en el puerto `5555`, instalar en caliente (`install -r`) sin borrar datos, recorrer prólogo, vuelo horizontal, ascenso sobre azoteas, descenso, hackeo de enemigos, parásitos y cuevas de enjambres, y medir estabilidad de fotogramas en Cortex-A53.
+2. **Bluetooth físico**: probar cooperativo entre 2 y 4 teléfonos Android 12+ vinculados tras aceptar permisos de dispositivos cercanos.
+3. **Play Juegos**: vincular identificadores publicados de la aplicación y los ocho logros locales (`campaign::AWARDS`).
+4. **Equilibrio de campaña completa**: completar los 8 sectores manualmente sin invulnerabilidad tras los ajustes de parásitos, aliados hackeados y cuevas de enjambres.
 
 ## Evidencia de las pruebas
 
 | Prueba | Resultado |
 | --- | --- |
-| Linux con las bibliotecas auxiliares de Android | 19 pruebas de base y 27 aprobadas en la RC2. Incluyen perfil dañado, recuperación de sector, audio en pausa, logros, virajes, retratos, armas de jefes y recorrido hasta los créditos. |
-| Cooperativo en memoria | Cuatro instancias con 750 ciclos y comprobación de estado, mandos y puntuación. Otra prueba conecta tres clientes a una sala, pausa, reintenta y desconecta. No cubre el transporte físico. |
-| TECNO BF7, Android 12, 1612 × 720 | Actualización con ADB, arranque, campaña, desplazamiento y fuego táctil, pausa, cierre, arranque en frío y continuación desde el sector 1. Se dejó un guardado de prueba con Arnold. En la instalación final se comprobó también la pantalla de logros y se volvió a probar el vuelo y la pausa. |
-| Diálogo de Bluetooth | El primer APK de prueba dejó un evento de movimiento pendiente al pausar Android. Se corrigió en `native_activity.rs` drenando la entrada incluso durante la suspensión. Al repetir la prueba el diálogo permaneció abierto más de 30 segundos sin otro bloqueo y se pudo volver a la sala. |
-| Producción | Gradle `assembleRelease`, firma verificada por `apksigner` v1 y v2, `zipalign -c -P 16 4` correcto. Biblioteca AArch64, tres segmentos LOAD alineados a 0x4000, idéntica a la salida de Rust tras quitar símbolos. |
+| Linux con bibliotecas auxiliares Android (`.stubs/`) | **29/29 pruebas aprobadas** en 4.89 s (`0 failed`), incluyendo continuidad lineal y regreso a nivel de calle del Sector 1 (`rc3_visual_and_linear_camera_check`), hackeo aliado, EMP, parásitos adheridos, cuevas de enjambres (`rc3_hacking_parasites_and_cave_swarms_check`), retratos, gestos táctiles, multijugador y recorrido completo de los 8 sectores hasta créditos. |
+| Capturas renderizadas y verificación visual | 48 cuadros PNG inspeccionados (`docs/rc3/prologo.png`, `docs/rc3/suministros.png`, `docs/rc3/azoteas.png` y los 8 sectores completos). |
+| TECNO BF7, Android 12, 1612 × 720 | Primera compilación RC3 instalada con `adb install -r` conservando el guardado previo (`docs/rc3/menu.png`), arranque nativo limpio en Logcat y combate validado en Sector 1; pendiente reinstalar la revisión final `91d25b43...` al reabrir el túnel ADB en el puerto `5555`. |
+| Producción | Gradle `assembleRelease`, firma verificada por `apksigner` v1 y v2, `zipalign -c -P 16 4` correcto. Biblioteca `AArch64` (`DYN`), tres segmentos `LOAD` alineados a `0x4000` (16 KB). |
 
 ## Mapa para continuar
 
@@ -37,27 +39,25 @@ Dentro de `app/src/main/rust/src/`, los puntos de entrada son los siguientes.
 
 | Archivos | Función |
 | --- | --- |
-| `game.rs`, `campaign.rs`, `story.rs` | Estados, objetivos, premios de 7500 puntos, perfil y consecuencias en el epílogo. |
-| `native_activity.rs`, `audio.rs` | Bucle Android, ciclo de vida, escritura al cambiar el perfil, síntesis y silencio al pausar. |
-| `bluetooth.rs`, `multiplayer.rs` | JNI, sockets en hilos independientes, paquetes de 40 bytes, dos pasos de simulación por paquete a 30 Hz. |
-| `menu.rs`, `ui.rs`, `portraits.rs`, `commando.rs` | Portada, áreas táctiles, retratos, poses y siluetas. |
-| `scenery.rs`, `level.rs`, `renderer.rs` | Transiciones, clima, batalla distante, oleadas y HUD. |
-| `armor.rs`, `boss.rs` | Blindaje, avisos visuales, patrones, fases y daño. |
-
-El perfil local `campana.dat` tiene 22 bytes con cabecera `EXO1` y control de integridad. El juego escribe primero un archivo temporal y lo renombra. Se conserva el inicio del sector, no la posición exacta de los proyectiles. La victoria libera el espacio de campaña y mantiene récord, ajustes y logros. Si cambia el formato, añadir migración y pruebas de lectura.
+| `game.rs`, `campaign.rs`, `story.rs` | Estados, objetivos, hackeo/parásitos en combate, perfil `campana.dat` y desenlaces. |
+| `native_activity.rs`, `audio.rs` | Bucle Android, ciclo de vida, síntesis 2A03+ AAudio y silencio al pausar. |
+| `bluetooth.rs`, `multiplayer.rs` | JNI, sockets RFCOMM en hilos independientes y sincronización a 30 Hz. |
+| `menu.rs`, `ui.rs`, `portraits.rs`, `commando.rs` | Portada, áreas táctiles, prólogo realista, 10 retratos (Mara/ECO) y exotrajes. |
+| `scenery.rs`, `level.rs`, `renderer.rs` | Cámara lineal 2D, escenarios 2.5D, derrumbes lejanos, cuevas `SwarmNest`, power-ups y HUD. |
+| `enemy.rs`, `enemy_render.rs`, `player.rs`, `armor.rs`, `boss.rs` | 17 arquetipos, aliados hackeados, parásitos adheribles, energía del traje y 8 jefes multi-parte. |
 
 ## Reproducir la compilación
 
-Seguir [la guía del entorno temporal](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md) si se reinició Cloud Shell. La firma se obtiene de la configuración local ignorada por Git. No subir llaves, contraseñas ni tokens. Gradle reutiliza el archivo nativo existente, por lo que es importante ejecutar primero el script de Rust.
+Seguir [la guía del entorno temporal](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md) si se reinició Cloud Shell. La firma se obtiene de la configuración local ignorada por Git (`keystore.properties`). No subir llaves, contraseñas ni tokens. Ejecutar primero `./build_rust_local.sh --test` antes de Gradle.
 
 ```bash
 source /tmp/ai_rebellion_env.sh
 ./build_rust_local.sh --test
 ./gradlew assembleRelease --max-workers=3
 apk=/tmp/ai_rebellion/outputs/apk/release/app-release.apk
-apksigner verify --verbose "$apk"
-zipalign -c -P 16 4 "$apk"
+/tmp/android-sdk/build-tools/37.0.0/apksigner verify --verbose "$apk"
+/tmp/android-sdk/build-tools/37.0.0/zipalign -c -P 16 4 "$apk"
 sha256sum "$apk"
 ```
 
-El APK adjunto a la RC2 es `IA-Rebellion-v1.0.0-rc2-arm64.apk`. La huella del APK instalado en el TECNO coincidió con la del archivo de publicación. Su SHA-256 es `2c3b3084bdedcdceed827a7dfe79b010ec62defbe1f99d3ff388c345d9ac7702`.
+El APK adjunto a la RC3 es `IA-Rebellion-v1.0.0-rc3-arm64.apk`. Su SHA-256 es `91d25b435aa65c99008b474c3a6c2a3aa295f32ab721534835a1721a831b995b`.

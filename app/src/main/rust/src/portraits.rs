@@ -515,6 +515,60 @@ fn clip_quad(buffer: &mut [u32], clip: Clip, pts: [(f32, f32); 4], color: u32) {
     );
 }
 
+fn clip_poly(buffer: &mut [u32], clip: Clip, pts: &[(f32, f32)], color: u32) {
+    let n = pts.len();
+    let alpha_u8 = (color >> 24) & 0xFF;
+    if n < 3 || alpha_u8 == 0 {
+        return;
+    }
+    let mut min_y_f = f32::MAX;
+    let mut max_y_f = f32::MIN;
+    for &(_, py) in pts {
+        if !py.is_finite() {
+            return;
+        }
+        min_y_f = min_y_f.min(py);
+        max_y_f = max_y_f.max(py);
+    }
+    let y0 = (min_y_f.floor() as isize).max(clip.y0);
+    let y1 = (max_y_f.ceil() as isize).min(clip.y1 - 1);
+    if y0 > y1 {
+        return;
+    }
+    let mut xs = [0.0f32; 16];
+    for py in y0..=y1 {
+        let sy = py as f32 + 0.5;
+        let mut count = 0usize;
+        for i in 0..n {
+            let (xa, ya) = pts[i];
+            let (xb, yb) = pts[(i + 1) % n];
+            if (ya <= sy && yb > sy) || (yb <= sy && ya > sy) {
+                let t = (sy - ya) / (yb - ya);
+                if count < xs.len() {
+                    xs[count] = xa + t * (xb - xa);
+                    count += 1;
+                }
+            }
+        }
+        if count < 2 {
+            continue;
+        }
+        xs[..count].sort_unstable_by(|a, b| a.total_cmp(b));
+        let row = py as usize * clip.stride;
+        let mut i = 0;
+        while i + 1 < count {
+            let sx = (xs[i].floor() as isize).max(clip.x0);
+            let ex = (xs[i + 1].ceil() as isize).min(clip.x1);
+            if sx < ex {
+                for px in sx..ex {
+                    put_pixel(buffer, row + px as usize, color);
+                }
+            }
+            i += 2;
+        }
+    }
+}
+
 fn clip_hex(
     buffer: &mut [u32],
     clip: Clip,
@@ -1107,6 +1161,264 @@ fn draw_portrait_sigourney(
         clip_ellipse(buffer, clip, cx, cy + 10.0 * s, 3.8 * s, mouth_open * s, 0xFF7F_1D38, 0xFFBE_123C, 0.6 * s);
     } else {
         clip_line(buffer, clip, cx - 3.8 * s, cy + 10.0 * s, cx + 3.8 * s, cy + 9.4 * s, 1.0 * s, 0xFF9F_1239);
+    }
+}
+
+fn draw_portrait_mara(
+    buffer: &mut [u32],
+    clip: Clip,
+    rect: Rect,
+    t: f32,
+    speaking: bool,
+) {
+    let cx = rect.cx();
+    let cy = rect.cy();
+    let s = (rect.w.min(rect.h) / 88.0).max(0.05);
+
+    // 1. Fondo atmosférico del túnel subterráneo de evacuación en Manhattan
+    clip_vgrad(buffer, clip, clip.x0, clip.y0, clip.iw(), clip.ih(), 0xFF10_0E16, 0xFF24_1714);
+    for ring in 0..3 {
+        let rr = (26.0 + ring as f32 * 11.0) * s;
+        clip_rot_ellipse_ring(
+            buffer,
+            clip,
+            cx,
+            cy + 4.0 * s,
+            rr,
+            rr * 0.92,
+            0.0,
+            1.1 * s,
+            0x2864_748B,
+            -1,
+        );
+    }
+    // Luz cálida de baliza ámbar a la izquierda y reflejo frío cian del tren a la derecha
+    clip_glow(buffer, clip, rect.x + 12.0 * s, rect.y + 18.0 * s, 28.0 * s, 0xFFFF_9500, 0.36);
+    clip_glow(buffer, clip, rect.right() - 10.0 * s, cy + 8.0 * s, 24.0 * s, 0xFF38_BDF8, 0.22);
+
+    // 2. Cabello castaño-caoba oscuro (capa trasera natural cayendo sobre los hombros)
+    clip_ellipse(buffer, clip, cx, cy - 5.0 * s, 22.5 * s, 23.0 * s, 0xFF26_1412, 0, 0.0);
+    clip_poly(
+        buffer,
+        clip,
+        &[
+            (cx - 22.0 * s, cy - 8.0 * s),
+            (cx - 11.0 * s, cy - 6.0 * s),
+            (cx - 13.0 * s, cy + 25.0 * s),
+            (cx - 25.0 * s, cy + 21.0 * s),
+        ],
+        0xFF2A_1614,
+    );
+    clip_poly(
+        buffer,
+        clip,
+        &[
+            (cx + 11.0 * s, cy - 6.0 * s),
+            (cx + 22.0 * s, cy - 8.0 * s),
+            (cx + 25.0 * s, cy + 22.0 * s),
+            (cx + 13.0 * s, cy + 25.0 * s),
+        ],
+        0xFF23_1110,
+    );
+
+    // 3. Chaqueta técnica de operadora de tránsito/rescate con cuello alto y franjas reflectantes
+    clip_poly(
+        buffer,
+        clip,
+        &[
+            (cx - 34.0 * s, rect.bottom() + 2.0),
+            (cx - 26.0 * s, cy + 17.5 * s),
+            (cx - 10.0 * s, cy + 15.0 * s),
+            (cx + 10.0 * s, cy + 15.0 * s),
+            (cx + 26.0 * s, cy + 17.5 * s),
+            (cx + 34.0 * s, rect.bottom() + 2.0),
+        ],
+        0xFF1F_2937,
+    );
+    // Paneles sombreados y hombreras reflectantes ámbar (estilo rescate civil NY)
+    clip_quad(
+        buffer,
+        clip,
+        [
+            (cx - 26.0 * s, cy + 18.0 * s),
+            (cx - 13.0 * s, cy + 16.5 * s),
+            (cx - 17.0 * s, cy + 26.0 * s),
+            (cx - 30.0 * s, cy + 28.0 * s),
+        ],
+        0xFF33_4155,
+    );
+    clip_quad(
+        buffer,
+        clip,
+        [
+            (cx + 13.0 * s, cy + 16.5 * s),
+            (cx + 26.0 * s, cy + 18.0 * s),
+            (cx + 30.0 * s, cy + 28.0 * s),
+            (cx + 17.0 * s, cy + 26.0 * s),
+        ],
+        0xFF16_2030,
+    );
+    // Bandas reflectantes ámbar de alta visibilidad en hombros
+    clip_line(buffer, clip, cx - 28.5 * s, cy + 22.5 * s, cx - 15.0 * s, cy + 20.5 * s, 1.8 * s, 0xFFF5_9E0B);
+    clip_line(buffer, clip, cx + 28.5 * s, cy + 22.5 * s, cx + 15.0 * s, cy + 20.5 * s, 1.8 * s, 0xFFD9_7706);
+    // Cuello interior cálido + cremallera metálica + placa de servicio
+    clip_quad(
+        buffer,
+        clip,
+        [
+            (cx - 11.0 * s, cy + 15.5 * s),
+            (cx + 11.0 * s, cy + 15.5 * s),
+            (cx + 8.0 * s, cy + 31.0 * s),
+            (cx - 8.0 * s, cy + 31.0 * s),
+        ],
+        0xFF11_1827,
+    );
+    clip_line(buffer, clip, cx, cy + 22.0 * s, cx, rect.bottom(), 1.1 * s, 0xFF64_748B);
+    clip_rect_f(buffer, clip, cx + 10.0 * s, cy + 29.0 * s, 8.5 * s, 5.0 * s, 0xFF0F_172A);
+    clip_rect_f(buffer, clip, cx + 11.0 * s, cy + 30.0 * s, 6.5 * s, 1.6 * s, 0xFFFF_B703);
+    // Linterna táctica compacta acoplada en la hombrera izquierda (nunca sobre el rostro)
+    clip_circle(buffer, clip, cx - 20.0 * s, cy + 27.5 * s, 3.2 * s, 0xFF47_5569, 0xFF94_A3B8, 0.8 * s);
+    clip_circle(buffer, clip, cx - 20.0 * s, cy + 27.5 * s, 1.6 * s, 0xFFFE_F3C7, 0, 0.0);
+    clip_glow(buffer, clip, cx - 20.0 * s, cy + 27.5 * s, 10.0 * s, 0xFFFF_D700, 0.35);
+
+    // 4. Cuello y rostro femenino esculpido con iluminación realista de 3 tonos
+    clip_rect_f(buffer, clip, cx - 5.2 * s, cy + 10.0 * s, 10.4 * s, 11.0 * s, 0xFFDB_A17F);
+    clip_ellipse(buffer, clip, cx, cy + 13.0 * s, 6.0 * s, 3.5 * s, 0xFFC2_8664, 0, 0.0); // sombra de mentón
+    // Óvalo facial con mejilla iluminada a la izquierda y sombra suave a la derecha
+    clip_ellipse(buffer, clip, cx, cy - 1.5 * s, 14.0 * s, 16.0 * s, 0xFFF4_C5A6, 0, 0.0);
+    clip_ellipse(buffer, clip, cx + 4.5 * s, cy + 0.5 * s, 9.0 * s, 13.0 * s, 0x66D6_9876, 0, 0.0);
+    clip_ellipse(buffer, clip, cx - 5.0 * s, cy - 1.0 * s, 6.5 * s, 8.5 * s, 0x55FF_DFC8, 0, 0.0);
+    // Mentón refinado
+    clip_tri(
+        buffer,
+        clip,
+        cx - 10.2 * s,
+        cy + 7.5 * s,
+        cx + 10.2 * s,
+        cy + 7.5 * s,
+        cx,
+        cy + 16.5 * s,
+        0xFFF0_BE9E,
+    );
+
+    // 5. Dos ojos naturales y expresivos (100% despejados y sin visera que los tape)
+    for &side in &[-1.0f32, 1.0] {
+        let ex = cx + side * 5.6 * s;
+        let ey = cy - 2.2 * s;
+        // Esclerótica almendrada
+        clip_ellipse(buffer, clip, ex, ey, 3.1 * s, 1.9 * s, 0xFFF8_FAFC, 0xFF45_1A12, 0.5 * s);
+        // Iris avellana-ámbar cálido + pupila + reflejo blanco
+        clip_circle(buffer, clip, ex - side * 0.2 * s, ey, 1.55 * s, 0xFF92_400E, 0, 0.0);
+        clip_circle(buffer, clip, ex - side * 0.2 * s, ey, 0.80 * s, 0xFF1A_0E0A, 0, 0.0);
+        clip_circle(buffer, clip, ex - 0.7 * s, ey - 0.6 * s, 0.55 * s, 0xFFFF_FFFF, 0, 0.0);
+        // Línea superior de pestañas y ceja estilizada
+        clip_line(
+            buffer,
+            clip,
+            ex - 3.3 * s,
+            ey - 1.5 * s,
+            ex + 3.3 * s,
+            ey - 1.5 * s,
+            0.75 * s,
+            0xFF23_1110,
+        );
+        clip_line(
+            buffer,
+            clip,
+            ex - 3.6 * s,
+            ey - 4.4 * s,
+            ex + 3.4 * s,
+            ey - 4.9 * s,
+            0.85 * s,
+            0xFF3A_1C18,
+        );
+    }
+
+    // Puente nasal y ligero sombreado
+    clip_line(buffer, clip, cx + 0.5 * s, cy - 1.5 * s, cx + 1.2 * s, cy + 4.2 * s, 0.6 * s, 0xFFD2_9372);
+    clip_circle(buffer, clip, cx - 0.4 * s, cy + 4.3 * s, 0.9 * s, 0x88FF_E5D4, 0, 0.0);
+
+    // 6. Labios naturales con animación de habla limpia
+    let mouth_open = if speaking { ((t * 14.0 + 0.4).sin() * 0.5 + 0.5) * 2.5 } else { 0.0 };
+    if mouth_open > 0.75 {
+        clip_ellipse(buffer, clip, cx, cy + 9.4 * s, 3.8 * s, mouth_open * s, 0xFF7F_1D38, 0xFFC2_5460, 0.6 * s);
+        clip_rect_f(buffer, clip, cx - 2.2 * s, cy + 8.3 * s, 4.4 * s, 0.8 * s, 0xFFF8_FAFC);
+    } else {
+        clip_line(buffer, clip, cx - 3.6 * s, cy + 9.2 * s, cx + 3.6 * s, cy + 9.0 * s, 0.85 * s, 0xFFB4_4852);
+        clip_line(buffer, clip, cx - 2.4 * s, cy + 10.2 * s, cx + 2.4 * s, cy + 10.1 * s, 0.55 * s, 0xFFD8_747C);
+    }
+
+    // 7. Auricular táctico de radio lateral derecho con micrófono fino y LED activo
+    clip_ellipse(buffer, clip, cx + 14.5 * s, cy + 0.5 * s, 2.8 * s, 5.2 * s, 0xFF1E_293B, 0xFF64_748B, 0.8 * s);
+    let led_col = if speaking && (t * 9.0).sin() > 0.0 { 0xFF00_FF99 } else { 0xFFFF_B703 };
+    clip_circle(buffer, clip, cx + 14.5 * s, cy - 1.5 * s, 1.2 * s, led_col, 0, 0.0);
+    clip_line(buffer, clip, cx + 14.0 * s, cy + 3.5 * s, cx + 5.2 * s, cy + 9.8 * s, 0.75 * s, 0xFF47_5569);
+    clip_circle(buffer, clip, cx + 4.8 * s, cy + 9.8 * s, 1.1 * s, 0xFF0F_172A, 0, 0.0);
+
+    // 8. Flequillo y mechones frontales castaño-caoba (despejan los ojos, con reflejo cálido)
+    clip_poly(
+        buffer,
+        clip,
+        &[
+            (cx - 17.5 * s, cy - 13.0 * s),
+            (cx - 5.0 * s, cy - 23.0 * s),
+            (cx + 8.0 * s, cy - 22.0 * s),
+            (cx - 6.0 * s, cy - 9.0 * s),
+            (cx - 15.0 * s, cy - 4.0 * s),
+        ],
+        0xFF36_1A16,
+    );
+    clip_poly(
+        buffer,
+        clip,
+        &[
+            (cx - 2.0 * s, cy - 22.5 * s),
+            (cx + 15.0 * s, cy - 17.0 * s),
+            (cx + 17.0 * s, cy - 4.0 * s),
+            (cx + 9.5 * s, cy - 9.0 * s),
+            (cx + 1.5 * s, cy - 11.5 * s),
+        ],
+        0xFF2D_1512,
+    );
+    // Mechones laterales suaves que enmarcan el rostro
+    clip_tri(buffer, clip, cx - 16.5 * s, cy - 9.0 * s, cx - 13.2 * s, cy - 4.0 * s, cx - 14.5 * s, cy + 16.0 * s, 0xFF3E_1E1A);
+    clip_tri(buffer, clip, cx + 16.2 * s, cy - 8.0 * s, cx + 13.0 * s, cy - 4.0 * s, cx + 14.5 * s, cy + 15.0 * s, 0xFF26_1210);
+    // Brillos cálidos sobre el cabello
+    clip_line(buffer, clip, cx - 10.5 * s, cy - 16.5 * s, cx + 2.0 * s, cy - 17.5 * s, 1.1 * s, 0xAA78_3C30);
+    clip_line(buffer, clip, cx + 4.0 * s, cy - 16.8 * s, cx + 11.5 * s, cy - 13.0 * s, 0.9 * s, 0x886B_352A);
+}
+
+fn draw_portrait_eco(
+    buffer: &mut [u32],
+    clip: Clip,
+    rect: Rect,
+    t: f32,
+    speaking: bool,
+) {
+    let cx = rect.cx();
+    let cy = rect.cy();
+    let s = (rect.w.min(rect.h) / 88.0).max(0.05);
+    let r = rect.w.min(rect.h) * 0.36;
+
+    clip_vgrad(buffer, clip, clip.x0, clip.y0, clip.iw(), clip.ih(), 0xFF03_151A, 0xFF07_2B32);
+    // Anillos orbitales de matriz holográfica
+    clip_rot_ellipse_ring(buffer, clip, cx, cy, r * 1.05, r * 0.42, t * 0.7, 1.1 * s, 0x6655_FFCE, 0);
+    clip_rot_ellipse_ring(buffer, clip, cx, cy, r * 1.05, r * 0.42, -t * 0.6 + 1.0, 1.1 * s, 0x5500_E5FF, 0);
+    clip_hex(buffer, clip, cx, cy, r * 0.95, t * 0.35, 0x3304_3438, 0x9955_FFCE, 1.2 * s);
+    clip_hex(buffer, clip, cx, cy, r * 0.68, -t * 0.45, 0x5502_1E24, 0xAA00_F0FF, 1.0 * s);
+
+    let glow_i = if speaking { 0.72 } else { 0.38 };
+    clip_glow(buffer, clip, cx, cy, r * 1.4, 0xFF55_FFCE, glow_i);
+
+    // Ecualizador de voz holográfico en el núcleo
+    for i in -6..=6 {
+        let px = cx + i as f32 * (r / 8.5);
+        let amp = if speaking {
+            2.5 * s + r * 0.32 * (t * 15.0 + i as f32 * 0.85).sin().abs()
+        } else {
+            1.6 * s + r * 0.06 * (t * 3.0 + i as f32).cos().abs()
+        };
+        clip_line(buffer, clip, px, cy - amp, px, cy + amp, 1.0 * s, 0xFFEF_FFFF);
     }
 }
 
@@ -1824,57 +2136,110 @@ fn draw_portrait_overlay(
 // ==============================================================================
 
 fn draw_prologue_earth_orbit_fall(buffer: &mut [u32], clip: Clip, rect: Rect, t: f32) {
-    // 1. Cosmos profundo + estrellas
-    clip_vgrad(buffer, clip, clip.x0, clip.y0, clip.iw(), clip.ih(), 0xFF02_050E, 0xFF08_152B);
-    draw_starfield(buffer, clip, rect, 78, 101, t, 0.76);
+    // 1. Cosmos profundo con banda nebular tenue y campo estelar
+    clip_vgrad(buffer, clip, clip.x0, clip.y0, clip.iw(), clip.ih(), 0xFF01_040C, 0xFF07_142A);
+    clip_glow(buffer, clip, rect.x + rect.w * 0.68, rect.y + rect.h * 0.34, rect.w * 0.36, 0xFF1E_3A8A, 0.20);
+    draw_starfield(buffer, clip, rect, 92, 101, t, 0.78);
 
-    // 2. Destello solar en el cuadrante superior izquierdo
-    let sun_x = rect.x + rect.w * 0.14;
-    let sun_y = rect.y + rect.h * 0.22;
-    clip_glow(buffer, clip, sun_x, sun_y, rect.h * 0.42, 0xFFFF_B703, 0.52);
+    // 2. Destello solar contenido en el cuadrante superior izquierdo
+    let sun_x = rect.x + rect.w * 0.13;
+    let sun_y = rect.y + rect.h * 0.21;
+    clip_glow(buffer, clip, sun_x, sun_y, rect.h * 0.44, 0xFFFF_B703, 0.46);
     clip_glow(buffer, clip, sun_x, sun_y, rect.h * 0.18, 0xFFFF_F3C4, 0.85);
-    clip_circle(buffer, clip, sun_x, sun_y, rect.h * 0.045, 0xFFFF_FFFF, 0xFFFF_E066, 2.0);
-    // Destello anamórfico horizontal
+    clip_circle(buffer, clip, sun_x, sun_y, rect.h * 0.042, 0xFFFF_FFFF, 0xFFFF_E066, 1.8);
     clip_line(
         buffer,
         clip,
-        sun_x - rect.w * 0.14,
+        sun_x - rect.w * 0.12,
         sun_y,
-        sun_x + rect.w * 0.24,
+        sun_x + rect.w * 0.22,
         sun_y,
-        1.6,
-        0x77FF_F0B0,
+        1.2,
+        0x55FF_F0B0,
     );
 
-    // 3. Planeta Tierra curvado en el horizonte inferior
-    let earth_r = rect.w * 0.88;
+    // 3. Planeta Tierra realista en el horizonte inferior (dispersión Rayleigh + terminador + luces nocturnas)
+    let earth_r = rect.w * 0.90;
     let earth_cx = rect.cx();
     let earth_cy = rect.bottom() + earth_r - rect.h * 0.36;
 
-    // Halo atmosférico azul brillante
-    clip_circle(buffer, clip, earth_cx, earth_cy, earth_r + 7.5, 0x4438_BDF8, 0, 0.0);
-    clip_circle(buffer, clip, earth_cx, earth_cy, earth_r + 3.0, 0x887D_D3FC, 0, 0.0);
-    // Globo oceánico azul
-    clip_circle(buffer, clip, earth_cx, earth_cy, earth_r, 0xFF0E_4D92, 0xFF38_BDF8, 2.5);
-    clip_circle(buffer, clip, earth_cx, earth_cy + 14.0, earth_r * 0.97, 0xFF09_3266, 0, 0.0);
+    // Halo atmosférico multicapa
+    clip_circle(buffer, clip, earth_cx, earth_cy, earth_r + 12.0, 0x2202_84C7, 0, 0.0);
+    clip_circle(buffer, clip, earth_cx, earth_cy, earth_r + 6.5, 0x5538_BDF8, 0, 0.0);
+    clip_circle(buffer, clip, earth_cx, earth_cy, earth_r + 2.5, 0xAA93_C5FD, 0, 0.0);
+    // Océanos profundos con degradado curvo
+    clip_circle(buffer, clip, earth_cx, earth_cy, earth_r, 0xFF0E_4D92, 0xFF7D_D3FC, 2.2);
+    clip_circle(buffer, clip, earth_cx + 28.0, earth_cy + 18.0, earth_r * 0.97, 0xFF07_2B59, 0, 0.0);
 
-    // Continentes estilizados y bandas de nubes sobre el horizonte curvo
-    let cloud_drift = (t * 6.0) % 40.0;
-    let land_specs = [
-        (0.24f32, 0.80f32, 72.0f32, 22.0f32),
-        (0.50f32, 0.74f32, 96.0f32, 26.0f32),
-        (0.76f32, 0.82f32, 78.0f32, 22.0f32),
-    ];
-    for &(fx, fy, rx, ry) in &land_specs {
-        let lx = rect.x + rect.w * fx;
-        let ly = rect.y + rect.h * fy;
-        clip_ellipse(buffer, clip, lx, ly, rx, ry, 0xCC16_6534, 0, 0.0);
-        clip_ellipse(buffer, clip, lx + 8.0, ly - 3.0, rx * 0.6, ry * 0.5, 0xAA22_C55E, 0, 0.0);
+    // Continentes con relieve orgánico poligonal + plataforma costera
+    let lx1 = rect.x + rect.w * 0.24;
+    let ly1 = rect.y + rect.h * 0.80;
+    clip_poly(
+        buffer,
+        clip,
+        &[
+            (lx1 - 58.0, ly1 + 10.0),
+            (lx1 - 36.0, ly1 - 14.0),
+            (lx1 + 8.0, ly1 - 20.0),
+            (lx1 + 52.0, ly1 - 8.0),
+            (lx1 + 42.0, ly1 + 16.0),
+            (lx1 - 16.0, ly1 + 22.0),
+        ],
+        0xCC14_532D,
+    );
+    clip_ellipse(buffer, clip, lx1 + 6.0, ly1 - 4.0, 36.0, 10.0, 0xAA22_C55E, 0, 0.0);
+
+    let lx2 = rect.x + rect.w * 0.56;
+    let ly2 = rect.y + rect.h * 0.74;
+    clip_poly(
+        buffer,
+        clip,
+        &[
+            (lx2 - 74.0, ly2 + 12.0),
+            (lx2 - 44.0, ly2 - 15.0),
+            (lx2 + 14.0, ly2 - 22.0),
+            (lx2 + 70.0, ly2 - 10.0),
+            (lx2 + 54.0, ly2 + 18.0),
+            (lx2 - 18.0, ly2 + 24.0),
+        ],
+        0xCC16_6534,
+    );
+    clip_ellipse(buffer, clip, lx2 - 4.0, ly2 - 5.0, 46.0, 11.0, 0xAA15_803D, 0, 0.0);
+
+    // Terminador día-noche en el lado derecho del planeta + luces doradas de megaciudades
+    clip_circle(
+        buffer,
+        clip,
+        earth_cx + earth_r * 0.34,
+        earth_cy + 14.0,
+        earth_r * 0.94,
+        0x8802_0818,
+        0,
+        0.0,
+    );
+    for city in 0..28 {
+        let s = 710 + city as u32 * 13;
+        let cx_c = rect.x + rect.w * (0.48 + hash_f32(s) * 0.44);
+        let cy_c = rect.y + rect.h * (0.72 + hash_f32(s + 1) * 0.24);
+        if cy_c > rect.y + rect.h * 0.69 {
+            clip_circle(buffer, clip, cx_c, cy_c, 1.3, 0xCCFD_E047, 0, 0.0);
+        }
     }
-    for c in 0..7 {
-        let cx = rect.x + rect.w * (0.08 + c as f32 * 0.14) + cloud_drift * 0.4;
-        let cy = rect.y + rect.h * (0.71 + (c % 3) as f32 * 0.075);
-        clip_ellipse(buffer, clip, cx, cy, 44.0 + (c % 2) as f32 * 18.0, 7.5, 0xBBE0_F2FE, 0, 0.0);
+
+    // Bancos de nubes orgánicos multilobulares en 2 capas sobre la Tierra
+    let cloud_drift = (t * 6.0) % 44.0;
+    for c in 0..8 {
+        let cx_c = rect.x + rect.w * (0.06 + c as f32 * 0.13) + cloud_drift * 0.35;
+        let cy_c = rect.y + rect.h * (0.71 + (c % 3) as f32 * 0.072);
+        let cw = 26.0 + (c % 3) as f32 * 10.0;
+        for (ox, oy, rm, shade) in [
+            (0.0, 2.5, 1.0, 0x4402_0814),
+            (-cw * 0.45, 0.5, 0.65, 0x88E0_F2FE),
+            (0.0, -1.0, 0.90, 0xAAE0_F2FE),
+            (cw * 0.42, 0.8, 0.70, 0x77BA_E6FD),
+        ] {
+            clip_ellipse(buffer, clip, cx_c + ox, cy_c + oy, cw * rm, 5.2 * rm, shade, 0, 0.0);
+        }
     }
 
     // 4. Constelación de satélites orbitales NYX con haces láser carmesí disparando a la Tierra
@@ -1888,7 +2253,6 @@ fn draw_prologue_earth_orbit_fall(buffer: &mut [u32], clip: Clip, rect: Rect, t:
         sat_pos[i] = (sx, sy);
     }
 
-    // Red de enlace orbital carmesí entre satélites
     for i in 0..(sat_count - 1) {
         clip_dashed_line(
             buffer,
@@ -1905,138 +2269,322 @@ fn draw_prologue_earth_orbit_fall(buffer: &mut [u32], clip: Clip, rect: Rect, t:
         );
     }
 
-    // Haces láser carmesí desde los satélites hacia la superficie terrestre
     for (i, &(sx, sy)) in sat_pos.iter().enumerate() {
         let tx = rect.x + rect.w * (0.26 + i as f32 * 0.125);
         let ty = rect.y + rect.h * (0.74 + (i as f32 - 2.0).abs() * 0.045);
         let beam_pulse = 0.72 + 0.28 * (t * 11.0 + i as f32 * 1.7).sin().abs();
 
-        // Haz exterior aditivo / translúcido + núcleo blanco-carmesí
-        clip_line(buffer, clip, sx, sy, tx, ty, 5.0 * beam_pulse, 0x55FF_1133);
-        clip_line(buffer, clip, sx, sy, tx, ty, 2.4 * beam_pulse, 0xEEFF_3344);
+        clip_line(buffer, clip, sx, sy, tx, ty, 5.0 * beam_pulse, 0x44FF_1133);
+        clip_line(buffer, clip, sx, sy, tx, ty, 2.2 * beam_pulse, 0xEEFF_3344);
         clip_line(buffer, clip, sx, sy, tx, ty, 0.9, 0xFFFF_E4E6);
 
-        // Impacto ígneo sobre la superficie de la Tierra
-        clip_glow(buffer, clip, tx, ty, 26.0 * beam_pulse, 0xFFFF_3322, 0.80);
-        clip_circle(buffer, clip, tx, ty, 5.5 * beam_pulse, 0xFFFF_D700, 0xFFFF_3344, 1.8);
-        clip_circle(buffer, clip, tx, ty, 2.4, 0xFFFF_FFFF, 0, 0.0);
+        // Onda expansiva de impacto en las nubes
+        let ring_r = 10.0 + ((t * 1.6 + i as f32 * 0.35) % 1.0) * 16.0;
+        clip_circle(buffer, clip, tx, ty, ring_r, 0, 0x66FF_7733, 1.2);
+        clip_glow(buffer, clip, tx, ty, 28.0 * beam_pulse, 0xFFFF_3322, 0.78);
+        clip_circle(buffer, clip, tx, ty, 5.2 * beam_pulse, 0xFFFF_D700, 0xFFFF_3344, 1.6);
+        clip_circle(buffer, clip, tx, ty, 2.2, 0xFFFF_FFFF, 0, 0.0);
 
-        // Cuerpo del satélite orbital NYX (paneles solares + núcleo rojo)
-        clip_rect_f(buffer, clip, sx - 20.0, sy - 3.5, 13.0, 7.0, 0xFF1E_3A5F);
-        clip_rect_f(buffer, clip, sx + 7.0, sy - 3.5, 13.0, 7.0, 0xFF1E_3A5F);
-        clip_line(buffer, clip, sx - 20.0, sy, sx + 20.0, sy, 0.9, 0xFF64_748B);
-        clip_hex(buffer, clip, sx, sy, 6.5, PI / 6.0, 0xFF1E_293B, 0xFFFF_3344, 1.2);
+        // Satélite NYX metálico con paneles solares en cuadrícula
+        clip_rect_f(buffer, clip, sx - 21.0, sy - 4.0, 14.0, 8.0, 0xFF0F_294A);
+        clip_rect_f(buffer, clip, sx + 7.0, sy - 4.0, 14.0, 8.0, 0xFF0F_294A);
+        clip_line(buffer, clip, sx - 21.0, sy - 4.0, sx - 7.0, sy - 4.0, 0.6, 0xFF38_BDF8);
+        clip_line(buffer, clip, sx + 7.0, sy - 4.0, sx + 21.0, sy - 4.0, 0.6, 0xFF38_BDF8);
+        clip_line(buffer, clip, sx - 21.0, sy, sx + 21.0, sy, 0.9, 0xFF94_A3B8);
+        clip_hex(buffer, clip, sx, sy, 7.0, PI / 6.0, 0xFF1E_293B, 0xFFFF_3344, 1.2);
         clip_circle(buffer, clip, sx, sy, 2.8, 0xFFFF_3344, 0xFFFF_FFFF, 0.7);
         clip_glow(buffer, clip, sx, sy, 14.0, 0xFFFF_2244, 0.55);
     }
 }
 
 fn draw_prologue_ruined_city_attack(buffer: &mut [u32], clip: Clip, rect: Rect, t: f32) {
-    // 1. Cielo nocturno tormentoso púrpura / pizarra con resplandor de incendios en el horizonte
-    let mid_y = (rect.y + rect.h * 0.62).round() as isize;
+    // 1. Cielo nocturno tormentoso con gradiente atmosférico y resplandor de incendios
+    let mid_y = (rect.y + rect.h * 0.58).round() as isize;
     if mid_y > clip.y0 {
-        clip_vgrad(buffer, clip, clip.x0, clip.y0, clip.iw(), (mid_y - clip.y0) as usize, 0xFF0A_0618, 0xFF28_1438);
+        clip_vgrad(buffer, clip, clip.x0, clip.y0, clip.iw(), (mid_y - clip.y0) as usize, 0xFF06_0510, 0xFF23_1129);
     }
     if clip.y1 > mid_y {
-        clip_vgrad(buffer, clip, clip.x0, mid_y, clip.iw(), (clip.y1 - mid_y) as usize, 0xFF28_1438, 0xFF4A_1824);
+        clip_vgrad(buffer, clip, clip.x0, mid_y, clip.iw(), (clip.y1 - mid_y) as usize, 0xFF23_1129, 0xFF5A_1C1A);
     }
 
-    draw_starfield(buffer, clip, rect, 36, 211, t, 0.42);
+    draw_starfield(buffer, clip, rect, 38, 211, t, 0.38);
 
-    // 2. Focos antiaéreos barriendo el cielo desde la ciudad
+    // Resplandor difuso de incendios y colisiones en el horizonte
+    clip_glow(buffer, clip, rect.x + rect.w * 0.28, rect.bottom() - rect.h * 0.18, rect.w * 0.24, 0xFFFF_5500, 0.30);
+    clip_glow(buffer, clip, rect.x + rect.w * 0.74, rect.bottom() - rect.h * 0.16, rect.w * 0.26, 0xFFFF_3311, 0.34);
+
+    // Nubes tormentosas volumétricas oscuras iluminadas por debajo por los incendios
+    for c in 0..8 {
+        let cx_c = rect.x + rect.w * (0.05 + c as f32 * 0.13) + (t * 4.5 + c as f32).sin() * 6.0;
+        let cy_c = rect.y + rect.h * (0.11 + (c % 3) as f32 * 0.05);
+        clip_ellipse(buffer, clip, cx_c, cy_c + 6.0, 68.0, 18.0, 0x447C_2D12, 0, 0.0);
+        clip_ellipse(buffer, clip, cx_c, cy_c, 74.0, 22.0, 0xCC11_0E1E, 0, 0.0);
+    }
+
+    // 2. Focos antiaéreos volumétricos barriendo el cielo desde la ciudad
     for i in 0..4 {
         let bx = rect.x + rect.w * (0.14 + i as f32 * 0.24);
         let by = rect.bottom();
         let sweep = (t * (0.85 + i as f32 * 0.17) + i as f32 * 1.4).sin() * 0.42;
         let tip_x = bx + sweep * rect.w * 0.42;
         let tip_y = rect.y - 8.0;
-        let spread = 24.0;
-        let col = if i % 2 == 0 { 0x2638_BDF8 } else { 0x22FD_E68A };
+        let spread = 26.0;
+        let col = if i % 2 == 0 { 0x2238_BDF8 } else { 0x1EFE_F08A };
         clip_tri(buffer, clip, bx, by, tip_x - spread, tip_y, tip_x + spread, tip_y, col);
-        clip_line(buffer, clip, bx, by, tip_x, tip_y, 1.1, with_alpha(col, 0x55));
+        clip_line(buffer, clip, bx, by, tip_x, tip_y, 1.0, with_alpha(col, 0x48));
     }
 
-    // 3. Skyline lejano de Neo-Nueva York en pizarra-violeta
-    let far_count = 18usize;
+    // 3. Skyline lejano de Neo-Nueva York con cara lateral 2.5D y bruma atmosférica
+    let far_count = 16usize;
     let far_bw = rect.w / far_count as f32;
     for i in 0..far_count {
-        let h_frac = 0.22 + hash_f32(300 + i as u32) * 0.34;
+        let h_frac = 0.24 + hash_f32(300 + i as u32) * 0.34;
         let bh = rect.h * h_frac;
         let bx = rect.x + i as f32 * far_bw;
         let by = rect.bottom() - bh;
-        clip_rect_f(buffer, clip, bx, by, far_bw + 1.0, bh + 2.0, 0xFF1A_152E);
+        let side_w = (far_bw * 0.22).max(4.0);
+        clip_rect_f(buffer, clip, bx, by, far_bw - side_w + 1.0, bh + 2.0, 0xFF1F_172E);
+        clip_rect_f(buffer, clip, bx + far_bw - side_w, by + 4.0, side_w + 1.0, bh + 2.0, 0xFF13_0E1E);
         if i % 4 == 1 {
-            clip_line(buffer, clip, bx + far_bw * 0.5, by, bx + far_bw * 0.5, by - 18.0, 1.0, 0xFF33_284F);
+            clip_line(buffer, clip, bx + far_bw * 0.42, by, bx + far_bw * 0.42, by - 18.0, 1.0, 0xFF47_355E);
         }
     }
 
-    // 4. Cápsulas biomecánicas cayendo con estelas ígneas
-    for p in 0..4 {
-        let phase = (t * 0.38 + p as f32 * 0.27) % 1.0;
-        let px = rect.x + rect.w * (0.16 + p as f32 * 0.22) + phase * 64.0;
-        let py = rect.y + rect.h * (0.08 + phase * 0.54);
-        let tail_x = px - 78.0;
-        let tail_y = py - 56.0;
-
-        clip_line(buffer, clip, tail_x, tail_y, px, py, 6.2, 0x55FF_4500);
-        clip_line(buffer, clip, tail_x + 14.0, tail_y + 10.0, px, py, 3.2, 0xCCFF_A500);
-        clip_line(buffer, clip, tail_x + 30.0, tail_y + 22.0, px, py, 1.3, 0xFFFF_FBEB);
-        clip_glow(buffer, clip, px, py, 24.0, 0xFFFF_5500, 0.72);
-        // Cápsula biomecánica blindada con vena bio-verde/carmesí
-        clip_ellipse(buffer, clip, px, py, 8.0, 5.5, 0xFF1C_1917, 0xFFFF_5500, 1.4);
-        clip_circle(buffer, clip, px + 1.5, py, 2.2, 0xFF39_FF14, 0, 0.0);
+    // 4. Asteroides y meteoros cayendo realistas en 3 planos de profundidad
+    // 4a. Estelas lejanas de reentrada atmosférica con micro-rocas
+    for st in 0..6 {
+        let ph = (t * 0.45 + st as f32 * 0.21) % 1.0;
+        let ax = rect.x + rect.w * (0.08 + st as f32 * 0.17) + ph * 82.0;
+        let ay = rect.y + rect.h * (0.03 + ph * 0.44);
+        clip_line(buffer, clip, ax - 32.0, ay - 22.0, ax, ay, 1.0, 0x55FF_8833);
+        clip_circle(buffer, clip, ax, ay, 2.4, 0xCC4A_3B35, 0xFFFF_B703, 0.7);
     }
 
-    // 5. Drones enemigos descendiendo en formación
+    // 4b. 4 Asteroides principales cragosos y facetados con humo turbulento detrás (la roca va por delante)
+    for p in 0..4 {
+        let phase = (t * 0.34 + p as f32 * 0.26) % 1.0;
+        let px = rect.x + rect.w * (0.13 + p as f32 * 0.23) + phase * 76.0;
+        let py = rect.y + rect.h * (0.11 + phase * 0.48);
+        let dir_x = 0.78f32;
+        let dir_y = 0.62f32;
+        let scale_a = if p == 1 || p == 3 { 1.48 } else { 1.16 };
+        let r = 12.0 * scale_a;
+
+        // Penacho de humo carbón disperso e irregular detrás del meteoro (desplazado atrás de la roca)
+        for sm in 0..7 {
+            let dist = r * 1.4 + sm as f32 * 14.0;
+            let wave = (t * 3.2 + sm as f32 * 1.1 + p as f32).sin() * (2.5 + sm as f32 * 0.7);
+            let sx = px - dir_x * dist + wave;
+            let sy = py - dir_y * dist - sm as f32 * 1.2;
+            let sr = (4.2 + sm as f32 * 2.1) * scale_a;
+            let sa = (88u8).saturating_sub(sm as u8 * 11);
+            let sc = if sm < 2 { 0xFF43_2620 } else { 0xFF20_1E28 };
+            clip_circle(buffer, clip, sx, sy, sr, with_alpha(sc, sa), 0, 0.0);
+        }
+
+        // Pluma de fuego cónica afilada empezando detrás del asteroide (conos de plasma sin puntas romas)
+        let perp_x = -dir_y;
+        let perp_y = dir_x;
+        let flick = (t * 14.0 + p as f32 * 2.3).sin() * 2.2 * scale_a;
+        let bx = px - dir_x * (r * 0.25);
+        let by = py - dir_y * (r * 0.25);
+        let tail_len = 86.0 * scale_a;
+
+        // Cono exterior carmesí-rojo
+        let o_w0 = r * 0.92;
+        let o_w1 = r * 0.48;
+        let o_mx = bx - dir_x * (tail_len * 0.45);
+        let o_my = by - dir_y * (tail_len * 0.45);
+        let o_tip_x = bx - dir_x * tail_len + perp_x * flick;
+        let o_tip_y = by - dir_y * tail_len + perp_y * flick;
+        clip_poly(
+            buffer,
+            clip,
+            &[
+                (bx + perp_x * o_w0, by + perp_y * o_w0),
+                (o_mx + perp_x * o_w1, o_my + perp_y * o_w1),
+                (o_tip_x, o_tip_y),
+                (o_mx - perp_x * o_w1, o_my - perp_y * o_w1),
+                (bx - perp_x * o_w0, by - perp_y * o_w0),
+            ],
+            0x66FF_2A00,
+        );
+
+        // Cono medio naranja
+        let m_len = tail_len * 0.72;
+        let m_w0 = r * 0.62;
+        let m_w1 = r * 0.28;
+        let m_mx = bx - dir_x * (m_len * 0.45);
+        let m_my = by - dir_y * (m_len * 0.45);
+        let m_tip_x = bx - dir_x * m_len - perp_x * (flick * 0.6);
+        let m_tip_y = by - dir_y * m_len - perp_y * (flick * 0.6);
+        clip_poly(
+            buffer,
+            clip,
+            &[
+                (bx + perp_x * m_w0, by + perp_y * m_w0),
+                (m_mx + perp_x * m_w1, m_my + perp_y * m_w1),
+                (m_tip_x, m_tip_y),
+                (m_mx - perp_x * m_w1, m_my - perp_y * m_w1),
+                (bx - perp_x * m_w0, by - perp_y * m_w0),
+            ],
+            0xBBFF_6B00,
+        );
+
+        // Cono interior oro-blanco incandescente
+        let i_len = tail_len * 0.42;
+        let i_w0 = r * 0.34;
+        let i_tip_x = bx - dir_x * i_len;
+        let i_tip_y = by - dir_y * i_len;
+        clip_poly(
+            buffer,
+            clip,
+            &[
+                (bx + perp_x * i_w0, by + perp_y * i_w0),
+                (i_tip_x, i_tip_y),
+                (bx - perp_x * i_w0, by - perp_y * i_w0),
+            ],
+            0xEEFF_D700,
+        );
+
+        // Chispas y fragmentos de roca desprendidos en la estela
+        for sp in 0..5 {
+            let sd = r * 1.1 + sp as f32 * 11.5 + (t * 24.0 + sp as f32).sin().abs() * 7.0;
+            let jx = ((p * 7 + sp * 11) % 11) as f32 - 5.0;
+            let jy = ((p * 5 + sp * 13) % 11) as f32 - 5.0;
+            let spx = px - dir_x * sd + jx;
+            let spy = py - dir_y * sd + jy;
+            let col = if sp % 2 == 0 { 0xFFFF_B703 } else { 0xFFFF_5500 };
+            clip_circle(buffer, clip, spx, spy, 1.3 + (sp % 2) as f32 * 0.6, col, 0, 0.0);
+        }
+
+        // Cuerpo rocoso irregular facetado 3D (múltiples caras de basalto, sombras y cráteres)
+        let rot_a = (t * 0.7 + p as f32 * 1.4).sin() * 0.14;
+        let rock_pts = [
+            (px + 1.05 * r, py + (0.18 + rot_a) * r),
+            (px + 0.74 * r, py + 0.84 * r),
+            (px + 0.10 * r, py + 0.98 * r),
+            (px - 0.64 * r, py + 0.76 * r),
+            (px - 1.04 * r, py + 0.16 * r),
+            (px - 0.86 * r, py - 0.54 * r),
+            (px - 0.24 * r, py - 0.96 * r),
+            (px + 0.46 * r, py - 0.84 * r),
+            (px + 0.92 * r, py - 0.34 * r),
+        ];
+        // Sombra basal oscura del asteroide
+        clip_poly(buffer, clip, &rock_pts, 0xFF28_2022);
+        // Faceta media de roca basáltica
+        clip_poly(
+            buffer,
+            clip,
+            &[
+                rock_pts[0],
+                rock_pts[1],
+                (px + 0.05 * r, py + 0.22 * r),
+                (px - 0.38 * r, py - 0.18 * r),
+                rock_pts[6],
+                rock_pts[7],
+                rock_pts[8],
+            ],
+            0xFF56_4842,
+        );
+        // Faceta iluminada superior/alta por la reentrada y el resplandor de proa
+        clip_poly(
+            buffer,
+            clip,
+            &[
+                rock_pts[7],
+                rock_pts[8],
+                rock_pts[0],
+                (px + 0.28 * r, py - 0.05 * r),
+                (px - 0.12 * r, py - 0.42 * r),
+            ],
+            0xFF8C_7062,
+        );
+        // Cráteres sombreados profundos sobre el asteroide
+        clip_circle(buffer, clip, px - 0.28 * r, py - 0.18 * r, 0.27 * r, 0xFF1A_1416, 0xFF6B_5951, 0.8);
+        clip_circle(buffer, clip, px + 0.18 * r, py + 0.32 * r, 0.21 * r, 0xFF1D_1618, 0xFF63_524B, 0.7);
+        clip_circle(buffer, clip, px + 0.42 * r, py - 0.30 * r, 0.14 * r, 0xFF22_191B, 0xFF78_645B, 0.6);
+
+        // Grietas incandescentes de magma dentro de la roca y fino arco de choque en proa
+        clip_line(buffer, clip, px - 0.05 * r, py + 0.02 * r, px + 0.82 * r, py + 0.32 * r, 1.0, 0xFFFF_5500);
+        clip_line(buffer, clip, px + 0.28 * r, py - 0.25 * r, px + 0.78 * r, py + 0.04 * r, 0.8, 0xFFFF_AA00);
+        clip_glow(buffer, clip, px + dir_x * r * 0.72, py + dir_y * r * 0.72, 16.0 * scale_a, 0xFFFF_6600, 0.56);
+        clip_line(buffer, clip, rock_pts[8].0, rock_pts[8].1, rock_pts[0].0, rock_pts[0].1, 1.5 * scale_a, 0xFFFF_D700);
+        clip_line(buffer, clip, rock_pts[0].0, rock_pts[0].1, rock_pts[1].0, rock_pts[1].1, 1.3 * scale_a, 0xFFFF_FFF0);
+    }
+
+    // 5. Drones enemigos descendiendo en formación sobre las azoteas
     for d in 0..6 {
         let dx = rect.x + rect.w * (0.12 + d as f32 * 0.15) + (t * 1.8 + d as f32).sin() * 10.0;
         let dy = rect.y + rect.h * (0.24 + (d % 3) as f32 * 0.10) + (t * 2.5 + d as f32).cos() * 5.0;
-        // Alas y chasis de dron sintético
-        clip_tri(buffer, clip, dx - 14.0, dy - 3.0, dx + 14.0, dy - 3.0, dx, dy + 6.0, 0xFF1E_293B);
-        clip_line(buffer, clip, dx - 15.0, dy - 3.0, dx + 15.0, dy - 3.0, 1.2, 0xFF64_748B);
-        clip_circle(buffer, clip, dx, dy, 2.4, 0xFFFF_2244, 0xFFFF_FFFF, 0.5);
-        clip_glow(buffer, clip, dx, dy, 10.0, 0xFFFF_2244, 0.5);
+        clip_tri(buffer, clip, dx - 14.0, dy - 3.0, dx + 14.0, dy - 3.0, dx, dy + 6.0, 0xFF14_1E30);
+        clip_line(buffer, clip, dx - 15.0, dy - 3.0, dx + 15.0, dy - 3.0, 1.1, 0xFF64_748B);
+        clip_circle(buffer, clip, dx, dy, 2.3, 0xFFFF_2244, 0xFFFF_FFFF, 0.5);
+        clip_glow(buffer, clip, dx, dy, 10.0, 0xFFFF_2244, 0.48);
     }
 
-    // 6. Skyline frontal de Neo-Nueva York con edificios humeantes y grietas en llamas
-    let near_count = 13usize;
+    // 6. Skyline frontal 2.5D de Neo-Nueva York con cara lateral en sombra, cornisas, humo y fuego
+    let near_count = 12usize;
     let bw = rect.w / near_count as f32;
     for i in 0..near_count {
         let seed = 420 + i as u32 * 13;
-        let h_frac = 0.18 + hash_f32(seed) * 0.34;
+        let h_frac = 0.19 + hash_f32(seed) * 0.34;
         let bh = rect.h * h_frac;
         let bx = rect.x + i as f32 * bw;
         let by = rect.bottom() - bh;
-        clip_rect_f(buffer, clip, bx + 1.0, by, bw - 2.0, bh + 2.0, 0xFF0D_101E);
-        clip_rect_f(buffer, clip, bx + 1.0, by, bw - 2.0, 2.0, 0xFF28_2F47);
+        let side_w = (bw * 0.24).max(6.0);
+        let front_w = (bw - side_w - 2.0).max(8.0);
 
-        // Ventanas rotas iluminadas
-        let rows = ((bh - 12.0) / 11.0).max(1.0) as usize;
-        for r in 0..rows.min(7) {
-            for c in 0..3 {
-                if hash_u32(seed + r as u32 * 7 + c as u32) % 4 == 0 {
-                    let wx = bx + 6.0 + c as f32 * ((bw - 14.0) / 3.0);
-                    let wy = by + 7.0 + r as f32 * 10.0;
-                    let wcol = if (r + c) % 3 == 0 { 0xCCFF_6B00 } else { 0x99FE_F08A };
-                    clip_rect_f(buffer, clip, wx, wy, 4.0, 5.0, wcol);
-                }
+        // Fachada frontal iluminada sutilmente + pared lateral en sombra 2.5D
+        clip_rect_f(buffer, clip, bx + 1.0, by, front_w, bh + 2.0, 0xFF12_182B);
+        clip_rect_f(buffer, clip, bx + 1.0 + front_w, by + 4.0, side_w, bh + 2.0, 0xFF08_0B15);
+        // Cornisa superior biselada y borde roto en edificios dañados
+        clip_rect_f(buffer, clip, bx, by, front_w + 2.0, 3.0, 0xFF33_4155);
+        if i % 3 == 1 {
+            // Vigas de hormigón/acero rotas en azotea
+            clip_line(buffer, clip, bx + 6.0, by, bx + 4.0, by - 11.0, 0.9, 0xFF47_5569);
+            clip_line(buffer, clip, bx + front_w * 0.65, by, bx + front_w * 0.72, by - 14.0, 0.9, 0xFF47_5569);
+        } else if i % 4 == 0 {
+            // Tanque de agua en azotea 2.5D
+            clip_rect_f(buffer, clip, bx + 8.0, by - 12.0, 10.0, 9.0, 0xFF28_3548);
+            clip_line(buffer, clip, bx + 10.0, by - 3.0, bx + 10.0, by, 0.8, 0xFF1E_293B);
+            clip_line(buffer, clip, bx + 16.0, by - 3.0, bx + 16.0, by, 0.8, 0xFF1E_293B);
+        }
+
+        // Ventanas realistas con brillo de incendios o cristales oscuros rotos
+        let rows = ((bh - 14.0) / 11.0).max(1.0) as usize;
+        for r_w in 0..rows.min(7) {
+            for c_w in 0..3 {
+                let hval = hash_u32(seed + r_w as u32 * 7 + c_w as u32) % 6;
+                let wx = bx + 5.0 + c_w as f32 * ((front_w - 10.0) / 3.0);
+                let wy = by + 7.0 + r_w as f32 * 10.0;
+                let wcol = match hval {
+                    0 => 0xCCFF_6B00,
+                    1 => 0x99FE_F08A,
+                    2 => 0x6638_BDF8,
+                    _ => 0xFF09_0D18,
+                };
+                clip_rect_f(buffer, clip, wx, wy, 3.8, 5.2, wcol);
             }
         }
 
-        // Humo y fuego saliendo de edificios dañados
+        // Humo multicapa y llamas en edificios incendiados
         if i % 3 == 1 {
-            let fire_x = bx + bw * 0.5;
-            let fire_y = by + 3.0;
-            for sm in 0..4 {
-                let rise = (t * 18.0 + sm as f32 * 14.0).rem_euclid(52.0);
-                let sx = fire_x + rise * 0.25 + (t * 2.0 + sm as f32).sin() * 4.0;
+            let fire_x = bx + front_w * 0.5;
+            let fire_y = by + 2.0;
+            for sm in 0..5 {
+                let rise = (t * 16.0 + sm as f32 * 12.0).rem_euclid(58.0);
+                let sx = fire_x + rise * 0.28 + (t * 2.2 + sm as f32).sin() * 4.5;
                 let sy = fire_y - rise;
-                let sr = 7.0 + rise * 0.22;
-                let sa = ((1.0 - rise / 54.0) * 120.0).max(12.0) as u8;
-                clip_circle(buffer, clip, sx, sy, sr, with_alpha(0xFF1F_1B2C, sa), 0, 0.0);
+                let sr = 6.5 + rise * 0.25;
+                let sa = ((1.0 - rise / 60.0) * 135.0).max(14.0) as u8;
+                let sc = if rise < 16.0 { 0xFF3A_2022 } else { 0xFF1A_1824 };
+                clip_circle(buffer, clip, sx, sy, sr, with_alpha(sc, sa), 0, 0.0);
             }
-            clip_glow(buffer, clip, fire_x, fire_y, 24.0, 0xFFFF_4500, 0.65);
-            clip_circle(buffer, clip, fire_x, fire_y, 4.5, 0xFFFF_B703, 0xFFFF_3300, 1.5);
+            clip_glow(buffer, clip, fire_x, fire_y, 26.0, 0xFFFF_4500, 0.70);
+            clip_circle(buffer, clip, fire_x, fire_y, 4.8, 0xFFFF_B703, 0xFFFF_3300, 1.4);
+            clip_circle(buffer, clip, fire_x - 1.0, fire_y - 1.5, 2.2, 0xFFFF_FBEB, 0, 0.0);
         }
     }
 }
@@ -2137,25 +2685,52 @@ fn draw_prologue_nyx_awakening(buffer: &mut [u32], clip: Clip, rect: Rect, t: f3
     let wave_a = ((1.0 - wave_t) * 140.0) as u8;
     clip_circle(buffer, clip, cx, cy, wave_r, 0, with_alpha(0xFFFF_3344, wave_a), 1.6);
 
-    // Dibujar los 8 nodos hexagonales por encima de los enlaces
+    // Dibujar los 8 nodos hexagonales con esfera planetaria sombreada interior
     for (i, &(nx, ny, pcol)) in nodes.iter().enumerate() {
-        let nr = (rect.h * 0.058).clamp(10.0, 18.0);
+        let nr = (rect.h * 0.062).clamp(10.0, 18.0);
         clip_hex(buffer, clip, nx, ny, nr, t * 0.5 + i as f32, 0xEE0E_1326, pcol, 1.8);
-        clip_circle(buffer, clip, nx, ny, nr * 0.38, pcol, 0xFFFF_FFFF, 0.7);
+        clip_circle(buffer, clip, nx, ny, nr * 0.44, pcol, 0xFFFF_FFFF, 0.6);
+        clip_circle(buffer, clip, nx + nr * 0.14, ny + nr * 0.14, nr * 0.36, 0x6604_0814, 0, 0.0);
         clip_glow(buffer, clip, nx, ny, nr * 1.7, pcol, 0.42);
     }
 }
 
 fn draw_prologue_exo_squad_launch(buffer: &mut [u32], clip: Clip, rect: Rect, t: f32) {
-    // 1. Cielo de tormenta eléctrica
-    clip_vgrad(buffer, clip, clip.x0, clip.y0, clip.iw(), clip.ih(), 0xFF04_0916, 0xFF15_2847);
+    // 1. Cielo de tormenta eléctrica sobre base orbital 2.5D con reflejos y lluvia
+    clip_vgrad(buffer, clip, clip.x0, clip.y0, clip.iw(), clip.ih(), 0xFF03_0814, 0xFF14_2542);
 
-    // Nubes tormentosas oscuras arriba
+    // Silueta montañosa y torres de lanzamiento lejanas en el horizonte
+    for t_i in 0..8 {
+        let tx = rect.x + rect.w * (0.04 + t_i as f32 * 0.13);
+        let th = rect.h * (0.16 + ((t_i * 29) % 14) as f32 * 0.014);
+        clip_rect_f(buffer, clip, tx, rect.bottom() - th, 26.0, th, 0xFF0A_1326);
+        clip_rect_f(buffer, clip, tx + 26.0, rect.bottom() - th + 4.0, 9.0, th, 0xFF06_0C19);
+        clip_line(buffer, clip, tx + 13.0, rect.bottom() - th, tx + 13.0, rect.bottom() - th - 14.0, 0.9, 0xFF1E_293B);
+        clip_circle(buffer, clip, tx + 13.0, rect.bottom() - th - 15.0, 1.5, 0xFFFF_3344, 0, 0.0);
+    }
+
+    // Nubes tormentosas oscuras con bordes iluminados por relámpagos
     for c in 0..9 {
         let cx = rect.x + rect.w * (0.04 + c as f32 * 0.12) + (t * 8.0 + c as f32).sin() * 6.0;
         let cy = rect.y + rect.h * (0.10 + (c % 3) as f32 * 0.05);
+        clip_ellipse(buffer, clip, cx + 10.0, cy + 9.0, 62.0, 16.0, 0x5522_3A62, 0, 0.0);
         clip_ellipse(buffer, clip, cx, cy, 78.0, 26.0, 0xCC0D_162B, 0, 0.0);
-        clip_ellipse(buffer, clip, cx + 12.0, cy + 8.0, 56.0, 18.0, 0xAA18_2542, 0, 0.0);
+    }
+
+    // Focos del hangar barriendo el cielo lluvioso
+    for s_i in 0..2 {
+        let sx = rect.x + rect.w * (0.14 + s_i as f32 * 0.24);
+        let sy = rect.bottom() - 8.0;
+        let tip = sx + (t * 0.9 + s_i as f32 * 2.0).sin() * 90.0 + 70.0;
+        clip_tri(buffer, clip, sx, sy, tip - 28.0, rect.y, tip + 28.0, rect.y, 0x1E38_BDF8);
+    }
+
+    // Lluvia diagonal atmosférica
+    for r_i in 0..28 {
+        let ph = (t * 1.6 + r_i as f32 * 0.17) % 1.0;
+        let rx = rect.x + hash_f32(680 + r_i as u32) * rect.w;
+        let ry = rect.y + ph * rect.h;
+        clip_line(buffer, clip, rx, ry, rx - 8.0, ry + 14.0, 0.6, 0x3893_C5FD);
     }
 
     // Relámpagos bifurcados eléctricos en la tormenta
@@ -2178,10 +2753,10 @@ fn draw_prologue_exo_squad_launch(buffer: &mut [u32], clip: Clip, rect: Rect, t:
             x0 = x1;
             y0 = y1;
         }
-        clip_glow(buffer, clip, bx_start, rect.y + rect.h * 0.24, 54.0, 0xFF38_BDF8, 0.22 + flash * 0.35);
+        clip_glow(buffer, clip, bx_start, rect.y + rect.h * 0.24, 58.0, 0xFF38_BDF8, 0.22 + flash * 0.35);
     }
 
-    // 2. Hangar y rampa de lanzamiento diagonal en la base inferior izquierda
+    // 2. Hangar y rampa metálica húmeda en perspectiva 2.5D con reflejo de balizas
     clip_quad(
         buffer,
         clip,
@@ -2191,9 +2766,20 @@ fn draw_prologue_exo_squad_launch(buffer: &mut [u32], clip: Clip, rect: Rect, t:
             (rect.x + rect.w * 0.56, rect.bottom() + 2.0),
             (rect.x, rect.bottom() + 2.0),
         ],
-        0xFF11_1827,
+        0xFF14_1E2E,
     );
-    // Vigas de hangar y franja amarilla-negra de seguridad
+    clip_quad(
+        buffer,
+        clip,
+        [
+            (rect.x, rect.bottom() - rect.h * 0.14),
+            (rect.x + rect.w * 0.56, rect.bottom() + 2.0),
+            (rect.x + rect.w * 0.56, rect.bottom() + 2.0),
+            (rect.x, rect.bottom() + 2.0),
+        ],
+        0xFF0A_101B,
+    );
+    // Franja amarilla de seguridad y junturas de cubierta metálica
     clip_line(
         buffer,
         clip,
@@ -2208,14 +2794,16 @@ fn draw_prologue_exo_squad_launch(buffer: &mut [u32], clip: Clip, rect: Rect, t:
         let sx = rect.x + 12.0 + st as f32 * 26.0;
         let sy = rect.bottom() - rect.h * 0.22 + st as f32 * 5.0;
         clip_rect_f(buffer, clip, sx, sy, 12.0, 4.0, 0xCCFF_D700);
+        clip_line(buffer, clip, sx, sy + 6.0, sx - 12.0, rect.bottom(), 0.7, 0x4433_4155);
     }
-    // Luces guía de pista cian
+    // Luces guía de pista cian con reflejo húmedo vertical en cubierta
     for l in 0..5 {
         let lx = rect.x + rect.w * (0.06 + l as f32 * 0.10);
         let ly = rect.bottom() - rect.h * (0.20 - l as f32 * 0.032);
         let blink = ((t * 5.0 - l as f32 * 0.8).sin() * 0.5 + 0.5).clamp(0.2, 1.0);
+        clip_line(buffer, clip, lx, ly, lx, ly + 18.0, 1.4, with_alpha(0xFF00_E5FF, (80.0 * blink) as u8));
         clip_circle(buffer, clip, lx, ly, 3.2, Renderer::lerp_color(0xFF0E_3A52, 0xFF00_E5FF, blink), 0, 0.0);
-        clip_glow(buffer, clip, lx, ly, 14.0, 0xFF00_E5FF, 0.45 * blink);
+        clip_glow(buffer, clip, lx, ly, 16.0, 0xFF00_E5FF, 0.48 * blink);
     }
 
     // 3. Los 4 Exo-Comandos despegando en formación diagonal hacia la tormenta
@@ -2654,29 +3242,8 @@ impl Renderer {
             return;
         };
         match portrait {
-            PortraitId::Mara => {
-                draw_portrait_sigourney(buffer,clip,rect,anim_time,speaking);
-                let w=rect.w;
-                let x=rect.cx();
-                let y=rect.y+w*0.27;
-                // Casco de rescate, visera ámbar y lámpara frontal.
-                clip_ellipse(buffer,clip,x,y,w*0.34,w*0.22,0xff90450d,0xffffb703,1.5);
-                clip_rect_f(buffer,clip,x-w*0.41,y,w*0.82,w*0.09,0xfffbc12c);
-                clip_circle(buffer,clip,x,y-w*0.07,w*0.085,0xffedffff,0xff374151,2.);
-                clip_line(buffer,clip,x+w*0.32,y,x+w*0.32,y+w*0.30,w*0.034,0xffbc6812);
-            }
-            PortraitId::Eco => {
-                let (x,y,r)=(rect.cx(),rect.cy(),rect.w*0.40);
-                clip_rect(buffer,clip,clip.x0,clip.y0,clip.iw(),clip.ih(),0xff041e24);
-                for i in 0..6 {
-                    clip_hex(buffer,clip,x,y,r*(1.-i as f32*0.105),anim_time*0.5+i as f32*0.24,0x1800ffbb,0x8855ffce,1.);
-                }
-                for i in -7..=7 {
-                    let px=x+i as f32*r/11.;
-                    let a=if speaking { 2.+r*0.29*(anim_time*16.+i as f32).sin().abs() } else {1.};
-                    clip_line(buffer,clip,px,y-a,px,y+a,1.,0xffefffff);
-                }
-            }
+            PortraitId::Mara => draw_portrait_mara(buffer, clip, rect, anim_time, speaking),
+            PortraitId::Eco => draw_portrait_eco(buffer, clip, rect, anim_time, speaking),
             PortraitId::Arnold => draw_portrait_arnold(buffer, clip, rect, anim_time, speaking),
             PortraitId::Sigourney => draw_portrait_sigourney(buffer, clip, rect, anim_time, speaking),
             PortraitId::Jax => draw_portrait_jax(buffer, clip, rect, anim_time, speaking),

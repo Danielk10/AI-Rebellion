@@ -1469,6 +1469,7 @@ impl Game {
 
                         for e in self.enemies.iter() {
                             if !e.active
+                                || e.is_allied()
                                 || e.x < -20.0
                                 || e.x > w_f + 60.0
                                 || e.y < -20.0
@@ -1529,15 +1530,125 @@ impl Game {
             }
         }
 
-        // 5. Actualizar enemigos comunes con desplazamiento lineal continuo 2D
+        // 5. Actualizar enemigos comunes, aliados hackeados y parásitos adheridos
         let scroll_vx = self.level_manager.scroll_vx;
         let scroll_vy = self.level_manager.scroll_vy;
         let current_phase = self.level_manager.current_phase;
+
+        let hostile_positions: Vec<(f32, f32)> = self
+            .enemies
+            .iter()
+            .filter(|e| {
+                e.active
+                    && !e.is_allied()
+                    && e.latched_player.is_none()
+                    && e.x > 0.0
+                    && e.x < w_f
+                    && e.y > 0.0
+                    && e.y < h_f
+            })
+            .map(|e| (e.x, e.y))
+            .collect();
+        let boss_target = if self.state == GameState::BossBattle {
+            self.boss
+                .as_ref()
+                .filter(|b| b.active && !b.defeated)
+                .map(|b| (b.x, b.y))
+        } else {
+            None
+        };
+
+        let mut drained_deaths: Vec<(f32, f32)> = Vec::new();
+        let mut shake_pop_fx: Vec<(f32, f32)> = Vec::new();
 
         for e in self.enemies.iter_mut() {
             if !e.active {
                 continue;
             }
+            // 5a. Unidad IA hackeada luchando temporalmente a favor del jugador
+            if e.is_allied() {
+                let (ox, oy) = self
+                    .players
+                    .get(e.allied_owner as usize)
+                    .filter(|p| p.active)
+                    .map_or((p_x, p_y), |p| (p.x, p.y));
+                let mut best_target = boss_target;
+                let mut best_d2 = best_target
+                    .map_or(f32::MAX, |(tx, ty)| (tx - e.x).powi(2) + (ty - e.y).powi(2));
+                for &(hx, hy) in &hostile_positions {
+                    let d2 = (hx - e.x).powi(2) + (hy - e.y).powi(2);
+                    if d2 < best_d2 {
+                        best_d2 = d2;
+                        best_target = Some((hx, hy));
+                    }
+                }
+                let expired = e.update_allied(
+                    dt,
+                    ox,
+                    oy,
+                    best_target,
+                    w_f,
+                    h_f,
+                    &mut self.bullets,
+                );
+                if expired {
+                    self.renderer.add_explosion(e.x, e.y, 10, 0xFF00FFAA);
+                }
+                continue;
+            }
+
+            // 5b. Parásito adherido al exotraje robando vida y energía temporalmente
+            if let Some(p_idx) = e.latched_player {
+                let mut detach_now = false;
+                let mut killed_by_flip = false;
+                if let Some(p) = self.players.get_mut(p_idx) {
+                    if !p.active || p.invulnerable_timer > 0.0 {
+                        detach_now = true;
+                    } else {
+                        e.time_alive += dt;
+                        e.latch_timer -= dt;
+                        e.x = p.x + e.latch_offset.0 + (e.time_alive * 22.0).sin() * 2.2;
+                        e.y = p.y + e.latch_offset.1 + (e.time_alive * 19.0).cos() * 2.2;
+                        e.aim_angle = (p.y - e.y).atan2(p.x - e.x);
+                        e.heading = e.aim_angle;
+
+                        let died = p.drain_by_parasite(8.5 * dt, 26.0 * dt);
+                        if died {
+                            drained_deaths.push((p.x, p.y));
+                            detach_now = true;
+                        } else {
+                            // Sacudirse rápido o girar 180° suelta inmediatamente al parásito
+                            let move_spd =
+                                (p.measured_vx * p.measured_vx + p.measured_vy * p.measured_vy)
+                                    .sqrt();
+                            if move_spd > 250.0 {
+                                e.latch_timer -= dt * 3.4;
+                            }
+                            if p.facing_scale.abs() < 0.35 {
+                                killed_by_flip = true;
+                            }
+                        }
+                        if e.latch_timer <= 0.0 {
+                            detach_now = true;
+                        }
+                    }
+                } else {
+                    detach_now = true;
+                }
+
+                if killed_by_flip {
+                    e.active = false;
+                    e.latched_player = None;
+                    shake_pop_fx.push((e.x, e.y));
+                } else if detach_now {
+                    e.latched_player = None;
+                    e.is_parasite = false;
+                    e.vx = -220.0;
+                    e.vy = -110.0;
+                }
+                continue;
+            }
+
             if e.is_anchored() {
                 e.x -= scroll_vx * dt;
                 e.y -= scroll_vy * dt;
@@ -1572,12 +1683,20 @@ impl Game {
             }
             e.update(dt, p_x, p_y, w_f, h_f, &mut self.bullets);
         }
+        for (px, py) in drained_deaths {
+            self.renderer.add_explosion(px, py, 24, 0xFFFF2288);
+            self.play_sfx_panned(SoundEffect::PlayerDeath, px);
+        }
+        for (sx, sy) in shake_pop_fx {
+            self.renderer.add_explosion(sx, sy, 12, 0xFF00FFFF);
+            self.play_sfx_panned(SoundEffect::Explosion, sx);
+        }
         // Márgenes ampliados para no eliminar enemigos recién spawneados en su primer frame
         self.enemies.retain(|e| {
             e.active && e.x >= -190.0 && e.x <= w_f + 220.0 && e.y >= -210.0 && e.y <= h_f + 210.0
         });
 
-        // 6. Suministro periódico directo
+        // 6. Suministro periódico directo coordinado (sin saturar ni apilar power-ups)
         if !self.level_manager.boss_spawned {
             self.item_supply_timer -= dt;
             if self.item_supply_timer <= 0.0 {
@@ -1585,7 +1704,7 @@ impl Game {
                     + self.level_manager.current_stage as f32 * 1.7)
                     .sin();
                 let lane = 0.49 + wave * 0.23;
-                self.item_supply_timer = 13.5 + wave * 2.;
+                self.item_supply_timer = 19.0 + wave * 2.5;
                 let item_type = self.level_manager.next_stage_item();
                 let phase = self.level_manager.current_phase;
                 let mut item = match phase {
@@ -1653,14 +1772,30 @@ impl Game {
             }
         }
 
+        let mut allied_count = self
+            .enemies
+            .iter()
+            .filter(|e| e.active && e.is_allied())
+            .count();
+        let mut emp_hacked = 0usize;
+
         for e in self.enemies.iter_mut() {
-            if !e.active {
+            if !e.active || e.is_allied() {
+                continue;
+            }
+            // EMP hackea hasta 2 enemigos hackeables cercanos en lugar de destruirlos
+            if e.hackable && emp_hacked < 2 && allied_count < 3 {
+                e.convert_to_allied(local_id as u8, 13.0);
+                allied_count += 1;
+                emp_hacked += 1;
+                self.renderer.add_explosion(e.x, e.y, 14, 0xFF00FFAA);
                 continue;
             }
             e.health -= 300.0;
             e.hit_flash = 1.0;
             if e.health <= 0.0 {
                 e.active = false;
+                e.latched_player = None;
                 let pts = e.score_value;
                 self.total_score = self.total_score.saturating_add(pts);
                 if let Some(lp) = self.players.get_mut(local_id) {
@@ -1670,12 +1805,33 @@ impl Game {
                 if e.enemy_type == EnemyType::ItemCarrier {
                     self.items
                         .push(Self::create_carrier_drop(e.x, e.y, e.item_drop));
+                    self.item_supply_timer = self.item_supply_timer.max(12.0);
                 } else {
                     self.kill_count += 1;
                     self.mission.kills = self.kill_count;
-                    if self.kill_count % 9 == 0 {
+                    if self.kill_count % 11 == 0 {
                         let item_type = self.level_manager.next_stage_item();
                         self.items.push(Item::new(e.x, e.y, item_type));
+                        self.item_supply_timer = self.item_supply_timer.max(12.0);
+                    }
+                }
+            }
+        }
+        if emp_hacked > 0 {
+            self.show_notice("IA HACKEADA POR EMP — APOYO ALIADO", 0xFF00FFAA);
+        }
+
+        for nest in self.level_manager.swarm_nests.iter_mut() {
+            if nest.active {
+                nest.health -= 220.0;
+                nest.hit_flash = 1.0;
+                if nest.health <= 0.0 {
+                    nest.active = false;
+                    self.mission.structures += 1;
+                    self.renderer.add_explosion(nest.x, nest.y, 20, 0xFFFF8800);
+                    self.total_score = self.total_score.saturating_add(400);
+                    if let Some(lp) = self.players.get_mut(local_id) {
+                        lp.score = lp.score.saturating_add(400);
                     }
                 }
             }
@@ -1759,8 +1915,14 @@ impl Game {
             }
         }
 
-        // B. Colisión: Proyectiles vs Enemigos, Boss, Obstáculos del Escenario y Jugadores
+        // B. Colisión: Proyectiles vs Enemigos, Cuevas de Enjambre, Boss, Obstáculos y Jugadores
         let mut death_burst_queue: Vec<Bullet> = Vec::new();
+        let mut allied_count = self
+            .enemies
+            .iter()
+            .filter(|e| e.active && e.is_allied())
+            .count();
+        let mut hack_notice = false;
 
         for b in self.bullets.iter_mut() {
             if !b.active {
@@ -1769,9 +1931,10 @@ impl Game {
 
             match b.owner {
                 BulletOwner::Player(pid) | BulletOwner::Satellite(pid) => {
-                    // 1. Contra enemigos comunes visibles en pantalla
+                    // 1. Contra enemigos comunes hostiles visibles en pantalla (nunca fuego amigo a aliados)
                     for e in self.enemies.iter_mut() {
                         if !e.active
+                            || e.is_allied()
                             || e.x < -25.0
                             || e.x > w_f + 25.0
                             || e.y < -25.0
@@ -1808,35 +1971,60 @@ impl Game {
                             self.renderer.add_explosion(b.x, b.y, 4, 0xFFFFFF00);
 
                             if e.health <= 0.0 {
-                                e.active = false;
                                 let pts = e.score_value;
                                 self.total_score = self.total_score.saturating_add(pts);
                                 if let Some(pl) = self.players.get_mut(pid as usize) {
                                     pl.score = pl.score.saturating_add(pts);
                                 }
-                                self.renderer.add_explosion(e.x, e.y, 14, 0xFFFF4500);
-                                Self::trigger_sfx_panned(
-                                    &audio,
-                                    SoundEffect::Explosion,
-                                    e.x,
-                                    screen_width,
-                                );
 
-                                // Esporas de muerte (p.ej. AbadoxOrbitalCell)
-                                death_burst_queue.extend(e.death_burst_bullets());
-
-                                if e.enemy_type == EnemyType::ItemCarrier {
-                                    self.items.push(Self::create_carrier_drop(
-                                        e.x,
-                                        e.y,
-                                        e.item_drop,
-                                    ));
-                                } else {
+                                if e.hackable
+                                    && allied_count < 3
+                                    && e.enemy_type != EnemyType::ItemCarrier
+                                {
+                                    // Unidad IA hackeada al ser derrotada: reinicia como aliado temporal
                                     self.kill_count += 1;
                                     self.mission.kills = self.kill_count;
-                                    if self.kill_count % 9 == 0 {
-                                        let item_type = self.level_manager.next_stage_item();
-                                        self.items.push(Item::new(e.x, e.y, item_type));
+                                    e.convert_to_allied(pid, 11.5);
+                                    allied_count += 1;
+                                    hack_notice = true;
+                                    self.renderer.add_explosion(e.x, e.y, 14, 0xFF00FFAA);
+                                    Self::trigger_sfx_panned(
+                                        &audio,
+                                        SoundEffect::PowerUp,
+                                        e.x,
+                                        screen_width,
+                                    );
+                                } else {
+                                    e.active = false;
+                                    e.latched_player = None;
+                                    self.renderer.add_explosion(e.x, e.y, 14, 0xFFFF4500);
+                                    Self::trigger_sfx_panned(
+                                        &audio,
+                                        SoundEffect::Explosion,
+                                        e.x,
+                                        screen_width,
+                                    );
+
+                                    // Esporas de muerte (p.ej. AbadoxOrbitalCell)
+                                    death_burst_queue.extend(e.death_burst_bullets());
+
+                                    if e.enemy_type == EnemyType::ItemCarrier {
+                                        self.items.push(Self::create_carrier_drop(
+                                            e.x,
+                                            e.y,
+                                            e.item_drop,
+                                        ));
+                                        self.item_supply_timer =
+                                            self.item_supply_timer.max(12.0);
+                                    } else {
+                                        self.kill_count += 1;
+                                        self.mission.kills = self.kill_count;
+                                        if self.kill_count % 11 == 0 {
+                                            let item_type = self.level_manager.next_stage_item();
+                                            self.items.push(Item::new(e.x, e.y, item_type));
+                                            self.item_supply_timer =
+                                                self.item_supply_timer.max(12.0);
+                                        }
                                     }
                                 }
                             } else {
@@ -1849,6 +2037,52 @@ impl Game {
                             }
                             if !b.active {
                                 break;
+                            }
+                        }
+                    }
+
+                    // 1b. Contra cuevas/brechas de enjambre IA (pueden sellarse con disparos)
+                    if b.active {
+                        for nest in self.level_manager.swarm_nests.iter_mut() {
+                            if !nest.active {
+                                continue;
+                            }
+                            let dx = b.x - nest.x;
+                            let dy = b.y - nest.y;
+                            let hr = b.radius + nest.radius;
+                            if dx * dx + dy * dy < hr * hr {
+                                if b.pierce_count > 0 {
+                                    b.pierce_count -= 1;
+                                } else {
+                                    b.active = false;
+                                }
+                                nest.health -= b.damage;
+                                nest.hit_flash = 1.0;
+                                if nest.health <= 0.0 {
+                                    nest.active = false;
+                                    self.mission.structures += 1;
+                                    self.total_score = self.total_score.saturating_add(400);
+                                    if let Some(pl) = self.players.get_mut(pid as usize) {
+                                        pl.score = pl.score.saturating_add(400);
+                                    }
+                                    self.renderer.add_explosion(nest.x, nest.y, 18, 0xFFFF6600);
+                                    Self::trigger_sfx_panned(
+                                        &audio,
+                                        SoundEffect::Explosion,
+                                        nest.x,
+                                        screen_width,
+                                    );
+                                } else {
+                                    Self::trigger_sfx_panned(
+                                        &audio,
+                                        SoundEffect::MetalClang,
+                                        nest.x,
+                                        screen_width,
+                                    );
+                                }
+                                if !b.active {
+                                    break;
+                                }
                             }
                         }
                     }
@@ -1912,6 +2146,31 @@ impl Game {
                     }
                 }
                 BulletOwner::Enemy | BulletOwner::Boss => {
+                    // Fuego enemigo puede dañar a unidades aliadas hackeadas (absorben fuego)
+                    let mut hit_ally = false;
+                    for e in self.enemies.iter_mut() {
+                        if !e.active || !e.is_allied() {
+                            continue;
+                        }
+                        let dx = b.x - e.x;
+                        let dy = b.y - e.y;
+                        let hr = b.radius + e.radius;
+                        if dx * dx + dy * dy < hr * hr {
+                            b.active = false;
+                            e.health -= b.damage;
+                            e.hit_flash = 0.8;
+                            if e.health <= 0.0 {
+                                e.active = false;
+                                self.renderer.add_explosion(e.x, e.y, 10, 0xFF00FFAA);
+                            }
+                            hit_ally = true;
+                            break;
+                        }
+                    }
+                    if hit_ally {
+                        continue;
+                    }
+
                     // Contra Jugador o sus Satélites
                     for p in self.players.iter_mut() {
                         if !p.active || p.invulnerable_timer > 0.0 {
@@ -2036,19 +2295,66 @@ impl Game {
         if !death_burst_queue.is_empty() {
             self.bullets.extend(death_burst_queue);
         }
+        if hack_notice {
+            self.show_notice("IA HACKEADA — APOYO ALIADO", 0xFF00FFAA);
+        }
 
-        // C. Colisión física Jugador vs Enemigos (contacto directo como en Final Mission)
+        // C. Colisión física Jugador vs Enemigos (adhesión de parásitos o contacto directo)
         let mut contact_burst_queue: Vec<Bullet> = Vec::new();
-        for p in self.players.iter_mut() {
+        let mut parasite_notice = false;
+        let mut latched_per_player = [0usize; 4];
+        for e in self.enemies.iter() {
+            if e.active {
+                if let Some(idx) = e.latched_player {
+                    if idx < 4 {
+                        latched_per_player[idx] += 1;
+                    }
+                }
+            }
+        }
+
+        for (p_idx, p) in self.players.iter_mut().enumerate() {
             if !p.active || p.invulnerable_timer > 0.0 {
                 continue;
             }
             for e in self.enemies.iter_mut() {
-                if !e.active {
+                if !e.active || e.is_allied() || e.latched_player.is_some() {
                     continue;
                 }
                 let dist = ((p.x - e.x).powi(2) + (p.y - e.y).powi(2)).sqrt();
                 if dist < (e.radius + 16.0) {
+                    if e.is_parasite && p_idx < 4 && latched_per_player[p_idx] < 2 {
+                        // Parásito se adhiere al personaje robando vida y energía temporalmente
+                        let ox = (e.x - p.x).clamp(-16.0, 16.0);
+                        let oy = (e.y - p.y).clamp(-14.0, 14.0);
+                        e.latched_player = Some(p_idx);
+                        e.latch_timer = 2.6;
+                        e.latch_offset = (ox, oy);
+                        e.vx = 0.0;
+                        e.vy = 0.0;
+                        latched_per_player[p_idx] += 1;
+                        parasite_notice = true;
+                        let died = p.drain_by_parasite(6.0, 14.0);
+                        self.renderer.add_explosion(e.x, e.y, 10, 0xFFFF22CC);
+                        if died {
+                            e.latched_player = None;
+                            Self::trigger_sfx_panned(
+                                &audio,
+                                SoundEffect::PlayerDeath,
+                                p.x,
+                                screen_width,
+                            );
+                        } else {
+                            Self::trigger_sfx_panned(
+                                &audio,
+                                SoundEffect::PlayerHit,
+                                p.x,
+                                screen_width,
+                            );
+                        }
+                        break;
+                    }
+
                     let died = p.take_damage(18.0);
                     e.health -= 40.0;
                     e.hit_flash = 1.0;
@@ -2063,12 +2369,14 @@ impl Game {
                         if e.enemy_type == EnemyType::ItemCarrier {
                             self.items
                                 .push(Self::create_carrier_drop(e.x, e.y, e.item_drop));
+                            self.item_supply_timer = self.item_supply_timer.max(12.0);
                         } else {
                             self.kill_count += 1;
                             self.mission.kills = self.kill_count;
-                            if self.kill_count % 9 == 0 {
+                            if self.kill_count % 11 == 0 {
                                 let item_type = self.level_manager.next_stage_item();
                                 self.items.push(Item::new(e.x, e.y, item_type));
+                                self.item_supply_timer = self.item_supply_timer.max(12.0);
                             }
                         }
                     }
@@ -2093,6 +2401,9 @@ impl Game {
         }
         if !contact_burst_queue.is_empty() {
             self.bullets.extend(contact_burst_queue);
+        }
+        if parasite_notice {
+            self.show_notice("PARÁSITO ADHERIDO — ¡SACUDE O GIRA 180°!", 0xFFFF22CC);
         }
 
         // C2. Colisión física Jugador vs Jefe (núcleo, embestida drill_charge y partes vivas)
@@ -2443,6 +2754,7 @@ impl Game {
                     &self.boss,
                     &self.bullets,
                     &self.level_manager.obstacles,
+                    &self.level_manager.swarm_nests,
                     self.level_manager.inside_chamber,
                     s_num,
                     &s_name,
@@ -2836,5 +3148,287 @@ mod regression {
         g.on_back_pressed();
         assert_eq!(g.state, GameState::TitleMenu);
         assert_eq!(g.profile.awards & 15, 15);
+    }
+
+    #[test]
+    fn rc3_visual_and_linear_camera_check() {
+        use crate::level::{ObstacleStyle, StageObstacle};
+
+        // 1. Capturas de los 4 actos del prólogo (Mara Vance, asteroides y ciudad 2.5D)
+        let mut g = new();
+        g.start_prologue();
+        for slide in 0..4usize {
+            g.prologue_slide = slide;
+            g.prologue_timer = 1.6;
+            capture(&mut g, &format!("prologue{slide}"));
+        }
+
+        // 2. Exhibición de los 7 power-ups, ItemCarrier, torretas antiaéreas, obstáculos y Exo-Comandos
+        g.start_new_campaign();
+        g.begin_stage_gameplay();
+        g.players[0].invulnerable_timer = 0.0;
+        g.players[0].x = 180.0;
+        g.players[0].y = 270.0;
+        let mut p2 = Player::new(1, 240.0, 195.0);
+        p2.active = true;
+        p2.weapon = WeaponType::Laser;
+        g.players.push(p2);
+        g.items = vec![
+            Item::new(340.0, 185.0, ItemType::WeaponVulcan),
+            Item::new(415.0, 185.0, ItemType::WeaponLaser),
+            Item::new(490.0, 185.0, ItemType::WeaponSpread),
+            Item::new(565.0, 185.0, ItemType::WeaponHoming),
+            Item::new(375.0, 290.0, ItemType::Bomb),
+            Item::new(455.0, 290.0, ItemType::Shield),
+            Item::new(535.0, 290.0, ItemType::ExtraLife),
+        ];
+        g.enemies = vec![
+            Enemy::new_carrier(690.0, 175.0, ItemType::WeaponSpread),
+            {
+                let mut ally = Enemy::new(295.0, 290.0, EnemyType::PatrolDrone);
+                ally.convert_to_allied(0, 11.0);
+                ally
+            },
+            {
+                let mut hack_target = Enemy::new(630.0, 265.0, EnemyType::PredatoryDrone);
+                hack_target.hackable = true;
+                hack_target
+            },
+            Enemy::new_anchored(640.0, g.height as f32 - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor),
+            Enemy::new_anchored(780.0, g.height as f32 - 90.0, EnemyType::LaserTurret, EnemyAnchor::Floor),
+        ];
+        g.level_manager.swarm_nests = vec![crate::level::SwarmNest {
+            x: 845.0,
+            y: 170.0,
+            radius: 28.0,
+            health: 135.0,
+            max_health: 135.0,
+            telegraph: 0.4,
+            spawn_remaining: 4,
+            spawn_cd: 0.0,
+            spawned_count: 0,
+            active: true,
+            biome_stage: 1,
+            hit_flash: 0.0,
+        }];
+        g.level_manager.obstacles = vec![StageObstacle {
+            x: 840.0,
+            y: 315.0,
+            width: 84.0,
+            height: 44.0,
+            style: ObstacleStyle::SteelGirder,
+            destructible: true,
+            health: 120.0,
+            max_health: 120.0,
+            active: true,
+        }];
+        capture(&mut g, "showcase_powerups_aa");
+
+        // 3. Continuidad lineal simétrica de cámara en Sector 1:
+        //    calle (s_y=0) -> ascenso libre -> azoteas al aire libre (s_y~-4320) -> descenso -> calle (s_y~0) -> cámara
+        let mut cam = new();
+        cam.start_new_campaign();
+        cam.begin_stage_gameplay();
+        cam.players[0].invulnerable_timer = 500.0;
+        cam.on_touch_down(0, 180.0, 260.0);
+
+        let mut captured_h = false;
+        let mut captured_turn = false;
+        let mut captured_up = false;
+        let mut captured_roof = false;
+        let mut captured_down = false;
+        let mut captured_return = false;
+        let mut captured_chamber = false;
+        let mut prev_phase = cam.level_manager.current_phase;
+        let mut prev_frame = vec![0u32; cam.width * cam.height];
+        let mut has_prev_frame = false;
+        let mut checked_turn_continuity = false;
+
+        for step in 0..9000 {
+            let (cur_phase, shaft_blend, shaft_scroll_y, stage_progress, inside_chamber, chamber_blend, scroll_y) = {
+                let lm = &cam.level_manager;
+                (
+                    lm.current_phase,
+                    lm.shaft_blend,
+                    lm.shaft_scroll_y,
+                    lm.stage_progress,
+                    lm.inside_chamber,
+                    lm.chamber_blend,
+                    lm.scroll_y,
+                )
+            };
+
+            if !checked_turn_continuity && stage_progress >= 0.2397 {
+                let mut frame = vec![0u32; cam.width * cam.height];
+                cam.render(&mut frame);
+                if cur_phase != prev_phase
+                    && prev_phase == StagePhase::HorizontalRight
+                    && cur_phase == StagePhase::AscendUp
+                    && has_prev_frame
+                {
+                    let diff_px = frame
+                        .chunks_exact(cam.width)
+                        .skip(100)
+                        .take(260)
+                        .zip(prev_frame.chunks_exact(cam.width).skip(100).take(260))
+                        .map(|(a, b)| {
+                            a[120..cam.width - 120]
+                                .iter()
+                                .zip(&b[120..cam.width - 120])
+                                .filter(|(p, q)| p != q)
+                                .count()
+                        })
+                        .sum::<usize>();
+                    let total_mid = 260 * (cam.width - 240);
+                    assert!(
+                        diff_px < total_mid * 65 / 100,
+                        "Cambio brusco de escena en el primer frame de ascenso ({diff_px}/{total_mid})"
+                    );
+                    checked_turn_continuity = true;
+                }
+                prev_frame = frame;
+                has_prev_frame = true;
+            }
+            prev_phase = cur_phase;
+
+            if !captured_h && step == 140 {
+                capture(&mut cam, "stage1_h");
+                captured_h = true;
+            }
+            if !captured_turn && cur_phase == StagePhase::AscendUp && shaft_blend > 0.35 {
+                capture(&mut cam, "stage1_turn");
+                captured_turn = true;
+            }
+            if !captured_up && cur_phase == StagePhase::AscendUp && shaft_blend >= 1.0 && shaft_scroll_y.abs() > 1400.0 {
+                capture(&mut cam, "stage1_up");
+                captured_up = true;
+            }
+            if !captured_roof && cur_phase == StagePhase::HorizontalRight && stage_progress > 0.48 {
+                assert!(scroll_y < -4100.0, "Sector 1 debe estar en altura de azoteas ({scroll_y})");
+                capture(&mut cam, "stage1_roof");
+                captured_roof = true;
+            }
+            if !captured_down && cur_phase == StagePhase::DescendDown && shaft_blend >= 1.0 && shaft_scroll_y.abs() > 1400.0 {
+                capture(&mut cam, "stage1_down");
+                captured_down = true;
+            }
+            if !captured_return && cur_phase == StagePhase::HorizontalRight && stage_progress > 0.77 && !inside_chamber {
+                assert!(
+                    scroll_y.abs() < 40.0,
+                    "Sector 1 debe volver linealmente al nivel de calle tras el descenso ({scroll_y})"
+                );
+                capture(&mut cam, "stage1_return");
+                captured_return = true;
+            }
+            if !captured_chamber && inside_chamber && chamber_blend >= 0.99 {
+                capture(&mut cam, "stage1_chamber");
+                captured_chamber = true;
+            }
+
+            cam.update(1.0 / 60.0);
+            if cam.state != GameState::InGame {
+                break;
+            }
+        }
+        assert!(checked_turn_continuity);
+        assert!(captured_h && captured_turn && captured_up && captured_roof && captured_down && captured_return && captured_chamber);
+    }
+
+    #[test]
+    fn rc3_hacking_parasites_and_cave_swarms_check() {
+        let mut g = new();
+        g.start_new_campaign();
+        g.begin_stage_gameplay();
+        g.players[0].invulnerable_timer = 0.0;
+        g.players[0].x = 220.0;
+        g.players[0].y = 260.0;
+
+        // 1. Hackeo al derrotar enemigo hackeable -> lucha como aliado disparando a hostiles y caduca
+        let mut target_hack = Enemy::new(360.0, 260.0, EnemyType::PatrolDrone);
+        target_hack.hackable = true;
+        target_hack.health = 10.0;
+        let mut hostile = Enemy::new(640.0, 260.0, EnemyType::PredatoryDrone);
+        hostile.hackable = false;
+        hostile.health = 500.0;
+        g.enemies = vec![target_hack, hostile];
+        g.bullets.push(Bullet::new(
+            356.0,
+            260.0,
+            900.0,
+            0.0,
+            8.0,
+            30.0,
+            BulletOwner::Player(0),
+            BulletType::NormalVulcan,
+            0xFF00FFFF,
+        ));
+        g.check_collisions(g.width as f32, g.height as f32);
+        assert!(g.enemies[0].is_allied(), "El enemigo hackeable debe reiniciarse como aliado");
+        let bullets_before = g.bullets.len();
+        for _ in 0..40 {
+            g.update(1.0 / 60.0);
+        }
+        assert!(
+            g.bullets.len() > bullets_before || g.enemies.iter().any(|e| !e.is_allied() && e.health < 500.0),
+            "El aliado hackeado debe abrir fuego contra los hostiles"
+        );
+        // Caduca limpiamente al finalizar su tiempo límite
+        if let Some(ally) = g.enemies.iter_mut().find(|e| e.is_allied()) {
+            ally.allied_timer = 0.05;
+        }
+        g.update(0.1);
+        assert!(!g.enemies.iter().any(|e| e.active && e.is_allied()));
+
+        // 2. Hackeo instantáneo por bomba EMP
+        let mut emp_target = Enemy::new(480.0, 260.0, EnemyType::SynthKatana);
+        emp_target.hackable = true;
+        g.enemies = vec![emp_target];
+        g.trigger_bomb(0, 220.0, 260.0);
+        assert!(g.enemies[0].is_allied(), "EMP debe convertir unidades hackeables en aliadas");
+
+        // 3. Parásito adherido drena vida y energía y se suelta al girar 180°
+        let mut leech = Enemy::new(226.0, 260.0, EnemyType::AsteroidLeech);
+        leech.is_parasite = true;
+        g.enemies = vec![leech];
+        g.players[0].invulnerable_timer = 0.0;
+        g.players[0].health = 100.0;
+        g.players[0].energy = 100.0;
+        g.check_collisions(g.width as f32, g.height as f32);
+        assert_eq!(g.enemies[0].latched_player, Some(0), "El parásito debe adherirse al jugador");
+        let hp_after_bite = g.players[0].health;
+        let en_after_bite = g.players[0].energy;
+        assert!(hp_after_bite < 100.0 && en_after_bite < 100.0);
+        for _ in 0..20 {
+            g.update(1.0 / 60.0);
+        }
+        assert!(g.players[0].health < hp_after_bite, "El parásito adherido debe drenar vida");
+        assert!(g.players[0].energy < en_after_bite, "El parásito adherido debe drenar energía");
+        g.players[0].facing_scale = 0.0; // giro 180° en progreso
+        g.update(1.0 / 60.0);
+        assert!(!g.enemies.iter().any(|e| e.active && e.latched_player.is_some()), "El giro 180° debe soltar el parásito");
+
+        // 4. Enjambre de IA saliendo de una cueva (`SwarmNest`)
+        g.enemies.clear();
+        g.level_manager.swarm_nests = vec![crate::level::SwarmNest {
+            x: 720.0,
+            y: 240.0,
+            radius: 28.0,
+            health: 135.0,
+            max_health: 135.0,
+            telegraph: 0.1,
+            spawn_remaining: 5,
+            spawn_cd: 0.0,
+            spawned_count: 0,
+            active: true,
+            biome_stage: 1,
+            hit_flash: 0.0,
+        }];
+        for _ in 0..90 {
+            g.level_manager.update(1.0 / 60.0, g.width as f32, g.height as f32, &mut g.enemies);
+        }
+        assert!(
+            g.enemies.iter().filter(|e| e.is_swarm).count() >= 4,
+            "La cueva debe liberar un enjambre coordinado de unidades IA"
+        );
     }
 }

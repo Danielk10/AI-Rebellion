@@ -157,6 +157,22 @@ pub struct Enemy {
     shot_counter: u32,
     locked_aim: f32,
     pending_telegraph_shot: bool,
+
+    // Hackeo de IA (unidades aliadas temporales)
+    pub hackable: bool,
+    pub allied_timer: f32,
+    pub allied_max_timer: f32,
+    pub allied_owner: u8,
+
+    // Enemigos parásitos que se adhieren al jugador drenando vida y energía
+    pub is_parasite: bool,
+    pub latched_player: Option<usize>,
+    pub latch_timer: f32,
+    pub latch_offset: (f32, f32),
+    pub shake_accum: f32,
+
+    // Enjambres rápidos emergentes de cuevas/brechas
+    pub is_swarm: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -330,6 +346,19 @@ impl Enemy {
             _ => 0.85,
         };
 
+        let is_parasite = e_type == EnemyType::AsteroidLeech;
+        let can_hack_type = matches!(
+            e_type,
+            EnemyType::PatrolDrone
+                | EnemyType::PredatoryDrone
+                | EnemyType::SynthKatana
+                | EnemyType::SynthRifle
+                | EnemyType::ShieldedPhalanx
+                | EnemyType::CyberCrab
+        );
+        let hack_hash = ((x.abs() as usize).wrapping_mul(17) ^ (y.abs() as usize).wrapping_mul(31)) % 10;
+        let hackable = can_hack_type && anchor == EnemyAnchor::FreeFlying && hack_hash < 4;
+
         Self {
             x,
             y,
@@ -357,7 +386,157 @@ impl Enemy {
             shot_counter: 0,
             locked_aim: aim_angle,
             pending_telegraph_shot: false,
+            hackable,
+            allied_timer: 0.0,
+            allied_max_timer: 0.0,
+            allied_owner: 0,
+            is_parasite,
+            latched_player: None,
+            latch_timer: 0.0,
+            latch_offset: (0.0, 0.0),
+            shake_accum: 0.0,
+            is_swarm: false,
         }
+    }
+
+    /// Unidad compacta de enjambre IA emergiendo de cuevas, túneles o compuertas.
+    pub fn new_swarm_unit(
+        x: f32,
+        y: f32,
+        vx: f32,
+        vy: f32,
+        parasite: bool,
+        hackable: bool,
+        phase_seed: f32,
+    ) -> Self {
+        let e_type = if parasite {
+            EnemyType::AsteroidLeech
+        } else if hackable {
+            EnemyType::PatrolDrone
+        } else {
+            EnemyType::KamikazeWasp
+        };
+        let mut e = Self::new_anchored(x, y, e_type, EnemyAnchor::FreeFlying);
+        e.vx = vx;
+        e.vy = vy;
+        e.radius = if parasite { 13.0 } else { 12.0 };
+        e.health = if parasite { 22.0 } else { 18.0 };
+        e.max_health = e.health;
+        e.score_value = 95;
+        e.phase_seed = phase_seed;
+        e.is_parasite = parasite;
+        e.hackable = hackable && !parasite;
+        e.is_swarm = true;
+        e.fire_timer = 0.75;
+        e
+    }
+
+    #[inline(always)]
+    pub fn is_allied(&self) -> bool {
+        self.allied_timer > 0.0
+    }
+
+    /// Reprograma el núcleo IA de la unidad para luchar temporalmente a favor del jugador.
+    pub fn convert_to_allied(&mut self, owner_id: u8, duration: f32) {
+        self.active = true;
+        self.anchor = EnemyAnchor::FreeFlying;
+        self.is_ceiling = false;
+        self.latched_player = None;
+        self.latch_timer = 0.0;
+        self.is_parasite = false;
+        self.front_shield = false;
+        self.hackable = false;
+        self.allied_owner = owner_id;
+        self.allied_timer = duration;
+        self.allied_max_timer = duration;
+        self.health = (self.max_health * 0.72).max(45.0);
+        self.max_health = self.health;
+        self.hit_flash = 0.85;
+        self.fire_timer = 0.22;
+        self.telegraph_timer = 0.0;
+        self.pending_telegraph_shot = false;
+    }
+
+    /// Comportamiento de combate de un enemigo hackeado: escolta al jugador, apunta a
+    /// amenazas hostiles/jefe y dispara plasma aliado cian-esmeralda hasta agotar el tiempo.
+    /// Devuelve `true` cuando expira su tiempo de control.
+    pub fn update_allied(
+        &mut self,
+        dt: f32,
+        owner_x: f32,
+        owner_y: f32,
+        target_pos: Option<(f32, f32)>,
+        screen_w: f32,
+        screen_h: f32,
+        bullets: &mut Vec<Bullet>,
+    ) -> bool {
+        if !self.active || self.allied_timer <= 0.0 {
+            return false;
+        }
+        self.time_alive += dt;
+        self.allied_timer -= dt;
+        if self.hit_flash > 0.0 {
+            self.hit_flash = (self.hit_flash - dt * 8.0).max(0.0);
+        }
+        if self.allied_timer <= 0.0 {
+            self.active = false;
+            return true;
+        }
+
+        // Posición de escolta ofensiva frente al jugador u orientación hacia el objetivo hostil
+        let orbit_ang = self.time_alive * 2.2 + self.phase_seed;
+        let desired_x = if let Some((tx, _)) = target_pos {
+            (owner_x + 95.0).min(tx - 120.0).clamp(72.0, screen_w - 72.0)
+        } else {
+            (owner_x + 88.0 + orbit_ang.cos() * 34.0).clamp(72.0, screen_w - 72.0)
+        };
+        let desired_y = if let Some((_, ty)) = target_pos {
+            (ty + orbit_ang.sin() * 48.0).clamp(80.0, screen_h - 80.0)
+        } else {
+            (owner_y + orbit_ang.sin() * 58.0).clamp(80.0, screen_h - 80.0)
+        };
+
+        let dx = desired_x - self.x;
+        let dy = desired_y - self.y;
+        self.vx = (dx * 3.8).clamp(-280.0, 280.0);
+        self.vy = (dy * 3.8).clamp(-280.0, 280.0);
+        self.x = (self.x + self.vx * dt).clamp(48.0, screen_w - 48.0);
+        self.y = (self.y + self.vy * dt).clamp(64.0, screen_h - 56.0);
+
+        let aim = if let Some((tx, ty)) = target_pos {
+            (ty - self.y).atan2(tx - self.x)
+        } else {
+            0.0
+        };
+        self.aim_angle = aim;
+        let diff = wrap_angle_diff(aim, self.heading);
+        self.heading += diff * (dt * 10.0).min(1.0);
+        self.facing_dir = if self.heading.cos() >= 0.0 { 1.0 } else { -1.0 };
+
+        self.fire_timer -= dt;
+        if self.fire_timer <= 0.0 {
+            if let Some((tx, ty)) = target_pos {
+                let fire_ang = (ty - self.y).atan2(tx - self.x);
+                self.fire_timer = 0.42;
+                let muzzle = 16.0;
+                let bx = self.x + fire_ang.cos() * muzzle;
+                let by = self.y + fire_ang.sin() * muzzle;
+                bullets.push(Bullet::new(
+                    bx,
+                    by,
+                    fire_ang.cos() * 680.0,
+                    fire_ang.sin() * 680.0,
+                    5.5,
+                    26.0,
+                    BulletOwner::Player(self.allied_owner),
+                    BulletType::NormalVulcan,
+                    0xFF00FFAA,
+                ));
+            } else {
+                self.fire_timer = 0.15;
+            }
+        }
+        false
     }
 
     #[inline(always)]
