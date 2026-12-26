@@ -19,18 +19,17 @@ La base de esta entrega fue `63b7ba2` (`v1.0.0-rc2`). El paquete Android es `com
 
 ## Qué comprobar en la próxima sesión
 
-1. **Validación en vivo en TECNO BF7 del APK final RC3 (`91d25b43...`)**: una vez reconectado el túnel ADB en el puerto `5555`, instalar en caliente (`install -r`) sin borrar datos, recorrer prólogo, vuelo horizontal, ascenso sobre azoteas, descenso, hackeo de enemigos, parásitos y cuevas de enjambres, y medir estabilidad de fotogramas en Cortex-A53.
-2. **Bluetooth físico**: probar cooperativo entre 2 y 4 teléfonos Android 12+ vinculados tras aceptar permisos de dispositivos cercanos.
-3. **Play Juegos**: vincular identificadores publicados de la aplicación y los ocho logros locales (`campaign::AWARDS`).
-4. **Equilibrio de campaña completa**: completar los 8 sectores manualmente sin invulnerabilidad tras los ajustes de parásitos, aliados hackeados y cuevas de enjambres.
+1. **Bluetooth físico**: probar cooperativo entre 2 y 4 teléfonos Android 12+ vinculados tras aceptar permisos de dispositivos cercanos.
+2. **Play Juegos**: vincular identificadores publicados de la aplicación y los ocho logros locales (`campaign::AWARDS`).
+3. **Equilibrio de campaña completa**: completar los 8 sectores manualmente sin invulnerabilidad tras los ajustes de parásitos, aliados hackeados y cuevas de enjambres.
 
 ## Evidencia de las pruebas
 
 | Prueba | Resultado |
 | --- | --- |
 | Linux con bibliotecas auxiliares Android (`.stubs/`) | **29/29 pruebas aprobadas** en 4.89 s (`0 failed`), incluyendo continuidad lineal y regreso a nivel de calle del Sector 1 (`rc3_visual_and_linear_camera_check`), hackeo aliado, EMP, parásitos adheridos, cuevas de enjambres (`rc3_hacking_parasites_and_cave_swarms_check`), retratos, gestos táctiles, multijugador y recorrido completo de los 8 sectores hasta créditos. |
-| Capturas renderizadas y verificación visual | 48 cuadros PNG inspeccionados (`docs/rc3/prologo.png`, `docs/rc3/suministros.png`, `docs/rc3/azoteas.png` y los 8 sectores completos). |
-| TECNO BF7, Android 12, 1612 × 720 | Primera compilación RC3 instalada con `adb install -r` conservando el guardado previo (`docs/rc3/menu.png`), arranque nativo limpio en Logcat y combate validado en Sector 1; pendiente reinstalar la revisión final `91d25b43...` al reabrir el túnel ADB en el puerto `5555`. |
+| Capturas renderizadas y verificación visual | 48 cuadros PNG inspeccionados (`docs/rc3/azoteas.png`, `docs/rc3/suministros.png` y los 8 sectores completos). |
+| TECNO BF7, Android 12, 1612 × 720 | Actualización en caliente por ADB (`install -r`) del APK final `v1.0.0-rc3` conservando el guardado previo; SHA-256 en el dispositivo idéntico al publicado (`91d25b435aa65c99008b474c3a6c2a3aa295f32ab721534835a1721a831b995b`). Verificados en vivo el menú (`docs/rc3/menu.png`), el Acto 2 del prólogo con Mara Vance y asteroides (`docs/rc3/prologo.png`) y el combate en el Sector 1 con aliados hackeados, cueva de enjambre IA, parásitos y barra de energía (`docs/rc3/vuelo.png`), con Logcat limpio sin errores. |
 | Producción | Gradle `assembleRelease`, firma verificada por `apksigner` v1 y v2, `zipalign -c -P 16 4` correcto. Biblioteca `AArch64` (`DYN`), tres segmentos `LOAD` alineados a `0x4000` (16 KB). |
 
 ## Mapa para continuar

@@ -14,15 +14,15 @@ En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desvi
 
 ## Campaña
 
-| Centro de mando (TECNO BF7) | Prólogo · Mara Vance y asteroides |
+| Centro de mando (TECNO BF7) | Prólogo · Mara Vance y asteroides (TECNO BF7) |
 | :---: | :---: |
 | ![Menú con partida guardada](docs/rc3/menu.png) | ![Acto 2 del prólogo con Mara Vance y asteroides](docs/rc3/prologo.png) |
 
-| Vuelo al aire libre sobre azoteas (Sector 1) | Power-ups 2.5D, lanzadera, aliado hackeado y cueva IA |
+| Combate en Neo-NY: aliados hackeados y cueva IA (TECNO BF7) | Vuelo al aire libre sobre azoteas (Sector 1) |
 | :---: | :---: |
-| ![Asalto sobre azoteas de Neo-NY](docs/rc3/azoteas.png) | ![Módulos de suministro, torretas AA y nido IA](docs/rc3/suministros.png) |
+| ![Combate en vivo en TECNO BF7 con aliados hackeados y nido IA](docs/rc3/vuelo.png) | ![Asalto sobre azoteas de Neo-NY](docs/rc3/azoteas.png) |
 
-Menú capturado directamente en un TECNO BF7 de 1612 × 720 y escenas del motor nativo RC3.
+Capturas reales del APK de producción `v1.0.0-rc3` en un TECNO BF7 de 1612 × 720 (y vista de azoteas del motor nativo).
 
 * **Nueva partida** te permite elegir uno de los cuatro operadores. Puedes volver al menú sin perder el avance hasta que despegues.
 * **Continuar** recupera el comienzo del último sector alcanzado en solitario, con tu operador, armamento, vidas, bombas, puntos y rescates. El cooperativo mantiene este guardado separado.
