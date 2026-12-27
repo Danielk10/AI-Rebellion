@@ -10,7 +10,7 @@
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Descargar APK universal de Android · v1.0.0-rc8](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc8/IA-Rebellion-v1.0.0-rc8-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc8) · [Plan, pruebas y relevo](PLAN.md)
+[Descargar APK universal de Android · v1.0.0-rc9](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc9/IA-Rebellion-v1.0.0-rc9-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc9) · [Plan, pruebas y relevo](PLAN.md)
 
 ## Campaña
 
@@ -123,13 +123,13 @@ En solitario puedes elegir libremente. En cooperativo la plaza determina el oper
 
 ### Cómo jugar por Bluetooth
 
-1. Instala la misma versión en dos, tres o cuatro dispositivos y vincula cada invitado con el anfitrión en los ajustes de Android.
-2. En **Multijugador**, P1 elige **Anfitrión** y pulsa **Abrir sala** una sola vez.
-3. En Android 12 o posterior, acepta **Dispositivos cercanos** si se solicita. Si Bluetooth está apagado, acepta el diálogo de encendido. P1 verá **Abriendo…** y, en cuanto Bluetooth esté listo, **Sala abierta**. Si cancelas, pulsa **Abrir sala** cuando quieras reintentarlo.
-4. Cada invitado elige una plaza diferente de P2 a P4, selecciona el teléfono de P1 y pulsa **Conectar**. Con los pilotos en línea, P1 pulsa **Iniciar**.
-5. Cualquier piloto puede pausar. P1 reanuda o reintenta. Si alguien abandona el grupo, crea otra sala.
+1. Instala la misma versión en dos, tres o cuatro dispositivos.
+2. En **Multijugador**, P1 elige **Anfitrión** y pulsa **Abrir sala**. Cada invitado elige una plaza diferente de P2 a P4 y pulsa **Conectar**.
+3. Tanto al abrir sala como al unirse, Android solicita **Dispositivos cercanos** (API 31+) o **Ubicación** (API 24–30) y, si Bluetooth está apagado, el encendido.
+4. Al estar listo Bluetooth, la aplicación solicita visibilidad y busca dispositivos cercanos compatibles; cuando encuentra otro teléfono sin vincular, lanza el diálogo de vinculación del sistema con el código y la opción de sincronización. Si ya están vinculados manualmente en Android, también puedes elegir el teléfono de P1 y conectar directamente.
+5. Con los pilotos en línea, P1 pulsa **Iniciar**. Cualquier piloto puede pausar; P1 reanuda o reintenta. Si alguien abandona el grupo, crea otra sala.
 
-El juego solo utiliza dispositivos ya vinculados. La campaña individual funciona sin Bluetooth. El cooperativo sincroniza 30 paquetes por segundo y usa el mismo campo de 960 × 540 para todos los pilotos.
+La campaña individual funciona sin Bluetooth. El cooperativo sincroniza 30 paquetes por segundo y usa el mismo campo de 960 × 540 para todos los pilotos.
 
 ## Compatibilidad de Android
 
@@ -142,7 +142,7 @@ El APK universal reúne las cuatro bibliotecas de Rust. Android elige la adecuad
 
 - **Android 7 a Android 17** (API 24–37). Compilación y objetivo en API 37. La aplicación está identificada como juego y solicita orientación horizontal fija.
 - La ventana mantiene la pantalla encendida en primer plano. Al perder el foco se suspenden el dibujo y el audio.
-- La actividad del sistema `android.app.NativeActivity` carga `libai_rebellion.so`. El motor controla la simulación, los gráficos, la entrada y la mezcla de audio desde Rust. Las cuatro bibliotecas tienen segmentos ELF alineados a 16 KB.
+- La actividad del sistema `android.app.NativeActivity` carga `libai_rebellion.so`. El motor controla la simulación, los gráficos, la entrada y la mezcla de audio desde Rust, con un puente Java mínimo (`BluetoothBridge.java`) para recibir los broadcasts de búsqueda y vinculación Bluetooth. Las cuatro bibliotecas tienen segmentos ELF alineados a 16 KB.
 
 ## Pantallas de tableta, TV y teléfono
 

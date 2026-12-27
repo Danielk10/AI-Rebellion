@@ -187,7 +187,7 @@ impl Renderer {
             self.label(
                 b,
                 l.device,
-                "VINCULA LOS MÓVILES EN ANDROID ANTES DE ABRIR LA SALA",
+                "ABRE LA SALA PARA BUSCAR Y VINCULAR TELÉFONOS",
                 ui::TEXT_DIM,
                 1,
             );
@@ -212,13 +212,14 @@ impl Renderer {
         };
         self.label(b, l.hint, status, ui::GOLD, 1);
         let action = match (m.is_host, m.waiting, count > 1) {
-            (true, false, _) if m.opening => "ABRIENDO...",
+            (true, false, _) if m.opening() => "ABRIENDO...",
             (true, false, _) => "ABRIR SALA",
             (true, true, true) => "INICIAR",
+            (false, false, _) if m.joining() => "BUSCANDO...",
             (false, false, _) => "CONECTAR",
             _ => "ESPERANDO",
         };
-        let ready = !m.opening && action != "ESPERANDO";
+        let ready = !m.opening() && !m.joining() && action != "ESPERANDO";
         self.draw_menu_button(
             b,
             l.start,

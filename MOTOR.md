@@ -63,7 +63,7 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
 | **15** | `audio.rs` | Sintetizador Híbrido 2A03+ estilo Natsume (5 canales + eco estéreo, 16 pistas `MusicTrack`, 25 `SoundEffect` paneados, música continua en pausa con efectos de interfaz, bloqueador DC, soft limiter `x / sqrt(1 + x^2)`) y carga dinámica `dlopen("libaaudio.so")` con recuperación de stream. |
 | **16** | `touch.rs` | Máquina de estados multitáctil pura sin botones de combate: dedo 1 arrastre 1:1 + auto-disparo; dedo 2 exclusión mutua estricta (satélites 360°, flick 180°, doble toque EMP); relevo automático y `reset()`. |
 | **17** | `multiplayer.rs` | Sala, validación de paquetes y simulación cooperativa sincronizada. |
-| **18** | `bluetooth.rs` | Permisos de Android, dispositivos vinculados y canales RFCOMM por JNI. |
+| **18** | `bluetooth.rs` | Permisos de Android, puente `BluetoothBridge.java`, búsqueda/vinculación y canales RFCOMM por JNI. |
 | **19** | `campaign.rs` | Perfil, guardado, objetivos y ocho logros locales. |
 | **20** | `menu.rs` | Portada, selección de operador y logros. |
 | **21** | `scenery.rs` | Transiciones, tormenta, invasión y ventanales de la cámara del jefe. |
@@ -107,7 +107,7 @@ En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloquean
 
 3. **Dimensiones físicas y foco.** El motor consulta la vista raíz al crear la ventana, al recibir cambios de superficie o contenido y al recuperar el foco. Así distingue el tamaño físico del virtual ya fijado con `ANativeWindow_setBuffersGeometry`. Si la vista aún no tiene tamaño, usa las dimensiones iniciales de la superficie. Se reinician los gestos al suspenderse o cambiar de resolución virtual.
 
-4. **Política de Android.** El manifiesto declara `appCategory="game"`, `isGame="true"` para Android 7, `screenOrientation="landscape"` y `hasCode="false"`. El sistema carga la actividad nativa. Se mantiene la entrega de teclas Atrás a la cola nativa con `enableOnBackInvokedCallback="false"`. `FLAG_KEEP_SCREEN_ON` mantiene encendida la pantalla mientras la ventana está visible. El motor suspende audio y dibujo al perder el foco. La entrada sigue drenándose para responder a Android durante los diálogos.
+4. **Política de Android.** El manifiesto declara `appCategory="game"`, `isGame="true"` para Android 7, `screenOrientation="landscape"` y `hasCode="true"` únicamente para el puente mínimo `BluetoothBridge.java` (`BroadcastReceiver` de búsqueda y vinculación). El sistema carga la actividad nativa. Se mantiene la entrega de teclas Atrás a la cola nativa con `enableOnBackInvokedCallback="false"`. `FLAG_KEEP_SCREEN_ON` mantiene encendida la pantalla mientras la ventana está visible. El motor suspende audio y dibujo al perder el foco. La entrada sigue drenándose para responder a Android durante los diálogos.
 
 ### 1.5 Los 15 Estados Reales de `GameState` (`game.rs`)
 
@@ -410,21 +410,21 @@ En API 24 y 25, donde AAudio todavía no existe, el hilo de audio usa `android.m
 
 ## 7. Cooperativo Bluetooth
 
-Bluetooth es opcional. Hasta API 30 se declara `BLUETOOTH` y desde API 31 se solicita `BLUETOOTH_CONNECT`. [bluetooth.rs](app/src/main/rust/src/bluetooth.rs) consulta `BluetoothManager.getAdapter()` y distingue adaptador ausente, permiso pendiente, apagado, arranque y disponibilidad.
+Bluetooth es opcional. Hasta API 30 se declaran `BLUETOOTH`, `BLUETOOTH_ADMIN`, `ACCESS_FINE_LOCATION` y `ACCESS_COARSE_LOCATION` (`maxSdkVersion="30"`). Desde API 31 se solicitan `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT` y `BLUETOOTH_ADVERTISE`. [bluetooth.rs](app/src/main/rust/src/bluetooth.rs) consulta `BluetoothManager.getAdapter()` y distingue adaptador ausente, permiso pendiente, apagado, arranque y disponibilidad. El puente mínimo [BluetoothBridge.java](app/src/main/java/com/diamon/iarebellion/BluetoothBridge.java) recibe `ACTION_FOUND`, `ACTION_BOND_STATE_CHANGED`, `ACTION_DISCOVERY_FINISHED` y `ACTION_STATE_CHANGED`, solicita visibilidad (`ACTION_REQUEST_DISCOVERABLE`), filtra accesorios de audio/periféricos para no bloquear la búsqueda ni la vinculación y lanza `createBond()` para mostrar el diálogo del sistema.
 
-Al pulsar **Abrir sala**, [multiplayer.rs](app/src/main/rust/src/multiplayer.rs) registra la intención de P1 en `opening`. Los diálogos de Android se solicitan en el hilo principal. Al recuperar el foco, la actividad vuelve a consultar el adaptador.
+Al pulsar **Abrir sala** o **Conectar**, [multiplayer.rs](app/src/main/rust/src/multiplayer.rs) registra la intención en `intent` (`Open` o `Join`). Los diálogos de Android se solicitan en el hilo principal. Al recuperar el foco, la actividad vuelve a consultar el adaptador.
 
-| Estado | Acción del anfitrión |
+| Estado | Acción de P1 o invitado |
 | --- | --- |
-| Permiso pendiente | Solicita Dispositivos cercanos tras la pulsación. |
+| Permiso pendiente | Solicita Dispositivos cercanos (API 31+) o Ubicación (API 24–30) tras la pulsación. |
 | Apagado | Solicita [ACTION_REQUEST_ENABLE](https://developer.android.com/develop/connectivity/bluetooth/setup) tras la pulsación o después de conceder el permiso. |
 | Encendiéndose | Mantiene la solicitud y consulta el estado cada 400 ms. |
-| Listo | Consume la solicitud una sola vez y abre los canales de P2, P3 y P4. La partida empieza cuando P1 pulsa Iniciar. |
-| Cancelación, permiso denegado, salida o cambio de rol | Descarta la apertura. Volver a la pantalla o activar la radio después no abre una sala por sí solo. |
+| Listo | P1 inicia búsqueda/vinculación y abre los canales RFCOMM de P2, P3 y P4; la partida empieza cuando P1 pulsa Iniciar. El invitado conecta si ya hay un teléfono compatible vinculado o inicia búsqueda/vinculación y conecta automáticamente al completarse. |
+| Cancelación, permiso denegado, salida o cambio de rol | Descarta la solicitud y detiene la búsqueda. Volver a la pantalla o activar la radio después no abre ni une una sala por sí solo. |
 
 La interfaz `LobbyRadio` permite probar el flujo con estados simulados y canales en memoria. La implementación de Android usa JNI y RFCOMM.
 
-La partida en estrella admite a P1 y tres invitados. Cada invitado se vincula a P1 en Android y usa un UUID RFCOMM distinto según la plaza. El permiso `BLUETOOTH_CONNECT` en Android 12 y posteriores se solicita desde el hilo principal. La lista muestra solo dispositivos ya vinculados. Los hilos de lectura y escritura de cada socket utilizan colas acotadas.
+La partida en estrella admite a P1 y tres invitados, usando un UUID RFCOMM distinto según la plaza. La lista prioriza teléfonos y filtra auriculares, altavoces y periféricos. El diálogo de vinculación del sistema se solicita desde `BluetoothBridge` y los sockets RFCOMM se abren en hilos dedicados con colas acotadas y reintentos limpios (además de pausas tras vinculación y fin de búsqueda para reducir interferencia con RFCOMM).
 
 Cada paquete tiene 40 bytes. La cabecera contiene la marca X, la versión 2, el tipo, la máscara de plazas y un contador de 32 bits en orden little endian. Los 32 bytes restantes admiten cuatro mandos de 8 bytes con coordenadas, ángulo, banderas y reserva. El anfitrión recibe `HELLO` y distribuye `LOBBY`. Recoge `INPUT` y transmite `TICK`, `PAUSE`, `RESUME` o `RETRY` a 30 Hz. Cada máquina simula dos pasos de 1/60 s por paquete con un área común de 960 × 540. En solitario el motor extiende el campo en horizontal o en vertical.
 
