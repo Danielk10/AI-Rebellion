@@ -498,7 +498,7 @@ impl Renderer {
         self.label(
             b,
             ui::Rect::new(dx, l.dossier.y + 194.0, dw, 16.0),
-            "ESCUADRÓN EXO // PROYECTO FINAL MISSION",
+            story::field_note(stage),
             ui::TEXT_DIM,
             1,
         );
@@ -802,7 +802,7 @@ impl Renderer {
             );
         } else {
             let mission = if n >= goal {
-                "RESCATE COMPLETO".to_owned()
+                "OBJETIVO CUMPLIDO".to_owned()
             } else {
                 format!("{action}  {n}/{goal}")
             };

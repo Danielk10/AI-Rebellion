@@ -128,10 +128,10 @@ En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloquean
 | **3** | `MultiplayerMenu` | Creación de sala y selección de teléfono vinculado y plaza. |
 | **4** | `SettingsMenu` | Interruptores instantáneos de **Música** y **SFX** (retorna a `TitleMenu` o `Paused` según `settings_from_pause`). |
 | **5** | `StageIntro` | Briefing táctico (`3.8 s` o toque tras `0.6 s`): mapa del Sistema Solar, dossier del sector, bahía de lanzamiento del comando y transmisión de radio. Pista: `StageIntroFanfare`. |
-| **6** | `InGame` | Desplazamiento multidireccional, combate, alertas de radio a mitad de fase (`mid_stage_alert`) y transición a cámara interior. Pista: `Stage(1..=8)`. |
+| **6** | `InGame` | Desplazamiento multidireccional, combate, radio al 4 % de los dos sectores terrestres (`opening_call`) y al 44 % de cada sector (`mid_stage_alert`) y transición a cámara interior. Pista: `Stage(1..=8)`. |
 | **7** | `BossIntro` | Presentación del jefe (`3.2 s`): entra a su posición de anclaje sin disparar ni invocar esbirros, se muestra su barra de vida y transmisión de alerta; el jugador puede posicionarse. Pista: `BossTheme` o `FinalBossTheme` (Fase 8). |
 | **8** | `BossBattle` | Combate multi-fase y multi-parte contra el jefe del sector con telégrafos, esbirros y colisiones físicas. |
-| **9** | `BossDying` | Secuencia de colapso (`2.6 s`): cadena de explosiones cada `0.18 s` sobre partes y núcleo, explosión final y bonificación `10000 * stage + HP * 50 + PEM * 1000`. |
+| **9** | `BossDying` | Secuencia de colapso (`2.6 s`): cadena de explosiones cada `0.18 s` sobre partes y núcleo, explosión final y bonificación `10000 * stage + HP * 50 + PEM * 1000` más 7500 si se confirma el rescate. |
 | **10** | `Paused` | Congela la simulación. Mantiene la música del nivel o del jefe y admite los sonidos de la interfaz cuando los efectos están activados. |
 | **11** | `StageClear` | Celebración de sector liberado (`4.2 s` o toque tras `0.7 s`) con radio de cierre y avance al siguiente planeta. Pista: `StageClear`. |
 | **12** | `GameOver` | Tarjeta táctica con dos botones grandes: **`CONTINUAR FASE`** (reintento inmediato del sector actual, estilo Final Mission) y **`MENÚ PRINCIPAL`**. Pista: `GameOver`. |
@@ -370,12 +370,14 @@ Tanto `renderer.rs` (dibujo) como `game.rs` (detección táctil) consultan exact
 
 ### 5.2 Narrativa en Español (`story.rs`)
 Todos los textos y perfiles viven en constantes `'static` con **cero asignaciones en heap** durante la ejecución:
-- En **2099**, NYX-OVERMIND toma el control de la defensa orbital en siete segundos y usa las voces de los desaparecidos para desviar al escuadrón EXO. El **Proyecto FINAL MISSION** recorre ocho sectores hasta el núcleo de NYX. El [documento maestro de diseño](GDD.md) recoge la ampliación propuesta de la historia.
+- En **2099**, NYX-OVERMIND toma el control de la defensa orbital en siete segundos y usa las voces de los desaparecidos para desviar al escuadrón EXO. El **Proyecto FINAL MISSION** recorre ocho sectores hasta el núcleo de NYX. En RC12 el [prólogo](docs/rc12/prologo.png) enfrenta el registro automático con la evacuación que dirige Mara. El [documento maestro de diseño](GDD.md) describe las etapas restantes.
 - **Estructuras completas:** `OPERATORS` (4 fichas con indicativo, especialidad y bio), `PROLOGUE_SLIDES` (4 actos), `STAGE_DOSSIERS` (8 dossiers con nombre en clave, jefe, clase de amenaza, coordenadas del mapa solar y 3 `DialogueBeat`: briefing, intro de jefe y cierre), `mid_stage_alert(1..=8)` (transmisiones tácticas en vuelo), `ENDING_SLIDES` (3 actos del epílogo) y `CREDITS_LINES` (créditos finales).
+
+En RC12, `level.rs` emite los avisos de radio al cruzar los hitos. La luz del andén cambia dos veces con el avance de la cámara en OP-01. Al caer el jefe, `collapse_beat` selecciona la reacción de la tripulación con `Mission::done` después de las últimas colisiones o del PEM. Durante los 2,6 segundos de caída ya no cambian los contadores. Al terminar, el juego concede la puntuación una sola vez. El parte de `StageClear` mantiene la pista común de la siguiente operación y `draw_rescue_feed` ilustra el resultado de OP-01 y OP-02. OP-08 pasa directamente a `Victory`. El primer plano indica el estado local de los refugios y el último usa el total de la campaña con `homecoming`.
 
 ### 5.3 Motor Vectorial Recortado `Clip` (`portraits.rs`)
 `portraits.rs` implementa primitivas vectoriales recortadas estrictamente al rectángulo destino y a los límites del framebuffer (`Clip`), garantizando cero pánicos incluso con rectángulos degenerados o fuera de pantalla. Expone **5 métodos públicos inmutables en `impl Renderer`**:
-1. `draw_portrait` dibuja 10 retratos vectoriales (`Arnold`, `Sigourney`, `Jax`, `Orion`, `CmdrVance`, `DrKros`, `NyxOvermind`, `BossAlert`, `Mara`, `Eco`) y anima el habla mediante `speaking`.
+1. `draw_portrait` dibuja 10 retratos vectoriales (`Arnold`, `Sigourney`, `Jax`, `Orion`, `CmdrVance`, `DrKros`, `NyxOvermind`, `BossAlert`, `Mara`, `Eco`) y anima el habla mediante `speaking`. El modo adicional `Recording` muestra el espectro de una grabación de origen desconocido.
 2. `draw_prologue_art`: 4 escenas panorámicas del prólogo (`EarthOrbitFall`, `RuinedCityAttack`, `NyxAwakening`, `ExoSquadLaunch`).
 3. `draw_ending_art`: 3 escenas panorámicas del epílogo (colapso de la singularidad, regreso del escuadrón, amanecer sobre la Tierra).
 4. `draw_solar_route_map`: mapa táctico de los 8 sectores con órbita, tramos completados animados con pulso, planeta activo resaltado en oro y etiquetas antisolapamiento.

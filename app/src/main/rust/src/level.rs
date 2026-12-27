@@ -10,7 +10,7 @@ use crate::story;
 const TURN_WARN_WINDOW: f32 = 0.022;
 const CHAMBER_WARN_PROGRESS: f32 = 0.788;
 const CHAMBER_ENTRY_PROGRESS: f32 = 0.80;
-const MID_ALERT_PROGRESS: f32 = 0.44;
+pub(crate) const MID_ALERT_PROGRESS: f32 = 0.44;
 const BOSS_WARNING_PROGRESS: f32 = 0.965;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -117,6 +117,7 @@ pub struct LevelManager {
     pub event_turn_warning: bool,
     pub event_turn_start: bool,
     pub event_airlock: bool,
+    pub event_opening_call: bool,
     pub event_mid_alert: bool,
 
     // --- Estado interno de emisión única por nivel ---
@@ -168,6 +169,7 @@ impl LevelManager {
             event_turn_warning: false,
             event_turn_start: false,
             event_airlock: false,
+            event_opening_call: false,
             event_mid_alert: false,
             mid_alert_sent: false,
             airlock_sent: false,
@@ -215,6 +217,7 @@ impl LevelManager {
         self.event_turn_warning = false;
         self.event_turn_start = false;
         self.event_airlock = false;
+        self.event_opening_call = false;
         self.event_mid_alert = false;
 
         self.mid_alert_sent = false;
@@ -337,13 +340,17 @@ impl LevelManager {
         self.event_turn_warning = false;
         self.event_turn_start = false;
         self.event_airlock = false;
+        self.event_opening_call = false;
         self.event_mid_alert = false;
 
         let prev_phase = self.current_phase;
         if !self.boss_spawned {
+            let prev_progress = self.stage_progress;
             self.distance_traveled = (self.distance_traveled + self.config.scroll_speed * dt)
                 .min(self.config.stage_length);
             self.stage_progress = self.distance_traveled / self.config.stage_length;
+            // Seis segundos de vuelo en Nueva York. No repetir al pausar o redibujar.
+            self.event_opening_call = prev_progress < 0.04 && self.stage_progress >= 0.04;
         }
         let (x, y) = self.route_position(self.distance_traveled);
         self.camera_delta = (x - self.scroll_x, y - self.scroll_y);

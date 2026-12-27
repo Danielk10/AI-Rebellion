@@ -10,29 +10,29 @@
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Descargar APK universal de Android · v1.0.0-rc11](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc11/IA-Rebellion-v1.0.0-rc11-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc11) · [Plan y pruebas](PLAN.md)
+[Descargar APK universal de Android · v1.0.0-rc12](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc12/IA-Rebellion-v1.0.0-rc12-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc12) · [Plan y pruebas](PLAN.md)
 
-**RC11** presenta el mismo prólogo a todos los pilotos y muestra el equipamiento de todo el grupo. Para ver los nuevos controles en cada pantalla, instala RC11 en los dispositivos que jueguen juntos.
+**RC12** · El panel de Manhattan asegura que el último tren ya salió. Mara, su conductora, sigue esperando a que termine de subir la gente. Busca la señal del freno en las azoteas y abre el túnel norte. Para ver la misma historia en todas las pantallas, instala RC12 en los dispositivos del grupo.
 
 ## Campaña
 
 Al arrancar aparecen [Diamond Black presenta](docs/rc10/diamond-black.png) y [Powered by Rust](docs/rc10/rust.png). A continuación se abre la portada del escuadrón EXO.
 
-El [prólogo](docs/rc11/prologo.png) se ajusta al tamaño de tu pantalla en ambos modos. **Siguiente** avanza un acto. **Omitir** salta los actos restantes y muestra el informe del primer sector antes del combate. En el último acto, **Despegar** lleva al mismo informe.
+El [prólogo](docs/rc12/prologo.png) se ajusta al tamaño de tu pantalla en ambos modos. **Siguiente** avanza un acto. **Omitir** salta los actos restantes y muestra el informe del primer sector antes del combate. En el último acto, **Despegar** lleva al mismo informe.
 
-| Portada · Escuadrón EXO | Prólogo · Mara Vance y asteroides |
+| Portada · Escuadrón EXO | Prólogo · El último tren de Manhattan |
 | :---: | :---: |
-| ![Sigourney, Jax, Orion y Arnold con sus cuatro miras frente a los tres invasores](docs/rc7/portada.png) | ![Acto 2 del prólogo con Mara Vance y asteroides](docs/rc4/prologo.png) |
+| ![Sigourney, Jax, Orion y Arnold con sus cuatro miras frente a los tres invasores](docs/rc7/portada.png) | ![Mara y la mano que mantiene abierta la puerta del tren](docs/rc12/prologo.png) |
 
-| Combate en Neo-NY con HUD limpio | Jefe TITAN-01 rediseñado (Sector 1) |
+| La señal de Mara en las azoteas | Jefe TITAN-01 rediseñado (Sector 1) |
 | :---: | :---: |
-| ![Combate en vivo con HUD limpio](docs/rc4/vuelo.png) | ![Jefe TITAN-01 rediseñado](docs/rc4/boss_sector1.png) |
+| ![Mara acciona el semáforo del andén](docs/rc12/anden.png) | ![Jefe TITAN-01 rediseñado](docs/rc4/boss_sector1.png) |
 
-La portada animada de RC7 reúne a los cuatro pilotos. El prólogo, el combate y el jefe corresponden a RC4. Son fotogramas del motor Rust.
+Fotogramas del motor Rust. La portada es de RC7, el prólogo y las azoteas de RC12 y el jefe de RC4.
 
 * **Nueva partida** te permite elegir uno de los cuatro operadores. Puedes volver al menú sin perder el avance hasta que despegues.
 * **Continuar** recupera el comienzo del último sector alcanzado en solitario, con tu operador, armamento, vidas, bombas, puntos y rescates. En **Multijugador** hay otro guardado para la misma historia.
-* Hay **ocho misiones de rescate**. Consulta el objetivo y el contador en el HUD. Cada objetivo cumplido al vencer al jefe otorga 7500 puntos y los rescates cambian el epílogo.
+* Hay **ocho misiones de rescate**. Consulta el objetivo y el contador en el HUD. **Objetivo cumplido** indica que alcanzaste la meta. Al vencer al jefe, cada rescate confirmado suma 7500 puntos y cuenta para el epílogo. Si pierdes la señal, la misión continúa. En Nueva York y la forja puedes ver [ambos resultados](PLAN.md#los-dos-desenlaces-de-cada-operación).
 * **Logros** muestra ocho desafíos que se guardan en el teléfono. La integración con Play Juegos queda pendiente de los identificadores de la aplicación y de cada logro.
 * **Pausa** detiene el combate y los efectos de combate, pero mantiene la música del nivel o del jefe. Si desactivas **Música** en Ajustes, deja de sonar. Al reanudar se conserva el tiempo de la escena. Los ajustes de música y efectos persisten al cerrar la aplicación.
 
@@ -143,13 +143,13 @@ El progreso cooperativo queda en el dispositivo de P1 al comienzo de cada sector
 
 | Continuar desde la sala | Cuatro pilotos en combate |
 | :---: | :---: |
-| ![P1 elige el sector guardado](docs/rc10/sala.png) | ![Vida, energía, PEM y armas de P1 a P4](docs/rc11/equipo.png) |
+| ![P1 elige el sector guardado](docs/rc10/sala.png) | ![Vida, energía, PEM y armas de P1 a P4](docs/rc12/equipo.png) |
 
 ### Imagen y rendimiento
 
 En [Ajustes](docs/rc10/ajustes.png) toca **Límite de FPS** para recorrer 30, 45, 60, 90, 120, 144, 165, 240 o el máximo de la pantalla. El valor inicial es 60. El juego recuerda tu preferencia. El rendimiento real depende del teléfono. El grupo adopta el menor límite de sus integrantes y se ajusta durante la partida si cambia la carga. La simulación mantiene 60 pasos por segundo.
 
-En [solitario](docs/rc11/individual.png) y [en equipo](docs/rc11/equipo.png), cada cuadradito dorado de **PEM** representa un pulso electromagnético disponible. La barra verde indica salud y la azul, energía. Cada piloto tiene su propio contador de vidas y de pulsos, el nombre del arma y hasta tres marcas de potencia. Una línea de color sobre tu número identifica a tu piloto.
+En [solitario](docs/rc11/individual.png) y [en equipo](docs/rc12/equipo.png), cada cuadradito dorado de **PEM** representa un pulso electromagnético disponible. La barra verde indica salud y la azul, energía. Cada piloto tiene su propio contador de vidas y de pulsos, el nombre del arma y hasta tres marcas de potencia. Una línea de color sobre tu número identifica a tu piloto.
 
 ## Compatibilidad de Android
 

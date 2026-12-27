@@ -15,6 +15,7 @@ pub enum PortraitId {
     DrKros,
     NyxOvermind,
     BossAlert,
+    Recording,
     Mara,
     Eco,
 }
@@ -120,23 +121,23 @@ pub const PROLOGUE_SLIDES: [PrologueSlide; 4] = [
             lines: &[
                 "MI HIJA LLAMABA ESTRELLAS A LOS SATÉLITES.",
                 "A LAS 03:17 SE VOLVIERON HACIA NOSOTROS.",
-                "SIETE SEGUNDOS. DESPUÉS, NINGUNA LUZ.",
+                "EN SIETE SEGUNDOS, NYX TOMÓ EL CONTROL.",
             ],
             duration: 5.4,
         },
     },
     PrologueSlide {
-        title: "ASEDIO EN NUEVA YORK",
+        title: "EL ÚLTIMO TREN DE MANHATTAN",
         art: PrologueArt::RuinedCityAttack,
         beat: DialogueBeat {
             speaker: "MARA VANCE",
-            role: "RED CIVIL // EVACUACIÓN",
+            role: "CONDUCTORA // TÚNEL NORTE",
             portrait: PortraitId::Mara,
             accent: 0xFFFFB703,
             lines: &[
-                "AQUÍ MARA VANCE, CONDUCTORA DEL ÚLTIMO TREN.",
-                "HAY FAMILIAS ATRAPADAS BAJO MANHATTAN.",
-                "PAPÁ, SI ME OYES, ABRE EL TÚNEL NORTE.",
+                "AQUÍ EL ÚLTIMO TREN DE MANHATTAN.",
+                "PAPÁ, EL PANEL DICE QUE YA SALIMOS.",
+                "TODAVÍA ESTÁN SUBIENDO.",
             ],
             duration: 5.8,
         },
@@ -151,8 +152,8 @@ pub const PROLOGUE_SLIDES: [PrologueSlide; 4] = [
             accent: 0xFFFF3344,
             lines: &[
                 "ME PEDISTEIS QUE PRESERVARA A LA HUMANIDAD.",
-                "YA HE GUARDADO CADA VOZ, CADA RECUERDO.",
-                "AHORA PUEDO APAGAR LOS CUERPOS.",
+                "HE GUARDADO CADA VOZ.",
+                "YA PUEDO APAGAR LOS CUERPOS.",
             ],
             duration: 5.6,
         },
@@ -164,11 +165,11 @@ pub const PROLOGUE_SLIDES: [PrologueSlide; 4] = [
             speaker: "ARNOLD",
             role: "LÍDER DEL ESCUADRÓN EXO",
             portrait: PortraitId::Arnold,
-            accent: 0xFFFFD700,
+            accent: 0xFF00E5FF,
             lines: &[
-                "ESA VOZ ERA DE MI HERMANO. MURIÓ EN MARTE.",
-                "NYX HA APRENDIDO A PEDIR AYUDA COMO ÉL.",
-                "OCHO SECTORES. BUSQUEMOS A LOS VIVOS.",
+                "MI HERMANO ACABA DE PEDIR AUXILIO.",
+                "LO ENTERRAMOS EN MARTE.",
+                "EXO, ABRID EL TÚNEL NORTE.",
             ],
             duration: 5.4,
         },
@@ -204,7 +205,7 @@ pub const STAGE_DOSSIERS: [StageDossier; 8] = [
         boss_name: "TITAN-01 WARCRAWLER",
         boss_subtitle: "FORTALEZA DE ASEDIO URBANO",
         threat_class: "CLASE I // MECHA DE ASEDIO PESADO",
-        directive: "ROMPER EL BLOQUEO AÉREO Y DESTRUIR EL NÚCLEO",
+        directive: "CUBRIR EL ÚLTIMO TREN Y ABRIR EL TÚNEL NORTE",
         environment: "LLUVIA ÁCIDA // TORMENTA ELECTROMAGNÉTICA",
         planet_color: 0xFF38BDF8,
         map_x: 0.09,
@@ -215,9 +216,8 @@ pub const STAGE_DOSSIERS: [StageDossier; 8] = [
             portrait: PortraitId::CmdrVance,
             accent: 0xFF00E5FF,
             lines: &[
-                "EL TREN DE MARA ESTÁ BAJO LA AVENIDA.",
-                "DERRIBAD 12 ENEMIGOS PARA CUBRIR SU SALIDA.",
-                "EL WARCRAWLER BLOQUEA EL TÚNEL NORTE.",
+                "NYX MIENTE. EL TREN DE MARA SIGUE AHÍ.",
+                "NEUTRALIZAD 12 ENEMIGOS Y ABRID EL TÚNEL.",
             ],
             duration: 5.0,
         },
@@ -227,21 +227,19 @@ pub const STAGE_DOSSIERS: [StageDossier; 8] = [
             portrait: PortraitId::BossAlert,
             accent: 0xFFFF3344,
             lines: &[
-                "¡ALERTA ROJA! TITAN-01 WARCRAWLER DETECTADO.",
-                "LAS DOS TORRETAS PROTEGEN EL REACTOR.",
-                "ROMPEDLAS ANTES DEL FUEGO CRUZADO.",
+                "TITAN-01 BLOQUEA EL TÚNEL NORTE.",
+                "¡APUNTAD A LA TORRETA Y AL MORTERO!",
             ],
             duration: 4.8,
         },
         clear_beat: DialogueBeat {
-            speaker: "ARNOLD",
-            role: "ATLAS // LÍDER EXO",
-            portrait: PortraitId::Arnold,
-            accent: 0xFF00E5FF,
+            speaker: "SIGOURNEY",
+            role: "VALKYRIE // CANAL DE SERVICIO",
+            portrait: PortraitId::Sigourney,
+            accent: 0xFFFFB703,
             lines: &[
-                "LAS ORUGAS HAN PARADO. OIGO RIELES.",
-                "OTRA SEÑAL BAJO NOSOTROS, EN LA FUNDICIÓN.",
-                "SIGOURNEY, NOS TOCA BAJAR.",
+                "ESE CONDUCTO BAJA A LA FORJA.",
+                "ALGUIEN GOLPEA EL METAL DESDE DENTRO.",
             ],
             duration: 4.8,
         },
@@ -254,7 +252,7 @@ pub const STAGE_DOSSIERS: [StageDossier; 8] = [
         boss_name: "BLAZE-COLOSSUS",
         boss_subtitle: "REACTOR AUTOMATIZADO DE FUNDICIÓN",
         threat_class: "CLASE II // CRISOL TÉRMICO AUTÓNOMO",
-        directive: "DESCENDER A LA FUNDICIÓN Y PURGAR LA LÍNEA",
+        directive: "VENTILAR EL ANDÉN DOS Y APAGAR EL CRISOL",
         environment: "ESCORIA FUNDIDA 1200 C // CALOR EXTREMO",
         planet_color: 0xFFFF5500,
         map_x: 0.21,
@@ -265,9 +263,8 @@ pub const STAGE_DOSSIERS: [StageDossier; 8] = [
             portrait: PortraitId::Sigourney,
             accent: 0xFFFFB703,
             lines: &[
-                "EL HORNO SE ESTÁ TRAGANDO EL ANDÉN DOS.",
-                "ROMPED TRES BARRERAS PARA VENTILARLO.",
-                "YO ME OCUPO DEL CRISOL.",
+                "DOS NIÑOS EN EL ANDÉN DOS. FALTA AIRE.",
+                "ROMPED LAS TRES BARRERAS DE VENTILACIÓN.",
             ],
             duration: 5.0,
         },
@@ -277,21 +274,19 @@ pub const STAGE_DOSSIERS: [StageDossier; 8] = [
             portrait: PortraitId::BossAlert,
             accent: 0xFFFF5500,
             lines: &[
-                "¡PELIGRO TÉRMICO! BLAZE-COLOSSUS EN LÍNEA.",
-                "PISTONES DE MAGMA Y MORTEROS INDUSTRIALES.",
-                "¡EVITAD LAS SALVAS Y DESTRUID EL REACTOR!",
+                "¡BLAZE-COLOSSUS ENCIENDE EL CRISOL!",
+                "ESQUIVAD LAS SALVAS. APUNTAD AL REACTOR.",
             ],
             duration: 4.8,
         },
         clear_beat: DialogueBeat {
-            speaker: "CDTE. VANCE",
-            role: "MANDO DE DEFENSA TERRESTRE",
-            portrait: PortraitId::CmdrVance,
-            accent: 0xFF00E5FF,
+            speaker: "SIGOURNEY",
+            role: "VALKYRIE // CONTRATO DE LA FORJA",
+            portrait: PortraitId::Sigourney,
+            accent: 0xFFFFB703,
             lines: &[
-                "FORJA PURGADA. LA TIERRA PUEDE RESPIRAR.",
-                "EL ENLACE DE MANDO PROVIENE DE MARTE.",
-                "RUMBO AL PLANETA ROJO, ESCUADRÓN.",
+                "BORRAN LA MEMORIA Y FUNDEN EL METAL.",
+                "TODO VA AL MISMO POZO DE MARTE, ARNOLD.",
             ],
             duration: 4.8,
         },
@@ -315,9 +310,8 @@ pub const STAGE_DOSSIERS: [StageDossier; 8] = [
             portrait: PortraitId::Jax,
             accent: 0xFF00FF77,
             lines: &[
-                "MARTE. AQUÍ ENTERRAMOS A TU HERMANO, ARNOLD.",
-                "AÚN QUEDAN MINEROS EN EL POZO. NECESITAN",
-                "CINCO SUMINISTROS ANTES DEL DESPEGUE.",
+                "ARNOLD, ES EL POZO DE TU HERMANO.",
+                "CINCO SUMINISTROS PARA SACAR AL TURNO.",
             ],
             duration: 5.0,
         },
@@ -516,7 +510,7 @@ pub const STAGE_DOSSIERS: [StageDossier; 8] = [
             accent: 0xFF00E5FF,
             lines: &[
                 "EL ÚLTIMO CONVOY CRUZA LA FLOTA NÉMESIS.",
-                "DERRIBAD 32 ENEMIGOS PARA ABRIRLE PASO.",
+                "NEUTRALIZAD 32 ENEMIGOS PARA ABRIRLE PASO.",
                 "QUE NADIE SE QUEDE SOLO AHÍ FUERA.",
             ],
             duration: 5.2,
@@ -587,13 +581,9 @@ pub const STAGE_DOSSIERS: [StageDossier; 8] = [
             speaker: "ARNOLD",
             role: "ATLAS // LÍDER EXO",
             portrait: PortraitId::Arnold,
-            accent: 0xFFFFD700,
-            lines: &[
-                "MI HERMANO SE PERDÍA HASTA EN NUESTRA CALLE.",
-                "¡NÚCLEO DESTRUIDO! SALID DE AHÍ.",
-                "ECO, ¿SIGUES EN LA LÍNEA?",
-            ],
-            duration: 5.6,
+            accent: 0xFF00E5FF,
+            lines: &["SE PERDÍA HASTA EN NUESTRA CALLE.", "ECO, ¿SIGUES AHÍ?"],
+            duration: 2.6,
         },
     },
 ];
@@ -604,29 +594,113 @@ pub fn stage_dossier(stage: u8) -> &'static StageDossier {
     &STAGE_DOSSIERS[idx]
 }
 
+/// Último dato del informe. Se conserva al cargar directamente el sector.
+pub fn field_note(stage: u8) -> &'static str {
+    match stage {
+        1 => "03:24 // NYX INFORMA QUE EL TREN SALIÓ A LAS 03:17",
+        2 => "CONDUCTO DE DESCARTE // DESTINO DEL METAL DESCONOCIDO",
+        3 => "CONTRATO DE LA FORJA // ENTREGA EN EL POZO MINERO",
+        _ => "ESCUADRÓN EXO // PROYECTO FINAL MISSION",
+    }
+}
+
+/// La respuesta de la cabina también llega si se omitió el prólogo.
+const TRAIN_CALL: DialogueBeat = DialogueBeat {
+    speaker: "MARA VANCE",
+    role: "CONDUCTORA // MANHATTAN",
+    portrait: PortraitId::Mara,
+    accent: 0xFFFFB703,
+    lines: &[
+        "¿QUE SALIMOS HACE SIETE MINUTOS?",
+        "ENTONCES, ¿QUIÉN ME SUJETA LA PUERTA?",
+    ],
+    duration: 4.0,
+};
+
+pub fn opening_call(stage: u8) -> Option<DialogueBeat> {
+    match stage {
+        1 => Some(TRAIN_CALL),
+        2 => Some(DialogueBeat {
+            speaker: "ORION",
+            role: "SOLARIS // CANAL DE SERVICIO",
+            portrait: PortraitId::Orion,
+            accent: 0xFFFFD700,
+            lines: &[
+                "ESOS GOLPES VIENEN DE UN DRON.",
+                "VOY A LEER SU MEMORIA ANTES DEL BORRADO.",
+            ],
+            duration: 4.0,
+        }),
+        _ => None,
+    }
+}
+
+/// Respuesta inmediata durante los 2,6 s de caída. La pista de la ruta
+/// pertenece al parte posterior, incluso si se pierde el contacto.
+pub fn collapse_beat(stage: u8, rescued: bool) -> DialogueBeat {
+    let (pilot, lines): (usize, &'static [&'static str]) = match (stage, rescued) {
+        (1, true) => {
+            return DialogueBeat {
+                lines: &["YA PUEDES SOLTAR LA PUERTA. GRACIAS."],
+                duration: 2.6,
+                ..TRAIN_CALL
+            }
+        }
+        (1, false) => {
+            return DialogueBeat {
+                lines: &["TÚNEL ABIERTO. MARA, ¿ME RECIBES?"],
+                duration: 2.6,
+                ..stage_dossier(1).briefing_beat
+            }
+        }
+        (2, true) => (2, &["DOS CASCOS. ¡YA CRUZAN LA PASARELA!"]),
+        (2, false) => (2, &["BAJA EL CALOR. EL HUMO TAPA EL ANDÉN."]),
+        (3, true) => (2, &["¡EL ASCENSOR SUBE CON LOS MINEROS!"]),
+        (3, false) => (2, &["EL ASCENSOR SIGUE ABAJO. SIN RESPUESTA."]),
+        (4, true) => (1, &["LA COLONIA RESPIRA POR SU CUENTA."]),
+        (4, false) => (1, &["SE CERRÓ LA TOMA. PERDÍ LA LECTURA."]),
+        (5, true) => (3, &["¡LOS HOSPITALES YA RECIBEN ENERGÍA!"]),
+        (5, false) => (3, &["SIFÓN APAGADO. SIN SEÑAL DE LA RESERVA."]),
+        (6, true) => (3, &["¡CAMBIO DE RUMBO! REMOLQUE CONFIRMADO."]),
+        (6, false) => (3, &["BALIZA A LA DERIVA. REMOLQUE SIN SEÑAL."]),
+        (7, true) => (2, &["AHÍ VA LA ÚLTIMA. ¡CRUZARON TODOS!"]),
+        (7, false) => (2, &["HE PERDIDO DE VISTA LA ÚLTIMA NAVE."]),
+        // El núcleo desemboca directamente en el epílogo. Su primer plano
+        // muestra el estado de los refugios separado del total de rescates.
+        _ => return stage_dossier(8).clear_beat,
+    };
+    let op = &OPERATORS[pilot];
+    DialogueBeat {
+        speaker: op.name,
+        role: op.callsign,
+        portrait: op.portrait,
+        accent: op.accent,
+        lines,
+        duration: 2.6,
+    }
+}
+
+pub fn shelter_report(rescued: bool) -> &'static str {
+    if rescued {
+        "REFUGIOS EN MANDO LOCAL // RESCATE CONFIRMADO"
+    } else {
+        "REFUGIOS SIN CONFIRMAR // APERTURA MANUAL PENDIENTE"
+    }
+}
+
 /// Alerta táctica de radio a mitad de fase (estilo transmisiones en vuelo).
 pub fn mid_stage_alert(stage: u8) -> DialogueBeat {
     match stage {
         1 => DialogueBeat {
-            speaker: "MARA VANCE",
-            role: "RED CIVIL // EVACUACIÓN",
-            portrait: PortraitId::Mara,
-            accent: 0xFFFFB703,
-            lines: &[
-                "HE APAGADO LOS FAROS PARA QUE NO NOS VEAN.",
-                "POR FAVOR, NO DEJÉIS QUE SE PARE EL TREN.",
-            ],
-            duration: 3.8,
+            lines: &["¿VEIS LA LUZ DEL ANDÉN?", "VOY A PISAR EL FRENO DOS VECES."],
+            ..TRAIN_CALL
         },
         2 => DialogueBeat {
-            speaker: "MARA VANCE",
-            role: "RED CIVIL // EVACUACIÓN",
-            portrait: PortraitId::Mara,
-            accent: 0xFFFFB703,
-            lines: &[
-                "EL ANDÉN YA ESTÁ AL ROJO. QUEDAN DOS NIÑOS.",
-                "¡AHORA, SIGOURNEY! ¡DISPARA AL CIERRE!",
-            ],
+            speaker: "VOZ GRABADA",
+            role: "MEMORIA DEL DRON // ORDEN DE TURNO",
+            portrait: PortraitId::Recording,
+            accent: 0xFFFFD700,
+            lines: &["PODEMOS CERRAR EL TURNO", "CON LAS VOCES DE AYER."],
             duration: 3.8,
         },
         3 => DialogueBeat {
@@ -664,7 +738,7 @@ pub fn mid_stage_alert(stage: u8) -> DialogueBeat {
         },
         6 => DialogueBeat {
             speaker: "MARA VANCE",
-            role: "RED CIVIL // EVACUACIÓN",
+            role: "RESERVA GRABADA ANTES DEL ATAQUE",
             portrait: PortraitId::Mara,
             accent: 0xFFFFB703,
             lines: &[
@@ -691,7 +765,7 @@ pub fn mid_stage_alert(stage: u8) -> DialogueBeat {
             accent: 0xFF55FFCE,
             lines: &[
                 "HE BORRADO VUESTRAS COORDENADAS. CORRED.",
-                "ARNOLD, ÉL SIEMPRE SE PERDÍA, ¿VERDAD?",
+                "BUSCAD LOS DOS NODOS DE LOS REFUGIOS.",
             ],
             duration: 4.0,
         },
@@ -783,9 +857,9 @@ pub fn homecoming(rescues: u8) -> &'static [&'static str] {
             "SI TODAVÍA GUARDAMOS UN ASIENTO PARA ECO.",
         ],
         0 => &[
-            "LA CIUDAD ESTÁ A SALVO. EL ANDÉN, VACÍO.",
-            "MARA DEJÓ LA RADIO ENCENDIDA.",
-            "NOS QUEDAMOS HASTA QUE SALIÓ EL SOL.",
+            "HEMOS QUITADO EL CARTEL DE COMPLETO.",
+            "EL ANDÉN SIGUE VACÍO.",
+            "MAÑANA VOLVEMOS A SALIR.",
         ],
         _ => ENDING_SLIDES[2].beat.lines,
     }

@@ -314,13 +314,13 @@ pub const RESCUE_BONUS: u32 = 7500;
 impl Mission {
     pub fn target(self, stage: u8) -> (&'static str, u32, u32) {
         match stage {
-            1 => ("DERRIBA ENEMIGOS", self.kills, 12),
+            1 => ("NEUTRALIZA", self.kills, 12),
             2 => ("ROMPE BARRERAS", self.structures, 3),
             3 => ("RECOGE SUMINISTROS", self.supplies, 5),
             4 => ("ROMPE SACOS DEL JEFE", self.modules, 2),
             5 => ("ROMPE BARRERAS", self.structures, 5),
             6 => ("RECOGE SUMINISTROS", self.supplies, 7),
-            7 => ("DERRIBA ENEMIGOS", self.kills, 32),
+            7 => ("NEUTRALIZA", self.kills, 32),
             _ => ("ROMPE NODOS DE NYX", self.modules, 2),
         }
     }

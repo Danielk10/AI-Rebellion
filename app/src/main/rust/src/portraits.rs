@@ -1883,7 +1883,7 @@ fn draw_mini_exo_commando(
 }
 
 // ==============================================================================
-// Retratos Tácticos de los 8 Personajes (`PortraitId`)
+// Retratos tácticos y transmisiones (`PortraitId`)
 // ==============================================================================
 
 fn portrait_accent(portrait: PortraitId) -> u32 {
@@ -1898,6 +1898,7 @@ fn portrait_accent(portrait: PortraitId) -> u32 {
         PortraitId::DrKros => 0xFF38_BDF8,
         PortraitId::NyxOvermind => 0xFFFF_3344,
         PortraitId::BossAlert => 0xFFFF_3344,
+        PortraitId::Recording => ui::GOLD,
     }
 }
 
@@ -8196,6 +8197,173 @@ fn draw_portrait_overlay(buffer: &mut [u32], clip: Clip, accent: u32, t: f32, sp
 // 4 Ilustraciones Cinematográficas del Prólogo (`PrologueArt`)
 // ==============================================================================
 
+// La señal civil ocupa la esquina del plano. Se dibuja antes del barrido CRT.
+fn draw_dispatch(buffer: &mut [u32], clip: Clip, heading: &str, detail: &str, color: u32) {
+    let x = clip.x0 + 16;
+    let y = clip.y1 - 64;
+    let width = (detail.chars().count() * 12).max(heading.chars().count() * 6) + 24;
+    clip_rect(buffer, clip, x, y, width, 46, 0xED050D1C);
+    clip_rect(buffer, clip, x, y, 3, 46, color);
+    clip_text(buffer, clip, heading, x + 12, y + 7, 0xFFE2E8F0, 1);
+    clip_text(buffer, clip, detail, x + 12, y + 22, color, 2);
+}
+
+// Primer plano de la última puerta. La hoja intenta cerrarse contra la mano.
+fn draw_train_door(buffer: &mut [u32], clip: Clip, t: f32) {
+    let x = clip.x0 + 16;
+    let y = clip.y1 - 158;
+    let stop = (t * 1.4).sin().abs().powi(6) * 4.;
+    let jamb = x + 164 - stop as isize;
+    let mut panel = |dx, dy, w, h, color| clip_rect(buffer, clip, x + dx, y + dy, w, h, color);
+    panel(0, 0, 246, 142, 0xFF060C15);
+    panel(2, 2, 242, 1, 0xFF7086A0);
+    panel(3, 29, 240, 110, 0xFF27364B);
+    panel(6, 34, 53, 99, 0xFF101929);
+    panel(10, 38, 43, 74, 0xFF415A73);
+    panel(14, 42, 35, 66, 0xFF0F2131);
+    panel(6, 119, 53, 6, 0xFFFFB703);
+    clip_text(
+        buffer,
+        clip,
+        "EVACUACIÓN COMPLETA",
+        x + 10,
+        y + 10,
+        ui::GREEN,
+        2,
+    );
+    clip_vgrad(
+        buffer,
+        clip,
+        x + 61,
+        y + 33,
+        108,
+        103,
+        0xFFFFE1A6,
+        0xFFB85035,
+    );
+    clip_rect(buffer, clip, x + 67, y + 36, 91, 4, 0xFFFFF8DE);
+    // Las siluetas quedan dentro del hueco, incluso al cerrarse la puerta.
+    let glass = Clip {
+        y1: clip.y1.min(y + 136),
+        x1: clip.x1.min(jamb - 3),
+        ..clip
+    };
+    for (dx, dy, r) in [(83., 78., 13.), (124., 94., 10.), (145., 72., 12.)] {
+        let (cx, cy) = (x as f32 + dx, y as f32 + dy);
+        clip_circle(buffer, glass, cx, cy, r, 0xFF392234, 0, 0.);
+        clip_line(
+            buffer,
+            glass,
+            cx,
+            cy + r * 0.8,
+            cx,
+            cy + r * 1.4,
+            r * 0.5,
+            0xFF392234,
+        );
+        clip_ellipse(
+            buffer,
+            glass,
+            cx,
+            cy + r * 3.4,
+            r * 1.65,
+            r * 2.1,
+            0xFF392234,
+            0,
+            0.,
+        );
+    }
+    clip_rect(
+        buffer,
+        clip,
+        jamb - 3,
+        y + 32,
+        (x + 242 - jamb) as usize,
+        106,
+        0xFF101929,
+    );
+    clip_rect(buffer, clip, jamb, y + 33, 6, 104, 0xFFE6B467);
+    clip_rect(buffer, clip, jamb + 7, y + 33, 64, 103, 0xFF40536A);
+    clip_rect(buffer, clip, jamb + 13, y + 39, 54, 71, 0xFF0A1829);
+    clip_rect(buffer, clip, jamb + 9, y + 119, 62, 6, 0xFFFFB703);
+    clip_text(buffer, clip, "03:17", jamb + 25, y + 49, ui::TEXT, 1);
+    clip_text(buffer, clip, "NYX", jamb + 33, y + 64, ui::GREEN, 1);
+    // Manga azul, puño de alta visibilidad y dedos plegados sobre el canto.
+    let (u, v) = (jamb as f32, y as f32 + 87.);
+    let pt = |a: f32, b: f32| (u + a, v + b);
+    clip_poly(
+        buffer,
+        clip,
+        &[
+            pt(-94., 28.),
+            pt(-43., 9.),
+            pt(-30., 30.),
+            pt(-55., 50.),
+            pt(-94., 50.),
+        ],
+        0xFF124461,
+    );
+    clip_line(
+        buffer,
+        clip,
+        u - 56.,
+        v + 16.,
+        u - 45.,
+        v + 34.,
+        3.,
+        0xFF65D2E4,
+    );
+    clip_poly(
+        buffer,
+        clip,
+        &[
+            pt(-43., 10.),
+            pt(-29., 1.),
+            pt(-19., -13.),
+            pt(-4., -17.),
+            pt(5., 12.),
+            pt(-12., 19.),
+            pt(-33., 27.),
+        ],
+        0xFFBB5639,
+    );
+    clip_line(
+        buffer,
+        clip,
+        u - 23.,
+        v + 3.,
+        u - 14.,
+        v - 17.,
+        4.5,
+        0xFFFFB474,
+    );
+    for (i, len) in [10., 14., 12., 8.].into_iter().enumerate() {
+        let fy = v - 14. + 8. * i as f32;
+        clip_line(
+            buffer,
+            clip,
+            u - 7.,
+            fy + 2.,
+            u + len,
+            fy + 1.,
+            4.,
+            0xFF873A32,
+        );
+        clip_line(buffer, clip, u - 9., fy, u + len, fy, 3.2, 0xFFF99860);
+        clip_line(
+            buffer,
+            clip,
+            u - 6.,
+            fy - 2.,
+            u + len - 2.,
+            fy - 2.,
+            1.,
+            0xFFFFD396,
+        );
+    }
+    clip_rect(buffer, clip, x + 2, y + 137, 242, 3, 0xFF657A8F);
+}
+
 fn draw_prologue_earth_orbit_fall(buffer: &mut [u32], clip: Clip, rect: Rect, t: f32) {
     // 1. Espacio profundo con banda nebular y campo estelar
     clip_vgrad(
@@ -9968,7 +10136,7 @@ fn draw_prologue_ruined_city_attack(buffer: &mut [u32], clip: Clip, rect: Rect, 
         0xFF3A_4658,
     );
     for k in 0..40 {
-        let tx = rect.x + k as f32 * (w / 40.0) + ((t * 14.0) % (w / 40.0));
+        let tx = rect.x + k as f32 * (w / 40.0);
         clip_line(
             buffer,
             clip,
@@ -10126,8 +10294,7 @@ fn draw_prologue_ruined_city_attack(buffer: &mut [u32], clip: Clip, rect: Rect, 
         clip_glow(buffer, clip, rx, ry, 10.0, 0xFFFF_2233, 0.45 * blink);
     }
 
-    // 10. Tren de evacuación de Mara Vance saliendo hacia el túnel / sobre el viaducto
-    let train_shift = (t * 7.0).sin() * 3.2;
+    // 10. Tren de Mara detenido en el viaducto mientras embarcan las familias
     let train_base_y = via_y - 6.0;
     let cars = [
         // locomotora frontal a la derecha (hacia el túnel)
@@ -10137,7 +10304,7 @@ fn draw_prologue_ruined_city_attack(buffer: &mut [u32], clip: Clip, rect: Rect, 
         (0.355, 0.062, 0.064, false),
     ];
     for (ci, &(fx, cw_f, ch_f, is_loco)) in cars.iter().enumerate() {
-        let bx = rect.x + w * fx + train_shift;
+        let bx = rect.x + w * fx;
         let cw = w * cw_f;
         let ch = h * ch_f + 4.0;
         let y_top = train_base_y - 10.0 - ch;
@@ -10358,8 +10525,7 @@ fn draw_prologue_ruined_city_attack(buffer: &mut [u32], clip: Clip, rect: Rect, 
     }
     // Humo/estela de vapor detrás del tren
     for k in 0..5 {
-        let sx =
-            rect.x + w * 0.33 + train_shift - k as f32 * 14.0 + (t * 8.0 + k as f32).sin() * 4.0;
+        let sx = rect.x + w * 0.33 - k as f32 * 14.0 + (t * 8.0 + k as f32).sin() * 4.0;
         let sy = via_y - 28.0 - k as f32 * 6.0 - ((t * 6.0 + k as f32 * 1.3) % 6.0) * 2.0;
         let rr = 7.0 + k as f32 * 2.4;
         clip_ellipse(
@@ -11973,8 +12139,10 @@ fn draw_prologue_exo_squad_launch(buffer: &mut [u32], clip: Clip, rect: Rect, t:
     ];
 
     for &(fx, fy, ab, at, vis, pl, plen, sc, ph, var) in &squad {
-        let sx = rect.x + w * fx;
-        let sy = rect.y + h * fy + bob(ph);
+        let launch = ((t - 0.65) / 1.2).clamp(0., 1.);
+        let travel = 1. - launch * launch * (3. - 2. * launch);
+        let sx = rect.x + w * (fx - 0.22 * travel);
+        let sy = rect.y + h * (fy + 0.24 * travel) + bob(ph);
         // Halo de retroiluminación de tormenta para separar siluetas
         let rim = (t * 2.0 + ph).sin() * 0.5 + 0.5;
         clip_glow(
@@ -12888,6 +13056,139 @@ fn draw_map_planet(
 // ==============================================================================
 
 impl Renderer {
+    /// Imagen de la cámara civil tras el combate. Solo lee el resultado de esta operación.
+    pub(crate) fn draw_rescue_feed(
+        &self,
+        buffer: &mut [u32],
+        rect: Rect,
+        stage: u8,
+        rescued: bool,
+        t: f32,
+    ) {
+        let Some(c) = Clip::new(rect, self.width, self.height, buffer.len()) else {
+            return;
+        };
+        let (x, y) = (c.x0, c.y0);
+        let signal = if rescued { ui::GREEN } else { 0xFFFF9751 };
+        let label = if stage == 1 {
+            "TÚNEL NORTE"
+        } else {
+            "ANDÉN 02"
+        };
+        clip_vgrad(buffer, c, x, y, c.iw(), c.ih(), 0xFF040913, 0xFF273853);
+        // Pórticos, balizas y raíles del andén de emergencia.
+        for col in (x + 6..c.x1).step_by(34) {
+            clip_rect(buffer, c, col, y + 15, 5, 40, 0xFF0A1324);
+            clip_rect(buffer, c, col, y + 18, 12, 2, 0xFF7C96BC);
+        }
+        clip_rect(buffer, c, x, y + 51, c.iw(), 7, 0xFF080E1B);
+        clip_rect(buffer, c, x, y + 51, c.iw(), 1, 0xFF7F96AE);
+        if stage == 1 {
+            let dx = if rescued {
+                ((t - 0.45).max(0.).powi(2) * 16.) as isize
+            } else {
+                0
+            };
+            let nose = x + 130 + dx;
+            if rescued {
+                clip_glow(
+                    buffer,
+                    c,
+                    nose as f32,
+                    y as f32 + 40.,
+                    30.,
+                    0xFFFFDE91,
+                    0.68,
+                );
+                clip_rect(buffer, c, nose, y + 39, 12, 2, 0xFFFFF6D0);
+            }
+            for car in 0..2 {
+                let end = nose - car * 56;
+                clip_rect(buffer, c, end - 53, y + 29, 53, 20, 0xFF304867);
+                clip_rect(buffer, c, end - 53, y + 29, 53, 2, 0xFF7891AA);
+                clip_rect(buffer, c, end - 53, y + 44, 53, 2, 0xFFFFA233);
+                for i in 0..4 {
+                    let lit = rescued && (car != 1 || i != 3 || t > 0.24);
+                    clip_rect(
+                        buffer,
+                        c,
+                        end - 13 - i * 12,
+                        y + 33,
+                        9,
+                        8,
+                        if lit { 0xFFFFDC92 } else { 0xFF0D1726 },
+                    );
+                }
+                clip_rect(buffer, c, end - 49, y + 49, 42, 2, 0xFF070B13);
+            }
+            // La boca del túnel oculta progresivamente el convoy.
+            clip_rect(buffer, c, x + 172, y + 16, 32, 35, 0xFF050A11);
+            clip_rect(buffer, c, x + 170, y + 16, 3, 35, 0xFF52708F);
+            clip_rect(buffer, c, x + 167, y + 20, 9, 3, signal);
+        } else {
+            let vent = if rescued { 0xFF86E1EB } else { 0xFFFF6935 };
+            for dx in [26, 97, 168] {
+                clip_rect(buffer, c, x + dx, y + 15, 26, 9, 0xFF102139);
+                for i in 0..4 {
+                    clip_rect(buffer, c, x + dx + 4 + i * 5, y + 17, 2, 5, vent);
+                }
+            }
+            // Ventilación. El vapor se disipa al salir de los conductos abiertos.
+            for i in 0..24 {
+                let p = (t * 0.72 + i as f32 * 0.37).fract();
+                let sx =
+                    x as f32 + 39. + (i % 3) as f32 * 71. + (i as f32 + t).sin() * (5. + p * 23.);
+                let sy = y as f32 + 22. + p * 30.;
+                let (r, smoke, alpha) = if rescued {
+                    (8. + p * 24., 0xFFC9F8FF, (1. - p) * 0.5)
+                } else {
+                    (32. + p * 36., 0xFFB27458, 0.48)
+                };
+                clip_radial_alpha(buffer, c, sx, sy, r, r * 0.62, smoke, alpha);
+            }
+            if rescued {
+                for (offset, h) in [(0., 18.), (24., 21.)] {
+                    let stride = (t * 12. + offset).sin();
+                    let cx = x as f32 + 12. + t * 38. + offset;
+                    let ground = y as f32 + 50.;
+                    let cy = ground - h + stride.abs();
+                    let suit = 0xFFE87031;
+                    for side in [-1., 1.] {
+                        let step = side * stride;
+                        clip_line(
+                            buffer,
+                            c,
+                            cx,
+                            cy + 12.,
+                            cx + 4. * step,
+                            ground - (-step).max(0.) * 2.,
+                            1.4,
+                            0xFFA8BAC9,
+                        );
+                        clip_line(buffer, c, cx, cy + 6., cx - 6. * step, cy + 10., 1.4, suit);
+                    }
+                    clip_line(buffer, c, cx, cy + 5., cx, cy + 11., 3.6, suit);
+                    clip_rect(buffer, c, cx as isize - 3, cy as isize + 8, 6, 2, ui::TEXT);
+                    clip_circle(buffer, c, cx, cy, 5., 0xFFFFCA5A, 0xFFFFF1AF, 1.);
+                    clip_rect(buffer, c, cx as isize - 1, cy as isize, 5, 3, 0xFF0F2745);
+                }
+            }
+        }
+        clip_rect(buffer, c, x, y, c.iw(), 14, 0xFF08101A);
+        clip_text(buffer, c, label, x + 7, y + 4, ui::TEXT, 1);
+        clip_text(
+            buffer,
+            c,
+            if rescued { "CONFIRMADO" } else { "SIN SEÑAL" },
+            c.x1 - 68,
+            y + 4,
+            signal,
+            1,
+        );
+        draw_crt_scanlines(buffer, c, 3, 0x1D);
+        draw_tactical_corners(buffer, c, 6, 1, signal);
+    }
+
     /// Retrato de comunicador con marco táctico, recortado estrictamente a `rect`.
     pub fn draw_portrait(
         &self,
@@ -12916,6 +13217,36 @@ impl Renderer {
             PortraitId::NyxOvermind => {
                 draw_portrait_nyx_overmind(buffer, clip, rect, anim_time, speaking)
             }
+            PortraitId::Recording => {
+                clip_rect(
+                    buffer,
+                    clip,
+                    clip.x0,
+                    clip.y0,
+                    clip.iw(),
+                    clip.ih(),
+                    0xFF131322,
+                );
+                clip_text(
+                    buffer,
+                    clip,
+                    "AUDIO",
+                    rect.cx() as isize - 15,
+                    clip.y0 + 10,
+                    ui::GOLD,
+                    1,
+                );
+                for k in -6..=6 {
+                    let x = rect.cx() + k as f32 * 3.;
+                    let y = rect.cy() + 2.;
+                    let amp = if speaking {
+                        2. + 9. * (anim_time * 9. + k as f32 * 2.2).sin().abs()
+                    } else {
+                        1.
+                    };
+                    clip_line(buffer, clip, x, y - amp, x, y + amp, 0.9, ui::GOLD);
+                }
+            }
             PortraitId::BossAlert => {
                 draw_portrait_boss_alert(buffer, clip, rect, anim_time, speaking)
             }
@@ -12937,18 +13268,40 @@ impl Renderer {
         let accent = match art {
             PrologueArt::EarthOrbitFall => {
                 draw_prologue_earth_orbit_fall(buffer, clip, rect, anim_time);
+                draw_dispatch(buffer, clip, "EXO // MARTE", "MINAS EN HUELGA", ui::CYAN);
                 ui::CYAN
             }
             PrologueArt::RuinedCityAttack => {
                 draw_prologue_ruined_city_attack(buffer, clip, rect, anim_time);
+                draw_train_door(buffer, clip, anim_time);
                 ui::ORANGE
             }
             PrologueArt::NyxAwakening => {
                 draw_prologue_nyx_awakening(buffer, clip, rect, anim_time);
+                // El contador sigue subiendo con el andén a oscuras.
+                let n = 136 + (anim_time * 8.).clamp(0., 99.) as u32;
+                let mut row = *b"EVACUADOS 000";
+                for (digit, divisor) in row.iter_mut().rev().zip([1, 10, 100]) {
+                    *digit += (n / divisor % 10) as u8;
+                }
+                draw_dispatch(
+                    buffer,
+                    clip,
+                    "ANDÉN 01 // SIN CORRIENTE",
+                    std::str::from_utf8(&row).unwrap(),
+                    ui::RED,
+                );
                 ui::RED
             }
             PrologueArt::ExoSquadLaunch => {
                 draw_prologue_exo_squad_launch(buffer, clip, rect, anim_time);
+                draw_dispatch(
+                    buffer,
+                    clip,
+                    "03:24 // LLAMADA A ARNOLD",
+                    "SOS DESDE MARTE",
+                    ui::GOLD,
+                );
                 ui::GOLD
             }
         };
@@ -13228,8 +13581,8 @@ impl Renderer {
             .unwrap_or(0);
         let num_lines = beat.lines.len().max(1);
 
-        // Selección adaptativa de escala (1 en RadioCommsLayout compacto h<=86; 2 si cabe holgado)
-        let fits_scale2_h = box_rect.h > 86.0 && (28 + num_lines * 18 + 10) as f32 <= box_rect.h;
+        // Dos líneas a escala 2 caben incluso en la radio compacta de 78.
+        let fits_scale2_h = (28 + num_lines * 18 + 10) as f32 <= box_rect.h;
         let fits_scale2_w = max_line_chars == 0 || (max_line_chars * 12) <= avail_w;
         let body_scale: usize = if fits_scale2_h && fits_scale2_w { 2 } else { 1 };
         let speaker_w2 = Renderer::text_width(beat.speaker, 2).max(0) as usize;
@@ -13415,7 +13768,7 @@ mod tests {
     }
 
     #[test]
-    fn test_all_10_portraits_strict_clip_and_speaking() {
+    fn test_all_portraits_strict_clip_and_speaking() {
         let all = [
             PortraitId::Arnold,
             PortraitId::Sigourney,
@@ -13425,6 +13778,7 @@ mod tests {
             PortraitId::DrKros,
             PortraitId::NyxOvermind,
             PortraitId::BossAlert,
+            PortraitId::Recording,
             PortraitId::Mara,
             PortraitId::Eco,
         ];

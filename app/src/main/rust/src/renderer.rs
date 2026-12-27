@@ -1629,7 +1629,29 @@ impl Renderer {
                     for post in 0..5isize {
                         self.draw_rect(buffer, bx + 6 + post * 20, by_raw - 6, 2, 6, 0xFF334155);
                     }
-                    if idx % 2 == 0 {
+                    if col == 14 {
+                        // Repetidor del andén en la azotea que cruza la radio del 44 %.
+                        let x = bx + 64;
+                        let y = by_raw - 101;
+                        let since = self.stage_progress - crate::level::MID_ALERT_PROGRESS;
+                        let brake =
+                            (0.009..0.013).contains(&since) || (0.017..0.021).contains(&since);
+                        self.draw_rect(buffer, x - 4, y + 12, 8, 89, 0xff0c162a);
+                        self.draw_rect(buffer, x - 3, y + 12, 2, 89, 0xff50749b);
+                        self.draw_rect(buffer, x - 16, y - 15, 33, 52, 0xff071329);
+                        self.draw_rect(buffer, x - 15, y - 15, 31, 2, 0xff64748b);
+                        for (dy, color, active) in
+                            [(0, 0xffff8754, !brake), (22, 0xff53ffb0, brake)]
+                        {
+                            self.draw_circle(buffer, x, y + dy, 9, 0xff243049);
+                            if active {
+                                self.draw_circle(buffer, x, y + dy, 7, color);
+                                self.draw_point_light(buffer, x, y + dy, 27, color, 0.65);
+                            }
+                        }
+                        self.draw_rect(buffer, x - 30, y + 43, 61, 16, 0xff071329);
+                        self.draw_text_centered(buffer, "ANDÉN 01", x, y + 47, ui::TEXT, 1);
+                    } else if idx % 2 == 0 {
                         // Helipuerto / unidad técnica en la azotea
                         self.draw_beveled_panel(
                             buffer,
@@ -4313,18 +4335,27 @@ impl Renderer {
         self.draw_simple_text(buffer, &bombs_str, bx, by + 38, ui::TEXT, 1);
 
         let rescued = self.mission.done(stage_num);
+        if matches!(stage_num, 1 | 2) && layout.breakdown.w >= 536. {
+            let monitor = Rect::new(
+                layout.breakdown.right() - 204.,
+                layout.breakdown.y,
+                204.,
+                60.,
+            );
+            self.draw_rescue_feed(buffer, monitor, stage_num, rescued, timer);
+        }
         let report = if rescued {
-            "RESCATE COMPLETO   +7500 PTS"
+            "RESCATE CONFIRMADO   +7500 PTS"
         } else {
-            "SEÑAL DE RESCATE PERDIDA"
+            "SEÑAL PERDIDA   RESCATE SIN CONFIRMAR"
         };
         self.draw_text_centered(
             buffer,
             report,
             layout.report.cx() as isize,
-            layout.report.text_y(1),
+            layout.report.text_y(2),
             if rescued { ui::GREEN } else { ui::RED },
-            1,
+            2,
         );
         let score_str = format!("PUNTUACIÓN TOTAL: {}", score);
         self.draw_text_centered(
@@ -4516,7 +4547,11 @@ impl Renderer {
             );
             self.draw_simple_text(
                 buffer,
-                slide.subtitle,
+                if idx == 0 {
+                    story::shelter_report(self.mission.done(8))
+                } else {
+                    slide.subtitle
+                },
                 layout.art_box.ix() + 16,
                 layout.art_box.iy() + 23,
                 ui::TEXT_DIM,

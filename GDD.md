@@ -1,6 +1,6 @@
 # IA Rebellion · Documento maestro de diseño
 
-**Campaña de 2099 · Propuesta de desarrollo a partir de [v1.0.0-rc11](https://github.com/Danielk10/AI-Rebellion/tree/respaldo/v1.0.0-rc11) · Contiene el desenlace**
+**Campaña de 2099 · Plan de desarrollo a partir de [v1.0.0-rc11](https://github.com/Danielk10/AI-Rebellion/tree/respaldo/v1.0.0-rc11) · Contiene el desenlace**
 
 > **NYX** — El último tren salió hace siete minutos.<br>
 > **Mara** — Entonces, ¿quién me está sujetando la puerta?
@@ -599,7 +599,7 @@ El aviso del 44 % ocupa el lugar de la transmisión intermedia de RC11. Emitirlo
 
 ### Datos mínimos para implementar
 
-- **Guion y resultados.** [story.rs](app/src/main/rust/src/story.rs) mantiene perfiles, actos, informes y réplicas. Usar un selector de texto por operación, evento y resultado. El resultado de la misión se toma de `Mission::done` al cerrar el combate. Conservar la escala de salud de jefe y piezas de RC11, que añade un 58 % por piloto activo adicional al empezar el encuentro. Hoy `clear_beat` se reutiliza en la caída y el resultado. Separar la reacción breve del parte posterior. Añadir un efecto de fondo a partir del mismo resultado. Registrar una sola vez los 7500 puntos de rescate y el avance.
+- **Guion y resultados.** [story.rs](app/src/main/rust/src/story.rs) mantiene perfiles, actos, informes y réplicas. Usar un selector de texto por operación, evento y resultado. El resultado de la misión se toma de `Mission::done` al cerrar el combate. Conservar la escala de salud de jefe y piezas de RC11, que añade un 58 % por piloto activo adicional al empezar el encuentro. Desde RC12, `collapse_beat` separa la reacción breve del parte posterior. Usar el mismo resultado para los efectos de fondo. Conservar el único registro de los 7500 puntos de rescate y el avance.
 - **Encuentros.** [level.rs](app/src/main/rust/src/level.rs) emite cada hito al cruzar su umbral. [game.rs](app/src/main/rust/src/game.rs) guarda durante el intento qué ocurrió, la ayuda activa y la frase que corresponde. Usar como referencia el aviso del 44 %. Reiniciar en `start_game`. Evitar eventos por igualdad exacta con un decimal, por fotograma dibujado o por reloj real. El dibujo consume el estado y nunca decide un impacto.
 - **Drones.** Separar función, bando y duración. Reutilizar el seguimiento de [enemy.rs](app/src/main/rust/src/enemy.rs) y la autoría de [bullet.rs](app/src/main/rust/src/bullet.rs). Restringir contactos válidos, inmunidad y objetivos también en la ruta del PEM y los misiles. En el primer prototipo sustituir una patrulla por una pareja de servicio. Medir entidades, proyectiles y tiempo de dibujo frente al mismo tramo de RC11.
 - **Personajes.** Para liberar la selección en sala, separar `slot` de `operator_id`. La plaza identifica el mando, el índice de red, los puntos y la propiedad de proyectiles. El operador define exotraje, color, retrato, capacidad y equipo de salida. Revisar los usos de `Player.id` en controles, guardado, reaparición, HUD y recarga de PEM. Restaurar mejoras guardadas tras aplicar el equipo inicial. No repetir el premio inicial de Orion al cambiar de piloto.
@@ -608,6 +608,8 @@ El aviso del 44 % ocupa el lugar de la transmisión intermedia de RC11. Emitirlo
 - **Ruta ampliada.** Antes de incorporar 04-B y 07-B, separar el identificador de nivel de la operación y centralizar el orden, el fin de campaña y la pista de audio. Revisar los límites a ocho de `story`, `level`, `game`, `boss`, `renderer`, `portraits`, `campaign` y `audio`, los mapas, los logros y la validación de rescates. Versionar lo que se persista y distribuir la misma ruta al grupo. Probar migración desde las dos versiones anteriores y guardar de forma atómica.
 
 ## Plan de implementación
+
+**Etapa 1 implementada en [RC12](PLAN.md).** Se pueden jugar los cuatro actos, la llamada de Mara, la señal manual y la recuperación de la grabación en la forja. Las cámaras civiles distinguen rescate y pérdida de contacto. Las dos rutas llevan a Marte. La radio de caída también reacciona al resultado en OP-03 a OP-07 y el primer plano del epílogo informa de los refugios de OP-08. Los jefes conservan sus diseños y nombres de RC11. La fábrica, las nubes y la revisión de fachadas son el siguiente trabajo.
 
 **Primer recorrido de prueba al terminar la etapa 4.** En una partida nueva, llegar a la azotea, escuchar a Mara, bajar por la fábrica y ver despegar un dron ensamblado delante del equipo. Enlazarlo con los satélites o destruirlo. Vencer a la Portavoz con 11 y con 12 neutralizaciones y comprobar dos respuestas distintas. Llegar a la forja por el mismo conducto en ambos casos. Este recorrido permite evaluar la nueva dirección sin esperar a los dos niveles adicionales.
 
@@ -626,7 +628,7 @@ Al tomar una tarea, leer [AGENTS.md](AGENTS.md) y [PLAN.md](PLAN.md), identifica
 
 ## Verificación
 
-Lista para las futuras implementaciones. Los resultados de RC11 están en [PLAN.md](PLAN.md).
+Las verificaciones por versión están en [PLAN.md](PLAN.md). Las casillas cubren la campaña completa, incluidas las etapas pendientes.
 
 - [ ] **Guion.** Recorrer las ocho operaciones con cada piloto, también tras omitir el prólogo y al continuar a mitad de campaña. Revisar los 256 patrones de éxito o fallo de los ocho rescates en pruebas de selección de texto. Comprobar el cierre con 0, 1, 7 y 8. Un mensaje grabado no certifica una supervivencia.
 - [ ] **Fábrica.** Comparar capturas al 23, 25, 43, 44, 57, 59, 70, 77, 80 y 97 %. Comprobar el paso del fondo al frente, la radio, el semáforo, las nubes, las siluetas, la continuidad de cámara y el avance de la línea cian. Ensayar también 11/12 al entrar al jefe y 12/12 al derrotarlo.

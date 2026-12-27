@@ -438,7 +438,7 @@ impl Game {
             self.play_sfx_panned(SoundEffect::BossExplosion, bx);
         }
 
-        self.radio_beat = Some(story::stage_dossier(stage).clear_beat);
+        self.radio_beat = Some(story::collapse_beat(stage, self.mission.done(stage)));
         self.radio_timer = 0.0;
         self.radio_blip_accum = 0.0;
     }
@@ -1136,9 +1136,16 @@ impl Game {
                 if self.level_manager.event_turn_start {
                     self.play_sfx(SoundEffect::ThrusterBurst);
                 }
-                if self.level_manager.event_mid_alert {
-                    let stage = self.level_manager.current_stage;
-                    self.radio_beat = Some(story::mid_stage_alert(stage));
+                let stage = self.level_manager.current_stage;
+                let call = if self.level_manager.event_mid_alert {
+                    Some(story::mid_stage_alert(stage))
+                } else if self.level_manager.event_opening_call {
+                    story::opening_call(stage)
+                } else {
+                    None
+                };
+                if let Some(beat) = call {
+                    self.radio_beat = Some(beat);
                     self.radio_timer = 0.0;
                     self.radio_blip_accum = 0.0;
                     self.play_sfx(SoundEffect::DialogueBlip);
@@ -3469,6 +3476,211 @@ mod regression {
     }
 
     #[test]
+    fn earth_calls_survive_skip_retry_and_resume_with_each_crew() {
+        for (count, slot) in [
+            (1, 0),
+            (1, 1),
+            (1, 2),
+            (1, 3),
+            (2, 0),
+            (3, 0),
+            (4, 0),
+            (4, 3),
+        ] {
+            let mut g = new();
+            g.set_multiplayer(slot == 0, slot);
+            if count > 1 {
+                g.multiplayer.playing = true;
+                g.multiplayer.connected_players = std::array::from_fn(|i| i < count);
+            }
+            g.start_prologue();
+            g.prologue_button(true);
+            for stage in 1..=2 {
+                assert_eq!(g.state, GameState::StageIntro);
+                assert_eq!(g.level_manager.current_stage, stage);
+                assert!(g.radio_beat.is_none());
+                let first = story::opening_call(stage).unwrap();
+                let mid = story::mid_stage_alert(stage);
+                for (at, expected) in [(0.04, first), (0.44, mid)] {
+                    if g.state == GameState::StageIntro {
+                        g.step(3.81);
+                    }
+                    let lm = &mut g.level_manager;
+                    lm.distance_traveled = at * lm.config.stage_length - 1.;
+                    lm.stage_progress = lm.distance_traveled / lm.config.stage_length;
+                    g.step(crate::timing::STEP);
+                    let beat = g.radio_beat.unwrap();
+                    assert_eq!(beat.lines, expected.lines);
+                    assert_eq!(beat.portrait, expected.portrait);
+                    let before = g.radio_timer;
+                    g.step(crate::timing::STEP);
+                    assert!(g.radio_timer > before);
+                    if count == 1 && slot == 0 {
+                        g.radio_timer = 1.95;
+                        capture(&mut g, &format!("earth-{stage}-{:?}", beat.portrait));
+                    }
+                }
+                g.retry_current_stage();
+                assert!(g.radio_beat.is_none());
+                assert_eq!(g.level_manager.stage_progress, 0.);
+                g.enter_boss_dying();
+                let reaction = g.radio_beat.unwrap();
+                assert_eq!(
+                    reaction.portrait,
+                    if stage == 1 {
+                        story::PortraitId::CmdrVance
+                    } else {
+                        story::PortraitId::Jax
+                    }
+                );
+                g.step(2.61);
+                assert_eq!(g.state, GameState::StageClear);
+                if count == 1 {
+                    g.begin_campaign(g.profile.checkpoint, None);
+                } else if slot == 0 {
+                    assert!(g.profile.checkpoint.is_none());
+                    g.begin_campaign(None, g.profile.team);
+                } else {
+                    assert!(g.profile.checkpoint.is_none() && g.profile.team.is_none());
+                    g.step(4.21);
+                }
+                assert_eq!(g.rescues, 0);
+            }
+            assert_eq!(g.level_manager.current_stage, 3);
+            assert!(story::stage_dossier(2)
+                .clear_beat
+                .lines
+                .iter()
+                .any(|s| s.contains("MARTE")));
+        }
+    }
+
+    #[test]
+    fn last_emp_counts_before_reaction_and_rescue_bonus_only_once() {
+        for rescued in [false, true] {
+            let mut g = new();
+            g.start_new_campaign();
+            g.kill_count = 11;
+            g.mission.kills = 11;
+            g.enter_boss_intro(960., 540.);
+            g.begin_boss_battle();
+            g.boss.as_mut().unwrap().health = 1.;
+            if rescued {
+                g.enemies
+                    .push(Enemy::new(450., 180., EnemyType::PatrolDrone));
+            }
+            g.trigger_bomb(0, 150., 270.);
+            assert_eq!(g.state, GameState::BossDying);
+            assert_eq!(g.mission.done(1), rescued);
+            assert_eq!(
+                g.radio_beat.unwrap().portrait,
+                if rescued {
+                    story::PortraitId::Mara
+                } else {
+                    story::PortraitId::CmdrVance
+                }
+            );
+            assert_eq!(g.rescues, 0);
+            let before = g.total_score;
+            g.step(2.61);
+            assert_eq!(g.state, GameState::StageClear);
+            let bonus = 10000 + g.players[0].health as u32 * 50 + g.players[0].bombs as u32 * 1000;
+            assert_eq!(
+                g.total_score - before,
+                bonus + u32::from(rescued) * RESCUE_BONUS
+            );
+            assert_eq!(g.profile.checkpoint.unwrap().rescues, u8::from(rescued));
+            let score = g.total_score;
+            g.step(4.21);
+            assert_eq!(g.total_score, score);
+            assert_eq!(g.rescues, u8::from(rescued));
+            assert_eq!(g.level_manager.current_stage, 2);
+            assert!(!g.mission.done(2));
+        }
+    }
+
+    #[test]
+    fn every_rescue_pattern_uses_local_events_and_only_the_total_for_homecoming() {
+        let mut g = new();
+        for pattern in 0u8..=255 {
+            g.set_multiplayer(true, pattern % 4);
+            g.start_new_campaign();
+            for stage in 1..=8 {
+                assert_eq!(g.level_manager.current_stage, stage);
+                let rescued = pattern & (1 << (stage - 1)) != 0;
+                if rescued {
+                    g.mission = Mission {
+                        kills: 32,
+                        structures: 5,
+                        supplies: 7,
+                        modules: 2,
+                    };
+                }
+                g.enter_boss_dying();
+                let reaction = g.radio_beat.unwrap();
+                if stage < 8 {
+                    assert_ne!(reaction.lines, story::collapse_beat(stage, !rescued).lines);
+                    assert_ne!(reaction.lines, story::stage_dossier(stage).clear_beat.lines);
+                }
+                g.step(2.61);
+                if stage < 8 {
+                    assert_eq!(g.state, GameState::StageClear);
+                    g.step(4.21);
+                } else {
+                    assert_eq!(g.state, GameState::Victory);
+                    assert_eq!(
+                        story::shelter_report(g.mission.done(8)),
+                        story::shelter_report(rescued)
+                    );
+                }
+            }
+            assert_eq!(g.rescues, pattern.count_ones() as u8);
+            let ending = story::homecoming(g.rescues);
+            match pattern {
+                0 => assert_eq!(ending, story::homecoming(0)),
+                255 => assert_eq!(ending, story::homecoming(8)),
+                _ => assert_eq!(ending, story::homecoming(1)),
+            }
+        }
+        assert_ne!(story::shelter_report(true), story::shelter_report(false));
+        assert!(story::mid_stage_alert(6).role.contains("ANTES DEL ATAQUE"));
+        assert!(story::opening_call(3).is_none());
+    }
+
+    #[test]
+    fn earth_transmissions_and_rescue_feeds() {
+        let mut g = new();
+        g.start_prologue();
+        for slide in 0..4 {
+            g.prologue_timer = 3.3;
+            capture(&mut g, &format!("act-{}", slide + 1));
+            g.prologue_button(false);
+        }
+        for stage in 1..=2 {
+            for rescued in [false, true] {
+                g.start_new_campaign();
+                g.start_game(stage);
+                g.step(2.9);
+                if !rescued {
+                    capture(&mut g, &format!("earth-brief-{stage}"));
+                }
+                g.mission.kills = if rescued { 12 } else { 11 };
+                g.mission.structures = if rescued { 3 } else { 2 };
+                g.enter_boss_dying();
+                g.step(1.7);
+                assert_eq!(g.mission.done(stage), rescued);
+                assert_ne!(
+                    g.radio_beat.unwrap().lines,
+                    story::stage_dossier(stage).clear_beat.lines
+                );
+                g.step(1.);
+                g.step(2.);
+                capture(&mut g, &format!("earth-{stage}-{rescued}"));
+            }
+        }
+    }
+
+    #[test]
     fn eight_sectors_to_credits_render_and_restart() {
         let mut g = new();
         g.update(0.6);
@@ -3697,6 +3909,7 @@ mod regression {
         let mut captured_turn = false;
         let mut captured_up = false;
         let mut captured_roof = false;
+        let mut signal_on = false;
         let mut captured_down = false;
         let mut captured_return = false;
         let mut captured_chamber = false;
@@ -3760,6 +3973,11 @@ mod regression {
             }
             prev_phase = cur_phase;
 
+            if !signal_on && stage_progress >= 0.451 {
+                assert_eq!(cam.radio_beat.unwrap().portrait, story::PortraitId::Mara);
+                capture(&mut cam, "stage1_brake");
+                signal_on = true;
+            }
             if !captured_h && step == 140 {
                 capture(&mut cam, "stage1_h");
                 captured_h = true;
@@ -3820,6 +4038,7 @@ mod regression {
                 && captured_turn
                 && captured_up
                 && captured_roof
+                && signal_on
                 && captured_down
                 && captured_return
                 && captured_chamber
