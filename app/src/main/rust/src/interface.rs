@@ -212,12 +212,13 @@ impl Renderer {
         };
         self.label(b, l.hint, status, ui::GOLD, 1);
         let action = match (m.is_host, m.waiting, count > 1) {
+            (true, false, _) if m.opening => "ABRIENDO...",
             (true, false, _) => "ABRIR SALA",
             (true, true, true) => "INICIAR",
             (false, false, _) => "CONECTAR",
             _ => "ESPERANDO",
         };
-        let ready = action != "ESPERANDO";
+        let ready = !m.opening && action != "ESPERANDO";
         self.draw_menu_button(
             b,
             l.start,
@@ -309,7 +310,7 @@ impl Renderer {
             self.draw_menu_button(b, l.settings, "AJUSTES", None, ui::CYAN_SOFT, ui::TEXT, 0.);
             self.draw_menu_button(
                 b,
-                ui::pause_button(self.width as f32),
+                ui::pause_button(self.safe_area()),
                 "X",
                 None,
                 ui::TEXT_DIM,
@@ -568,12 +569,20 @@ impl Renderer {
             2,
             ui::CYAN,
         );
-        let pause = ui::pause_button(w as f32);
+        let safe = self.safe_area();
+        let pause = ui::pause_button(safe);
         self.plate(b, pause, 0xff31526b, 0xff112339, 6);
         for dx in [-5, 2] {
-            self.draw_rect(b, pause.cx() as isize + dx, 15, 4, 14, ui::TEXT);
+            self.draw_rect(
+                b,
+                pause.cx() as isize + dx,
+                pause.iy() + 10,
+                4,
+                14,
+                ui::TEXT,
+            );
         }
-        let mut x = 42;
+        let mut x = 42.max(safe.ix() + 8);
         if let Some(p) = players.get(local).or_else(|| players.first()) {
             self.draw_rect(b, x, 12, 14, 4, ui::GREEN);
             self.draw_rect(b, x + 5, 7, 4, 14, ui::GREEN);
@@ -686,7 +695,8 @@ impl Renderer {
             52isize
         } else {
             12isize
-        };
+        }
+        .max(safe.ix() + 8);
         let mut row = 0isize;
         for (slot, other) in players
             .iter()

@@ -12,6 +12,8 @@ impl Renderer {
         let (w, h) = (self.width as f32, self.height as f32);
         let layout = ui::TitleLayout::with_checkpoint(w, h, profile.checkpoint.is_some());
         let cx = layout.start.x * 0.50;
+        // Repartir la altura adicional sin escalar las letras ni los pilotos.
+        let extra = (h - crate::native_activity::VIRTUAL_HEIGHT as f32).max(0.);
         for y in 0..self.height {
             let c = Self::lerp_color(0xff030817, 0xff182447, y as f32 / h);
             b[y * self.width..(y + 1) * self.width].fill(c);
@@ -54,7 +56,7 @@ impl Renderer {
         }
         for i in 0..3 {
             let x = cx + (i as f32 - 1.) * 181.;
-            let y = 264. + (i as f32 * 2. + t).sin() * 5.;
+            let y = 264. + extra * 0.5 + (i as f32 * 2. + t).sin() * 5.;
             let tx = cx + (i as f32 - 1.) * 113. + (t * 0.5).sin() * 17.;
             let ty = h - 117. + (i as f32 * 1.7).cos() * 14.;
             let power = (t * 2.1 + i as f32 * 1.7).sin().max(0.);
@@ -86,7 +88,11 @@ impl Renderer {
             (1, -156., -12., 1.08),
             (0, -19., 7., 2.13),
         ] {
-            let mut p = Player::new(id, cx + dx, 363. + dy + (t * 1.3 + id as f32).sin() * 6.);
+            let mut p = Player::new(
+                id,
+                cx + dx,
+                363. + extra * 0.8 + dy + (t * 1.3 + id as f32).sin() * 6.,
+            );
             p.anim_timer = t + id as f32;
             p.flight_pitch = -0.33;
             for sat in &mut p.satellites {
@@ -110,14 +116,24 @@ impl Renderer {
         self.draw_rect(b, 0, sweep, self.width, 1, 0x5500ff77);
 
         let x = cx as isize;
+        let title_offset = (extra * 0.3).round() as isize;
         for (word, y, scale, c) in [("IA", 77, 7, ui::RED), ("REBELLION", 139, 9, ui::CYAN)] {
+            let y = y + title_offset;
             self.draw_text_centered(b, word, x + 3, y + 5, 0xff0b1425, scale);
             self.draw_text_centered(b, word, x, y + 3, c, scale);
             self.draw_text_centered(b, word, x, y, 0xfff2faff, scale);
         }
-        self.draw_text_centered(b, "LA ÚLTIMA DEFENSA DE LA TIERRA", x, 218, ui::TEXT, 2);
-        self.draw_rect(b, 0, 470, self.width, 70, 0xdd030817);
-        let (gx, gy) = (x - 63, 504);
+        self.draw_text_centered(
+            b,
+            "LA ÚLTIMA DEFENSA DE LA TIERRA",
+            x,
+            218 + title_offset,
+            ui::TEXT,
+            2,
+        );
+        let footer = self.height as isize - 70;
+        self.draw_rect(b, 0, footer, self.width, 70, 0xdd030817);
+        let (gx, gy) = (x - 63, footer + 34);
         for d in 0..8 {
             let a = d as f32 * std::f32::consts::FRAC_PI_4 + t * 0.8;
             let (tx, ty) = (gx + (a.cos() * 18.) as isize, gy + (a.sin() * 18.) as isize);

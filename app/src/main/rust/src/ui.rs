@@ -5,10 +5,7 @@
 //! de este módulo, por lo que no puede volver a haber menús desalineados.
 
 // Paleta única de la interfaz (Final Mission / consola táctica NES).
-pub const BG_DEEP: u32 = 0xFF05080F;
 pub const BG_PANEL: u32 = 0xF20B1322;
-pub const BG_PANEL_INNER: u32 = 0xFF111C2E;
-pub const BG_BUTTON: u32 = 0xF2142033;
 pub const CYAN: u32 = 0xFF00E5FF;
 pub const CYAN_SOFT: u32 = 0xFF38BDF8;
 pub const GOLD: u32 = 0xFFFFD700;
@@ -64,6 +61,7 @@ impl Rect {
         )
     }
 
+    #[cfg(test)]
     pub fn inset(&self, pad: f32) -> Self {
         Self::new(
             self.x + pad,
@@ -110,10 +108,6 @@ pub struct TitleLayout {
     pub settings: Rect,
 }
 impl TitleLayout {
-    pub fn new(w: f32, h: f32) -> Self {
-        Self::with_checkpoint(w, h, true)
-    }
-
     /// Sin partida guardada no se reserva el hueco de CONTINUAR: las cuatro
     /// acciones quedan centradas verticalmente y `resume` queda inerte.
     pub fn with_checkpoint(w: f32, h: f32, has_checkpoint: bool) -> Self {
@@ -485,7 +479,6 @@ impl StageClearLayout {
 pub struct RadioCommsLayout {
     pub box_rect: Rect,
     pub portrait: Rect,
-    pub text_area: Rect,
 }
 
 impl RadioCommsLayout {
@@ -507,25 +500,17 @@ impl RadioCommsLayout {
             portrait_size,
         );
 
-        let text_x = portrait.right() + 10.0;
-        let text_w = (box_rect.right() - pad - text_x).max(120.0);
-        let text_area = Rect::new(text_x, box_rect.y + pad, text_w, portrait_size);
-
-        Self {
-            box_rect,
-            portrait,
-            text_area,
-        }
+        Self { box_rect, portrait }
     }
 }
 
-/// Briefing táctico sin solapamientos para `StageIntro`:
+/// Briefing táctico centrado. Las posiciones son relativas al bloque de 540 px.
 /// - `header`: barra superior (`y = 10`, `h = 34`)
 /// - `map_bar`: ruta de los 8 planetas del Sistema Solar (`y = 50`, `h = 56`)
 /// - `dossier`: panel de inteligencia a la izquierda (`y = 114`, `h = 264`, ~54% ancho)
 /// - `gantry`: bahía de lanzamiento del escuadrón a la derecha (`y = 114`, `h = 264`, ~42% ancho)
 /// - `radio`: barra de enlace táctico inferior con retrato y cita (`y = 388`, `h = 84`)
-/// - `launch_hint`: aviso de despliegue (`y = screen_h - 32`, `h = 20`)
+/// - `launch_hint`: aviso de despliegue (`y = 508`, `h = 20`)
 #[derive(Clone, Copy, Debug)]
 pub struct StageIntroLayout {
     pub header: Rect,
@@ -542,11 +527,14 @@ impl StageIntroLayout {
         let content_w = (screen_w - pad_x * 2.0).min(1140.0).max(560.0);
         let left_x = (screen_w - content_w) * 0.5;
 
-        let header = Rect::new(left_x, 10.0, content_w, 34.0);
-        let map_bar = Rect::new(left_x, 50.0, content_w, 56.0);
-        let launch_hint = Rect::new(left_x, screen_h - 32.0, content_w, 20.0);
+        let offset = ((screen_h - crate::native_activity::VIRTUAL_HEIGHT as f32) * 0.5)
+            .max(0.)
+            .floor();
+        let header = Rect::new(left_x, offset + 10.0, content_w, 34.0);
+        let map_bar = Rect::new(left_x, offset + 50.0, content_w, 56.0);
+        let launch_hint = Rect::new(left_x, screen_h - offset - 32.0, content_w, 20.0);
 
-        let mid_y = 114.0;
+        let mid_y = offset + 114.0;
         let radio_h = 84.0;
         // En altura virtual 540: 508 - 36 - 84 - 10 - 114 = 264.0 exactos -> radio_y = 388.0.
         let mid_h = (launch_hint.y - 36.0 - radio_h - 10.0 - mid_y).clamp(160.0, 264.0);
@@ -590,22 +578,13 @@ pub fn notice_bar_rect(screen_w: f32, has_boss: bool) -> Rect {
     Rect::new((screen_w - w) * 0.5, y, w, 20.0)
 }
 
-/// Banner cinemático de cambio de fase centrado en `y = 60`, `h = 24`:
-/// nunca solapa la banda del HUD superior (`y = 0..54`).
-pub fn phase_banner_rect(screen_w: f32) -> Rect {
-    let w = (screen_w - 48.0)
-        .clamp(260.0, 440.0)
-        .min((screen_w - 24.0).max(200.0));
-    Rect::new((screen_w - w) * 0.5, 60.0, w, 24.0)
-}
-
 /// Botón de pausa del HUD (dibujo y toque comparten este rectángulo).
-pub fn pause_button(screen_w: f32) -> Rect {
-    Rect::new(screen_w - 90.0, 5.0, 50.0, 34.0)
+pub fn pause_button(safe: Rect) -> Rect {
+    Rect::new(safe.right() - 90.0, safe.y + 5.0, 50.0, 34.0)
 }
 
-pub fn pause_touch(screen_w: f32) -> Rect {
-    pause_button(screen_w).expanded(10.0)
+pub fn pause_touch(safe: Rect) -> Rect {
+    pause_button(safe).expanded(10.0)
 }
 
 #[cfg(test)]
@@ -618,8 +597,16 @@ mod tests {
 
     #[test]
     fn layouts_never_overlap_across_resolutions() {
-        for &(w, h) in &[(960.0, 540.0), (1209.0, 540.0), (1440.0, 540.0)] {
-            let title = TitleLayout::new(w, h);
+        for &(w, h) in &[
+            (960.0, 540.0),
+            (1209.0, 540.0),
+            (1440.0, 540.0),
+            (960.0, 600.0),
+            (960.0, 720.0),
+            (960.0, 801.0),
+            (960.0, 960.0),
+        ] {
+            let title = TitleLayout::with_checkpoint(w, h, true);
             for pair in [
                 title.resume,
                 title.start,
@@ -707,33 +694,36 @@ mod tests {
             let boss_hp = boss_hp_bar_rect(w);
             let notice_boss = notice_bar_rect(w, true);
             let notice_normal = notice_bar_rect(w, false);
-            let phase = phase_banner_rect(w);
 
             assert!((r.box_rect.y - (h - 94.0)).abs() < 0.01);
             assert!((r.box_rect.h - 78.0).abs() < 0.01);
-            assert!(!overlaps(r.portrait, r.text_area));
+            assert!(r.portrait.right() + 10.0 + 120.0 <= r.box_rect.right() - 8.0);
             assert!(!overlaps(r.box_rect, hud));
             assert!(!overlaps(r.box_rect, boss_hp));
             assert!(!overlaps(boss_hp, hud));
             assert!(!overlaps(boss_hp, deck_ceiling));
             assert!(!overlaps(boss_hp, notice_boss));
             assert!(!overlaps(notice_normal, hud));
-            assert!(!overlaps(phase, hud));
             assert!((boss_hp.y - 80.0).abs() < 0.01);
             assert!((boss_hp.h - 26.0).abs() < 0.01);
             assert!((notice_boss.y - 110.0).abs() < 0.01);
             assert!((notice_normal.y - 58.0).abs() < 0.01);
-            assert!((phase.y - 60.0).abs() < 0.01);
-            assert!((phase.h - 24.0).abs() < 0.01);
 
             let s = StageIntroLayout::new(w, h);
-            assert!((s.header.y - 10.0).abs() < 0.01 && (s.header.h - 34.0).abs() < 0.01);
-            assert!((s.map_bar.y - 50.0).abs() < 0.01 && (s.map_bar.h - 56.0).abs() < 0.01);
-            assert!((s.dossier.y - 114.0).abs() < 0.01 && (s.dossier.h - 264.0).abs() < 0.01);
-            assert!((s.gantry.y - 114.0).abs() < 0.01 && (s.gantry.h - 264.0).abs() < 0.01);
-            assert!((s.radio.y - 388.0).abs() < 0.01 && (s.radio.h - 84.0).abs() < 0.01);
+            let offset = ((h - 540.) / 2.).floor();
+            assert!((s.header.y - offset - 10.0).abs() < 0.01 && (s.header.h - 34.0).abs() < 0.01);
             assert!(
-                (s.launch_hint.y - (h - 32.0)).abs() < 0.01
+                (s.map_bar.y - offset - 50.0).abs() < 0.01 && (s.map_bar.h - 56.0).abs() < 0.01
+            );
+            assert!(
+                (s.dossier.y - offset - 114.0).abs() < 0.01 && (s.dossier.h - 264.0).abs() < 0.01
+            );
+            assert!(
+                (s.gantry.y - offset - 114.0).abs() < 0.01 && (s.gantry.h - 264.0).abs() < 0.01
+            );
+            assert!((s.radio.y - offset - 388.0).abs() < 0.01 && (s.radio.h - 84.0).abs() < 0.01);
+            assert!(
+                (s.launch_hint.y - (h - offset - 32.0)).abs() < 0.01
                     && (s.launch_hint.h - 20.0).abs() < 0.01
             );
             assert!(!overlaps(s.header, s.map_bar));

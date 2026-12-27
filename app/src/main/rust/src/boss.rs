@@ -24,7 +24,6 @@ pub enum BossId {
 
 #[derive(Clone, Debug)]
 pub struct BossPart {
-    pub name: &'static str,
     pub rel_x: f32,
     pub rel_y: f32,
     pub radius: f32,
@@ -35,9 +34,8 @@ pub struct BossPart {
 }
 
 impl BossPart {
-    pub fn new(name: &'static str, rel_x: f32, rel_y: f32, radius: f32, max_health: f32) -> Self {
+    pub fn new(rel_x: f32, rel_y: f32, radius: f32, max_health: f32) -> Self {
         Self {
-            name,
             rel_x,
             rel_y,
             radius,
@@ -200,8 +198,8 @@ impl Boss {
                 74.0,
                 true,
                 vec![
-                    BossPart::new("TORRETA FLAK", -18.0, -56.0, 24.0, 260.0),
-                    BossPart::new("MORTERO ASEDIO", -48.0, 22.0, 22.0, 260.0),
+                    BossPart::new(-18.0, -56.0, 24.0, 260.0),
+                    BossPart::new(-48.0, 22.0, 22.0, 260.0),
                 ],
             ),
             2 => (
@@ -211,8 +209,8 @@ impl Boss {
                 80.0,
                 false,
                 vec![
-                    BossPart::new("CRISOL SUPERIOR", -26.0, -54.0, 24.0, 330.0),
-                    BossPart::new("CRISOL INFERIOR", -26.0, 54.0, 24.0, 330.0),
+                    BossPart::new(-26.0, -54.0, 24.0, 330.0),
+                    BossPart::new(-26.0, 54.0, 24.0, 330.0),
                 ],
             ),
             3 => (
@@ -222,8 +220,8 @@ impl Boss {
                 70.0,
                 false,
                 vec![
-                    BossPart::new("LÁSER SUPERIOR", -34.0, -46.0, 22.0, 400.0),
-                    BossPart::new("LÁSER INFERIOR", -34.0, 46.0, 22.0, 400.0),
+                    BossPart::new(-34.0, -46.0, 22.0, 400.0),
+                    BossPart::new(-34.0, 46.0, 22.0, 400.0),
                 ],
             ),
             4 => (
@@ -233,8 +231,8 @@ impl Boss {
                 88.0,
                 false,
                 vec![
-                    BossPart::new("SACO BIO SUP", -42.0, -56.0, 25.0, 480.0),
-                    BossPart::new("SACO BIO INF", -42.0, 56.0, 25.0, 480.0),
+                    BossPart::new(-42.0, -56.0, 25.0, 480.0),
+                    BossPart::new(-42.0, 56.0, 25.0, 480.0),
                 ],
             ),
             5 => (
@@ -244,8 +242,8 @@ impl Boss {
                 94.0,
                 false,
                 vec![
-                    BossPart::new("PRISMA SOLAR A", -44.0, -64.0, 22.0, 550.0),
-                    BossPart::new("PRISMA SOLAR B", -44.0, 64.0, 22.0, 550.0),
+                    BossPart::new(-44.0, -64.0, 22.0, 550.0),
+                    BossPart::new(-44.0, 64.0, 22.0, 550.0),
                 ],
             ),
             6 => (
@@ -255,8 +253,8 @@ impl Boss {
                 74.0,
                 false,
                 vec![
-                    BossPart::new("TOBERA METANO A", -22.0, -52.0, 22.0, 620.0),
-                    BossPart::new("TOBERA METANO B", -22.0, 52.0, 22.0, 620.0),
+                    BossPart::new(-22.0, -52.0, 22.0, 620.0),
+                    BossPart::new(-22.0, 52.0, 22.0, 620.0),
                 ],
             ),
             7 => (
@@ -266,8 +264,8 @@ impl Boss {
                 104.0,
                 false,
                 vec![
-                    BossPart::new("BATERÍA DORSAL", -52.0, -58.0, 26.0, 720.0),
-                    BossPart::new("BATERÍA VENTRAL", -52.0, 58.0, 26.0, 720.0),
+                    BossPart::new(-52.0, -58.0, 26.0, 720.0),
+                    BossPart::new(-52.0, 58.0, 26.0, 720.0),
                 ],
             ),
             _ => (
@@ -277,8 +275,8 @@ impl Boss {
                 96.0,
                 false,
                 vec![
-                    BossPart::new("NODO FIREWALL A", -56.0, -62.0, 24.0, 850.0),
-                    BossPart::new("NODO FIREWALL B", -56.0, 62.0, 24.0, 850.0),
+                    BossPart::new(-56.0, -62.0, 24.0, 850.0),
+                    BossPart::new(-56.0, 62.0, 24.0, 850.0),
                 ],
             ),
         };

@@ -187,10 +187,6 @@ impl Player {
         }
     }
 
-    pub fn set_facing(&mut self, right: bool) {
-        self.facing_right = right;
-    }
-
     pub fn reset_pose(&mut self) {
         self.facing_scale = if self.facing_right { 1.0 } else { -1.0 };
         self.flight_pitch = 0.0;

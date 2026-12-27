@@ -1,5 +1,5 @@
 //! Arquitectura 100% Nativa de Android en Rust (C ABI / ANativeActivity)
-//! Implementación directa del motor para Android sin intermediación de Java/JNI.
+//! El motor se ejecuta en Rust y consulta los servicios de Android mediante JNI.
 //!
 //! Controla el ciclo de vida de ANativeActivity, renderizado directo sobre
 //! ANativeWindow respetando el stride de hardware, y eventos táctiles de baja
@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::bluetooth::{Permission, Radio};
+use crate::bluetooth::{LobbyRadio, Permission, Radio};
 use crate::campaign::Profile;
 use crate::game::Game;
 use crate::viewport::Viewport;
@@ -22,19 +22,16 @@ use std::path::PathBuf;
 // ==============================================================================
 pub const VIRTUAL_WIDTH: usize = 960;
 pub const VIRTUAL_HEIGHT: usize = 540;
-pub const TARGET_FPS: f32 = 60.0;
 pub const TARGET_FRAME_DURATION_NS: u64 = 16_666_667; // ~16.67 ms (60 FPS)
 
 // ==============================================================================
 // Android NDK C ABI: Constantes del Sistema
 // ==============================================================================
 pub const ANDROID_LOG_INFO: c_int = 4;
-pub const ANDROID_LOG_WARN: c_int = 5;
 pub const ANDROID_LOG_ERROR: c_int = 6;
 
 pub const WINDOW_FORMAT_RGBA_8888: i32 = 1;
 pub const WINDOW_FORMAT_RGBX_8888: i32 = 2;
-pub const WINDOW_FORMAT_RGB_565: i32 = 4;
 
 pub const AINPUT_EVENT_TYPE_KEY: i32 = 1;
 pub const AINPUT_EVENT_TYPE_MOTION: i32 = 2;
@@ -51,11 +48,8 @@ pub const AMOTION_EVENT_ACTION_DOWN: i32 = 0;
 pub const AMOTION_EVENT_ACTION_UP: i32 = 1;
 pub const AMOTION_EVENT_ACTION_MOVE: i32 = 2;
 pub const AMOTION_EVENT_ACTION_CANCEL: i32 = 3;
-pub const AMOTION_EVENT_ACTION_OUTSIDE: i32 = 4;
 pub const AMOTION_EVENT_ACTION_POINTER_DOWN: i32 = 5;
 pub const AMOTION_EVENT_ACTION_POINTER_UP: i32 = 6;
-pub const AMOTION_EVENT_ACTION_HOVER_MOVE: i32 = 7;
-pub const AMOTION_EVENT_ACTION_SCROLL: i32 = 8;
 
 // ==============================================================================
 // Android NDK C ABI: Tipos y Estructuras
@@ -155,7 +149,6 @@ extern "C" {
     pub fn ANativeWindow_release(window: *mut ANativeWindow);
     pub fn ANativeWindow_getWidth(window: *mut ANativeWindow) -> i32;
     pub fn ANativeWindow_getHeight(window: *mut ANativeWindow) -> i32;
-    pub fn ANativeWindow_getFormat(window: *mut ANativeWindow) -> i32;
     pub fn ANativeWindow_setBuffersGeometry(
         window: *mut ANativeWindow,
         width: i32,
@@ -175,15 +168,12 @@ extern "C" {
     pub fn AInputQueue_finishEvent(queue: *mut AInputQueue, event: *mut AInputEvent, handled: i32);
 
     pub fn AInputEvent_getType(event: *const AInputEvent) -> i32;
-    pub fn AInputEvent_getDeviceId(event: *const AInputEvent) -> i32;
-    pub fn AInputEvent_getSource(event: *const AInputEvent) -> i32;
 
     pub fn AKeyEvent_getAction(key_event: *const AInputEvent) -> i32;
     pub fn AKeyEvent_getKeyCode(key_event: *const AInputEvent) -> i32;
     pub fn AKeyEvent_getRepeatCount(key_event: *const AInputEvent) -> i32;
 
     pub fn AMotionEvent_getAction(event: *const AInputEvent) -> i32;
-    pub fn AMotionEvent_getFlags(event: *const AInputEvent) -> i32;
     pub fn AMotionEvent_getPointerCount(event: *const AInputEvent) -> usize;
     pub fn AMotionEvent_getPointerId(event: *const AInputEvent, pointer_index: usize) -> i32;
     pub fn AMotionEvent_getX(event: *const AInputEvent, pointer_index: usize) -> f32;
@@ -489,7 +479,7 @@ fn render_loop(
     let mut game = Game::new_with_audio(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, audio_engine);
     let mut saved = save_dir.as_deref().map(Profile::load).unwrap_or_default();
     game.load_profile(saved);
-    game.multiplayer.radio = radio;
+    game.multiplayer.radio = radio.map(|r| Box::new(r) as Box<dyn LobbyRadio>);
     let mut retry_save = Instant::now();
     let mut pixel_buffer = vec![0u32; VIRTUAL_WIDTH * VIRTUAL_HEIGHT];
 
@@ -536,6 +526,7 @@ fn render_loop(
             let viewport = active_window
                 .map(|(_, v)| v)
                 .unwrap_or_else(|| Viewport::new(960, 540, [0; 4]));
+            game.renderer.viewport = Some(viewport);
             let (target_virt_w, target_virt_h) = viewport.game_size();
 
             if !game.multiplayer.playing
@@ -718,6 +709,14 @@ unsafe fn handle_input_event(event: *mut AInputEvent, game: &mut Game, viewport:
                 let pointer_id = AMotionEvent_getPointerId(event, pointer_index);
                 let raw_x = AMotionEvent_getX(event, pointer_index);
                 let raw_y = AMotionEvent_getY(event, pointer_index);
+                // Las bandas y los recortes no inician gestos. MOVE y UP se
+                // siguen enviando al salir del área para poder soltar el dedo.
+                if !viewport
+                    .content_rect(game.width, game.height)
+                    .contains(raw_x, raw_y)
+                {
+                    return;
+                }
                 let (x, y) = viewport.touch(raw_x, raw_y, game.width, game.height);
 
                 game.on_touch_down(pointer_id, x, y);

@@ -1,7 +1,7 @@
 //! Cooperativo en estrella. El anfitrión ordena los mandos a 30 Hz por RFCOMM
 //! fiable. Todos simulan los mismos dos pasos de 1/60 s por paquete en 960×540.
 use crate::{
-    bluetooth::{Dialog, Frame, Link, Radio, Status},
+    bluetooth::{Dialog, Frame, Link, LobbyRadio, Status},
     game::{Game, GameState},
     ui,
 };
@@ -73,11 +73,12 @@ fn next_dialog(status: Status, tap: bool, previous: Option<Dialog>) -> Option<Di
 
 pub struct MultiplayerManager {
     pending_dialog: Option<Dialog>,
+    pub opening: bool,
     radio_retry: f32,
     pub is_host: bool,
     pub local_player_id: u8,
     pub connected_players: [bool; 4],
-    pub radio: Option<Radio>,
+    pub radio: Option<Box<dyn LobbyRadio>>,
     links: [Option<Link>; 4],
     pub playing: bool,
     pub status: &'static str,
@@ -98,6 +99,7 @@ impl MultiplayerManager {
             connected_players: [false; 4],
             radio: None,
             pending_dialog: None,
+            opening: false,
             radio_retry: 0.,
             links: Default::default(),
             playing: false,
@@ -114,6 +116,8 @@ impl MultiplayerManager {
         m
     }
     pub fn set_mode(&mut self, host: bool, id: u8) {
+        self.opening = false;
+        self.pending_dialog = None;
         self.is_host = host;
         self.local_player_id = id.min(3);
         self.connected_players = [false; 4];
@@ -129,6 +133,9 @@ impl MultiplayerManager {
     }
 
     pub fn check_permission(&mut self, ask: bool) -> bool {
+        if self.waiting || self.playing {
+            return false;
+        }
         let status = self
             .radio
             .as_mut()
@@ -148,6 +155,15 @@ impl MultiplayerManager {
             Status::Starting => "ACTIVANDO BLUETOOTH...",
             Status::Unsupported => "BLUETOOTH NO DISPONIBLE",
         };
+        // Solo el toque de P1 deja una apertura pendiente. Conservarla al
+        // encadenar los dos diálogos y durante STATE_TURNING_ON. Si se vuelve
+        // sin permiso o con la radio apagada, la solicitud quedó cancelada.
+        if self.opening && self.pending_dialog.is_none() && status != Status::Starting {
+            self.opening = false;
+            if self.is_host && status == Status::Ready {
+                self.listen();
+            }
+        }
         status == Status::Ready
     }
     fn mask(&self) -> u8 {
@@ -165,15 +181,15 @@ impl MultiplayerManager {
             .all(|i| self.links[i].as_ref().is_some_and(|l| l.send(f)))
     }
     fn listen(&mut self) {
-        self.reset();
-        if !self.refresh() {
-            return;
-        }
         for i in 1..4 {
             self.links[i] = self.radio.as_ref().and_then(|r| r.open(i, true));
         }
-        self.waiting = true;
-        self.status = "SALA ABIERTA  //  ESPERANDO COMPAÑEROS";
+        self.waiting = self.links.iter().any(Option::is_some);
+        self.status = if self.waiting {
+            "SALA ABIERTA  //  ESPERANDO COMPAÑEROS"
+        } else {
+            "NO SE PUDO ABRIR LA SALA. VUELVE A INTENTARLO"
+        };
     }
     fn join(&mut self) {
         let slot = self.local_player_id as usize;
@@ -251,7 +267,12 @@ impl Game {
             self.play_sfx(crate::audio::SoundEffect::UiMove);
         } else if l.start.contains(x, y) {
             if m.is_host {
-                m.listen();
+                if m.opening {
+                    return;
+                }
+                m.reset();
+                m.opening = true;
+                m.refresh();
             } else if m.refresh() {
                 m.join();
             }
@@ -478,6 +499,114 @@ mod tests {
     use crate::audio::AudioEngine;
     use std::sync::{Arc, Mutex};
 
+    struct MockRadio {
+        status: Status,
+        prompts: Vec<Dialog>,
+        peers: Vec<(usize, Link)>,
+    }
+    impl LobbyRadio for Arc<Mutex<MockRadio>> {
+        fn refresh(&mut self) -> jni::errors::Result<Status> {
+            Ok(self.lock().unwrap().status)
+        }
+        fn prompt(&mut self, dialog: Dialog) -> bool {
+            self.lock().unwrap().prompts.push(dialog);
+            true
+        }
+        fn next(&mut self) {}
+        fn device(&self) -> Option<&str> {
+            None
+        }
+        fn open(&self, slot: usize, host: bool) -> Option<Link> {
+            assert!(host);
+            let (link, peer) = Link::pair();
+            self.lock().unwrap().peers.push((slot, peer));
+            Some(link)
+        }
+    }
+
+    fn lobby(status: Status) -> (Game, Arc<Mutex<MockRadio>>, ui::MultiplayerLayout) {
+        let mut g = Game::new_with_audio(960, 720, Arc::new(Mutex::new(AudioEngine::new())));
+        let radio = Arc::new(Mutex::new(MockRadio {
+            status,
+            prompts: vec![],
+            peers: vec![],
+        }));
+        g.multiplayer.radio = Some(Box::new(radio.clone()));
+        let button = ui::TitleLayout::with_checkpoint(960., 720., false).multiplayer;
+        g.on_touch_down(0, button.cx(), button.cy());
+        assert_eq!(g.state, GameState::MultiplayerMenu);
+        assert!(!g.multiplayer.waiting);
+        (g, radio, ui::MultiplayerLayout::new(960., 720.))
+    }
+
+    #[test]
+    fn host_opens_once_after_permission_and_bluetooth_startup() {
+        let (mut g, radio, l) = lobby(Status::Permission);
+        g.on_touch_down(0, l.start.cx(), l.start.cy());
+        assert_eq!(radio.lock().unwrap().prompts, [Dialog::Connect]);
+        radio.lock().unwrap().status = Status::Off;
+        g.multiplayer.check_permission(false);
+        assert_eq!(
+            radio.lock().unwrap().prompts,
+            [Dialog::Connect, Dialog::Enable]
+        );
+        radio.lock().unwrap().status = Status::Starting;
+        g.multiplayer.check_permission(false);
+        g.update(0.45);
+        assert!(g.multiplayer.opening && !g.multiplayer.waiting);
+        radio.lock().unwrap().status = Status::Ready;
+        g.update(0.45);
+        assert!(!g.multiplayer.opening && g.multiplayer.waiting);
+        assert!(!g.multiplayer.playing);
+        g.multiplayer.check_permission(false);
+        g.on_touch_down(0, l.start.cx(), l.start.cy());
+        let r = radio.lock().unwrap();
+        assert_eq!(r.peers.iter().map(|p| p.0).collect::<Vec<_>>(), [1, 2, 3]);
+        assert!(r.peers[0].1.send(packet(HELLO, 1 << 1, 0)));
+        drop(r);
+        g.update(PERIOD);
+        assert!(g.multiplayer.connected_players[1]);
+    }
+
+    #[test]
+    fn host_opens_immediately_if_already_on_or_ready_after_one_dialog() {
+        for status in [Status::Ready, Status::Off, Status::Permission] {
+            let (mut g, radio, l) = lobby(status);
+            g.on_touch_down(0, l.start.cx(), l.start.cy());
+            if status != Status::Ready {
+                radio.lock().unwrap().status = Status::Ready;
+                g.multiplayer.check_permission(false);
+            }
+            assert!(g.multiplayer.waiting);
+            assert_eq!(radio.lock().unwrap().peers.len(), 3);
+        }
+    }
+
+    #[test]
+    fn cancelling_or_leaving_does_not_open_a_room_later() {
+        for status in [Status::Off, Status::Permission, Status::Unsupported] {
+            let (mut g, radio, l) = lobby(status);
+            g.on_touch_down(0, l.start.cx(), l.start.cy());
+            g.multiplayer.check_permission(false);
+            assert!(!g.multiplayer.opening);
+            radio.lock().unwrap().status = Status::Ready;
+            g.multiplayer.check_permission(false);
+            assert!(radio.lock().unwrap().peers.is_empty());
+            g.on_touch_down(0, l.start.cx(), l.start.cy());
+            assert!(g.multiplayer.waiting);
+        }
+        for leave in [false, true] {
+            let (mut g, radio, l) = lobby(Status::Starting);
+            g.on_touch_down(0, l.start.cx(), l.start.cy());
+            let target = if leave { l.back } else { l.client };
+            g.on_touch_down(0, target.cx(), target.cy());
+            radio.lock().unwrap().status = Status::Ready;
+            g.update(0.5);
+            assert!(!g.multiplayer.opening && !g.multiplayer.waiting);
+            assert!(radio.lock().unwrap().peers.is_empty());
+        }
+    }
+
     #[test]
     fn bluetooth_prompts_only_follow_a_user_request() {
         let connect = next_dialog(Status::Permission, true, None);
@@ -496,12 +625,19 @@ mod tests {
 
     #[test]
     fn lobby_can_select_any_pilot_before_permission_or_pairing() {
-        for w in [960, 1209, 1440] {
-            let mut g = Game::new_with_audio(w, 540, Arc::new(Mutex::new(AudioEngine::new())));
-            let menu = ui::TitleLayout::with_checkpoint(w as f32, 540., false);
+        for (w, h) in [
+            (960, 540),
+            (1209, 540),
+            (1440, 540),
+            (960, 600),
+            (960, 720),
+            (960, 960),
+        ] {
+            let mut g = Game::new_with_audio(w, h, Arc::new(Mutex::new(AudioEngine::new())));
+            let menu = ui::TitleLayout::with_checkpoint(w as f32, h as f32, false);
             g.on_touch_down(0, menu.multiplayer.cx(), menu.multiplayer.cy());
             assert_eq!(g.state, GameState::MultiplayerMenu);
-            let l = ui::MultiplayerLayout::new(w as f32, 540.);
+            let l = ui::MultiplayerLayout::new(w as f32, h as f32);
             for i in [3, 2, 0, 1, 3] {
                 g.on_touch_down(0, l.slots[i].cx(), l.slots[i].cy());
                 assert_eq!(g.multiplayer.local_player_id, i as u8);
@@ -522,11 +658,8 @@ mod tests {
         host.multiplayer.waiting = true;
         let mut clients: Vec<_> = (1..4)
             .map(|i| {
-                let mut c = Game::new_with_audio(
-                    960 + i * 55,
-                    540,
-                    Arc::new(Mutex::new(AudioEngine::new())),
-                );
+                let (w, h) = [(960, 720), (960, 600), (1440, 540)][i - 1];
+                let mut c = Game::new_with_audio(w, h, Arc::new(Mutex::new(AudioEngine::new())));
                 c.state = GameState::MultiplayerMenu;
                 let (a, b) = Link::pair();
                 host.multiplayer.links[i] = Some(a);
@@ -556,6 +689,9 @@ mod tests {
             step(&mut host, &mut clients);
         }
         assert_eq!(host.state, GameState::InGame);
+        for g in std::iter::once(&host).chain(&clients) {
+            assert_eq!((g.width, g.height), (960, 540));
+        }
         clients[1].multiplayer.pending = Command {
             moved: true,
             x: 270,

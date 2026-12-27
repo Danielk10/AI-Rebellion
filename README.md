@@ -10,7 +10,7 @@
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Descargar APK universal de Android · v1.0.0-rc5](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc5/IA-Rebellion-v1.0.0-rc5-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc5) · [Plan, pruebas y relevo](PLAN.md)
+[Descargar APK universal de Android · v1.0.0-rc6](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc6/IA-Rebellion-v1.0.0-rc6-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc6) · [Plan, pruebas y relevo](PLAN.md)
 
 ## Campaña
 
@@ -122,9 +122,9 @@ En solitario puedes elegir libremente. En cooperativo la plaza determina el oper
 ### Cómo jugar por Bluetooth
 
 1. Instala la misma versión en dos, tres o cuatro dispositivos y vincula cada invitado con el anfitrión en los ajustes de Android.
-2. En **Multijugador**, P1 elige **Anfitrión** y pulsa **Abrir sala**. Cada invitado elige una plaza diferente de P2 a P4 y toca el nombre del teléfono para seleccionar a P1.
-3. En Android 12 o posterior acepta **Dispositivos cercanos** si se solicita. Si Bluetooth está apagado, Android pedirá confirmación para encenderlo. Puedes cancelar y volver a intentarlo desde la sala.
-4. Cuando Bluetooth esté listo, P1 pulsa **Abrir sala** y cada invitado pulsa **Conectar**. Al aparecer los pilotos, P1 pulsa **Iniciar**.
+2. En **Multijugador**, P1 elige **Anfitrión** y pulsa **Abrir sala** una sola vez.
+3. En Android 12 o posterior, acepta **Dispositivos cercanos** si se solicita. Si Bluetooth está apagado, acepta el diálogo de encendido. P1 verá **Abriendo…** y, en cuanto Bluetooth esté listo, **Sala abierta**. Si cancelas, pulsa **Abrir sala** cuando quieras reintentarlo.
+4. Cada invitado elige una plaza diferente de P2 a P4, selecciona el teléfono de P1 y pulsa **Conectar**. Con los pilotos en línea, P1 pulsa **Iniciar**.
 5. Cualquier piloto puede pausar. P1 reanuda o reintenta. Si alguien abandona el grupo, crea otra sala.
 
 El juego solo utiliza dispositivos ya vinculados. La campaña individual funciona sin Bluetooth. El cooperativo sincroniza 30 paquetes por segundo y usa el mismo campo de 960 × 540 para todos los pilotos.
@@ -140,21 +140,33 @@ El APK universal reúne las cuatro bibliotecas de Rust. Android elige la adecuad
 
 - **Android 7 a Android 17** (API 24–37). Compilación y objetivo en API 37. La aplicación está identificada como juego y solicita orientación horizontal fija.
 - La ventana mantiene la pantalla encendida en primer plano. Al perder el foco se suspenden el dibujo y el audio.
-- El motor adapta la imagen y el tacto al espacio útil, incluidos los recortes de cámara. En solitario usa entre 960 y 1440 píxeles virtuales de ancho por 540 de alto. El escalado independiente por eje puede cambiar las proporciones en tabletas, ventanas estrechas y pantallas ultrapanorámicas.
 - La actividad del sistema `android.app.NativeActivity` carga `libai_rebellion.so`. El motor controla la simulación, los gráficos, la entrada y la mezcla de audio desde Rust. Las cuatro bibliotecas tienen segmentos ELF alineados a 16 KB.
 
-## Compilar en Cloud Shell
+## Pantallas de tableta, TV y teléfono
 
-Con Linux x86_64 y JDK 21, el instalador prepara Android SDK, NDK r30 y Rust estable en `/tmp`. Gradle 9.9.4 y AGP 9.5.3 ejecutan la compilación de las cuatro ABI automáticamente. Consulta la [guía de instalación y firma](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md) para configurar la clave local de producción.
+En los teléfonos con cámara frontal en un borde, la imagen vuelve a ocupar todo el ancho de la ventana como en RC4. La vida, los indicadores del equipo y la pausa se apartan de la cámara.
+
+En la campaña, una tableta 4:3 muestra más escenario en vertical. Los personajes, proyectiles y botones conservan sus proporciones. Los teléfonos panorámicos ganan espacio horizontal. En un televisor 16:9 se conserva el campo original, tanto en Full HD como en 4K.
+
+| TV 16:9 · 960 × 540 | Tableta 4:3 · 960 × 720 |
+| :---: | :---: |
+| ![Sector 2 en formato 16:9](docs/rc6/sector2-16x9.png) | ![El mismo combate en formato 4:3](docs/rc6/sector2-4x3.png) |
+
+Son fotogramas del motor Rust de RC6. Las dimensiones indican la resolución interna. La pantalla física puede tener más píxeles.
+
+En cooperativo todos ven el mismo campo de 960 × 540. Si la pantalla tiene otra proporción, se centra la partida y el espacio sobrante muestra un fondo de estrellas. Los gestos empiezan dentro del campo de juego. Los controles siguen siendo táctiles. La adaptación visual a TV no añade manejo con mando a distancia.
+
+## Desarrollo
+
+Para preparar Linux o Cloud Shell y compilar desde la raíz del repositorio, usa JDK 21 y el instalador del proyecto.
 
 ```bash
 ./setup-dev-tmp.sh
 source /tmp/ai_rebellion_env.sh
-./build_rust_local.sh --test
-./gradlew assembleDebug assembleRelease lintRelease
-./build_rust_local.sh --verify-apk
+./gradlew assembleDebug
 ```
 
-El APK firmado se guarda en `/tmp/ai_rebellion/outputs/apk/release/app-release.apk`. Para desarrollo sin firma de producción, ejecuta solo `./gradlew assembleDebug` y usa `/tmp/ai_rebellion/outputs/apk/debug/app-debug.apk`.
-
-Consulta la [guía del motor Rust](GUIA_DESARROLLO_RUST_ANDROID.md), el [plan de pruebas](PLAN.md) y las [instrucciones de mantenimiento](GEMINI.md).
+- [Desarrollo, pruebas, firma y publicación](DESARROLLO.md)
+- [Arquitectura y funcionamiento del motor Rust](MOTOR.md)
+- [Versión actual, verificaciones y pendientes](PLAN.md)
+- [Instrucciones para agentes](AGENTS.md)

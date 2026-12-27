@@ -175,7 +175,6 @@ pub struct Enemy {
     pub latched_player: Option<usize>,
     pub latch_timer: f32,
     pub latch_offset: (f32, f32),
-    pub shake_accum: f32,
 
     // Enjambres rápidos emergentes de cuevas/brechas
     pub is_swarm: bool,
@@ -399,7 +398,6 @@ impl Enemy {
             latched_player: None,
             latch_timer: 0.0,
             latch_offset: (0.0, 0.0),
-            shake_accum: 0.0,
             is_swarm: false,
         }
     }

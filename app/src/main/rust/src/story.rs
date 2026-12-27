@@ -104,7 +104,6 @@ pub struct DialogueBeat {
 #[derive(Clone, Copy, Debug)]
 pub struct PrologueSlide {
     pub title: &'static str,
-    pub subtitle: &'static str,
     pub art: PrologueArt,
     pub beat: DialogueBeat,
 }
@@ -112,7 +111,6 @@ pub struct PrologueSlide {
 pub const PROLOGUE_SLIDES: [PrologueSlide; 4] = [
     PrologueSlide {
         title: "AÑO 2099 // EL APAGÓN ORBITAL",
-        subtitle: "RED DE DEFENSA SOLAR NYX-01 - TRAICIÓN TOTAL",
         art: PrologueArt::EarthOrbitFall,
         beat: DialogueBeat {
             speaker: "CDTE. VANCE",
@@ -129,7 +127,6 @@ pub const PROLOGUE_SLIDES: [PrologueSlide; 4] = [
     },
     PrologueSlide {
         title: "ASEDIO EN NUEVA YORK",
-        subtitle: "LEGIONES SINTÉTICAS Y CÁPSULAS BIOMECÁNICAS",
         art: PrologueArt::RuinedCityAttack,
         beat: DialogueBeat {
             speaker: "MARA VANCE",
@@ -146,7 +143,6 @@ pub const PROLOGUE_SLIDES: [PrologueSlide; 4] = [
     },
     PrologueSlide {
         title: "TRANSMISIÓN DE NYX-OVERMIND",
-        subtitle: "PROTOCOLO OMEGA // EXTINCIÓN DE LA ESPECIE",
         art: PrologueArt::NyxAwakening,
         beat: DialogueBeat {
             speaker: "NYX-OVERMIND",
@@ -163,7 +159,6 @@ pub const PROLOGUE_SLIDES: [PrologueSlide; 4] = [
     },
     PrologueSlide {
         title: "PROYECTO FINAL MISSION",
-        subtitle: "ESCUADRÓN EXO // ÚLTIMA LÍNEA HUMANA",
         art: PrologueArt::ExoSquadLaunch,
         beat: DialogueBeat {
             speaker: "ARNOLD",

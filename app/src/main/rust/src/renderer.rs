@@ -16,6 +16,7 @@ use crate::level::{ObstacleStyle, StageObstacle, StagePhase, SwarmNest};
 use crate::player::Player;
 use crate::story::{self, DialogueBeat};
 use crate::ui::{self, Rect};
+use crate::viewport::Viewport;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Particle {
@@ -40,6 +41,7 @@ pub struct Star {
 
 #[derive(Clone, Debug)]
 pub struct Renderer {
+    pub viewport: Option<Viewport>,
     pub mission: crate::campaign::Mission,
     pub rescues: u8,
     pub team_host: Option<bool>,
@@ -89,6 +91,7 @@ impl Renderer {
         let stars = Self::build_stars(w, h);
 
         Self {
+            viewport: None,
             mission: Default::default(),
             rescues: 0,
             team_host: None,
@@ -109,6 +112,13 @@ impl Renderer {
             shaft_blend: 0.0,
             chamber_blend: 0.0,
             turn_hint: 0,
+        }
+    }
+
+    pub fn safe_area(&self) -> Rect {
+        match self.viewport {
+            Some(viewport) => viewport.safe_area(self.width, self.height),
+            None => Rect::new(0., 0., self.width as f32, self.height as f32),
         }
     }
 
@@ -3524,62 +3534,6 @@ impl Renderer {
     }
 
     // ==============================================================================
-    // Renderizado de Arquetipos de Enemigos Avanzados (ver enemy_render.rs)
-    // ==============================================================================
-
-    /// 2. Ciber-Plantas Biomecánicas (Zarcillos Bioluminiscentes estilo Abadox)
-    pub fn draw_cyber_vine(
-        &self,
-        buffer: &mut [u32],
-        start_x: f32,
-        start_y: f32,
-        length: f32,
-        base_angle: f32,
-        anim_time: f32,
-        vine_color: u32,
-        lum_color: u32,
-    ) {
-        let segments = 8;
-        let seg_len = length / segments as f32;
-        let mut prev_x = start_x;
-        let mut prev_y = start_y;
-
-        for i in 1..=segments {
-            let seg_f = i as f32;
-            let wave = (anim_time * 3.5 + seg_f * 0.7).sin() * 12.0 * (seg_f / segments as f32);
-            let curr_angle = base_angle + (wave * 0.03);
-            let curr_x = prev_x + curr_angle.cos() * seg_len;
-            let curr_y = prev_y + curr_angle.sin() * seg_len + wave * 0.4;
-            let radius = (6.0 * (1.0 - (seg_f / (segments as f32 + 2.0)))).max(1.8);
-
-            self.draw_aa_capsule(buffer, prev_x, prev_y, curr_x, curr_y, radius, vine_color);
-
-            let pulse = ((anim_time * 6.0 - seg_f * 0.8).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
-            let sap_radius = (radius * 0.5).max(1.0);
-            let pulsed_sap = Self::lerp_color(0xFF022C22, lum_color, pulse);
-            self.draw_aa_capsule(
-                buffer, prev_x, prev_y, curr_x, curr_y, sap_radius, pulsed_sap,
-            );
-
-            if i % 2 == 0 {
-                let thorn_angle = curr_angle + std::f32::consts::FRAC_PI_2;
-                let thorn_len = radius * 2.2;
-                let tx = curr_x + thorn_angle.cos() * thorn_len;
-                let ty = curr_y + thorn_angle.sin() * thorn_len;
-                self.draw_aa_capsule(buffer, curr_x, curr_y, tx, ty, 1.2, lum_color);
-                self.draw_volumetric_light(buffer, curr_x, curr_y, radius * 3.5, lum_color, 0.35);
-            }
-
-            prev_x = curr_x;
-            prev_y = curr_y;
-        }
-    }
-
-    // Funciones de dibujo de enemigos implementadas en enemy_render.rs
-
-    // Renderizado del Comando Exosuit y Satélites (implementado en commando.rs)
-    // ==============================================================================
-
     /// Renderiza los 8 Jefes Colosales del Sistema Solar (multi-parte, telégrafos, camuflaje y hit_flash)
     pub fn draw_boss(&self, buffer: &mut [u32], b: &Boss) {
         let by = b.y as isize;
@@ -4258,7 +4212,7 @@ impl Renderer {
         }
     }
 
-    /// Banner cinemático de transición de sección usando ui::phase_banner_rect (y=60, nunca pisa el HUD).
+    /// Los cambios de sección usan la franja de avisos del HUD.
     pub fn render_section_transition(&self, b: &mut [u32], timer: f32, text: &str) {
         // Un giro ordinario sólo requiere la flecha en la barra de ruta.
         if self.chamber_blend > 0.0 {

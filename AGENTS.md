@@ -1,0 +1,28 @@
+# IA Rebellion
+
+## Antes de editar
+
+- Lee [PLAN.md](PLAN.md) para comprobar la versión y las pruebas pendientes. Consulta [DESARROLLO.md](DESARROLLO.md) para preparar el entorno y [MOTOR.md](MOTOR.md) para localizar cada módulo.
+- El juego está en `app/src/main/rust/src/`. Android carga `libai_rebellion.so` con `android.app.NativeActivity`. El motor dibuja y sintetiza el audio desde Rust.
+- Revisa `git status` y conserva los cambios ajenos. Mantén claves, contraseñas, APK y bibliotecas generadas fuera de Git.
+
+## Desarrollo y pruebas
+
+Desde la raíz del repositorio en Linux x86_64 con JDK 21, ejecuta `./setup-dev-tmp.sh` al preparar una máquina o si se perdió el entorno de `/tmp`. Para trabajar en una sesión nueva usa estos comandos.
+
+```bash
+source /tmp/ai_rebellion_env.sh
+(cd app/src/main/rust && cargo fmt -- --check && cargo test --locked)
+./gradlew assembleDebug lintRelease
+git diff --check
+```
+
+- Conserva Android API 24–37, las cuatro ABI y la alineación de 16 KB. Gradle ejecuta Cargo mediante `buildRust`.
+- En pantalla, usa `viewport.rs` para dibujo y tacto y `ui.rs` para las zonas de los botones. Comprueba 16:9, 20:9, 16:10, 4:3, recortes y cambios de ventana. El cooperativo mantiene 960 × 540 en todos los equipos.
+- Al cambiar Android, revisa foco, pausa, Atrás y audio. Para Bluetooth comprueba que P1 abre sala con un solo toque tras conceder el permiso y encender el adaptador. Prueba también cancelación y reintento. Distingue las pruebas locales de las realizadas en dispositivos.
+
+## Entregas
+
+- Actualiza `versionName` y aumenta `versionCode` en `app/build.gradle`. Registra resultados en [PLAN.md](PLAN.md) y actualiza los enlaces del [README](README.md).
+- Compila con `./gradlew clean assembleRelease assembleDebug lintRelease`. Ejecuta `./build_rust_local.sh --verify-apk` y compara la firma con la entrega anterior.
+- Publica cuando el usuario lo solicite. Usa el título exacto `IA Rebellion v1.0.0-rcN` con el número correspondiente, sin subtítulos. Vincula la etiqueta al commit probado, adjunta el APK universal firmado y comprueba su descarga.

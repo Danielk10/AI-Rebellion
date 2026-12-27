@@ -5,8 +5,6 @@ use crate::audio::{AudioEngine, MusicTrack, SoundEffect};
 use crate::boss::Boss;
 use crate::bullet::{Bullet, BulletOwner, BulletType};
 use crate::campaign::{Checkpoint, Mission, Profile, RESCUE_BONUS};
-#[cfg(test)]
-use crate::enemy::EnemyAnchor;
 use crate::enemy::{Enemy, EnemyType, Item, ItemType};
 use crate::level::{LevelManager, StagePhase};
 use crate::multiplayer::MultiplayerManager;
@@ -163,13 +161,6 @@ impl Game {
         let pan = ((world_x / w) * 2.0 - 1.0).clamp(-0.9, 0.9);
         if let Ok(mut engine) = self.audio_engine.lock() {
             engine.play_sfx_panned(sfx, pan);
-        }
-    }
-
-    #[inline(always)]
-    pub fn trigger_sfx(audio: &Arc<Mutex<AudioEngine>>, sfx: SoundEffect) {
-        if let Ok(mut engine) = audio.lock() {
-            engine.play_sfx(sfx);
         }
     }
 
@@ -656,15 +647,16 @@ impl Game {
         }
     }
 
-    /// Evento táctil: dedo presiona la pantalla (Jugador.java toquePresionado)
+    /// El dedo presiona la pantalla.
     pub fn on_touch_down(&mut self, id: i32, x: f32, y: f32) {
+        let on_pause = ui::pause_touch(self.renderer.safe_area()).contains(x, y);
         let w_f = self.width as f32;
         let h_f = self.height as f32;
 
         if self.multiplayer.playing {
             match self.state {
                 GameState::InGame | GameState::BossIntro | GameState::BossBattle => {
-                    if ui::pause_touch(w_f).contains(x, y) {
+                    if on_pause {
                         self.multiplayer.pause();
                         return;
                     }
@@ -678,8 +670,6 @@ impl Game {
                     } else if self.multiplayer.is_host && l.settings.contains(x, y) {
                         // En equipo la casilla de AJUSTES muestra "SALIR CIERRA LA SALA".
                         self.return_to_title_menu();
-                    } else if !self.multiplayer.is_host && ui::pause_touch(w_f).contains(x, y) {
-                        self.multiplayer.resume();
                     }
                     return;
                 }
@@ -798,9 +788,7 @@ impl Game {
                 let layout = ui::PauseLayout::new(w_f, h_f);
 
                 // El botón de pausa del HUD queda visible como [X] durante la pausa.
-                if (!self.multiplayer.is_host && ui::pause_touch(w_f).contains(x, y))
-                    || layout.resume.contains(x, y)
-                {
+                if on_pause || layout.resume.contains(x, y) {
                     self.resume_game();
                 } else if layout.settings.contains(x, y) {
                     self.play_sfx(SoundEffect::UiConfirm);
@@ -843,7 +831,7 @@ impl Game {
                 return;
             }
             GameState::BossIntro => {
-                if ui::pause_touch(w_f).contains(x, y) {
+                if on_pause {
                     self.pause_game();
                     return;
                 }
@@ -854,7 +842,7 @@ impl Game {
             }
             GameState::InGame | GameState::BossBattle => {
                 // Botón virtual de Pausa: mismo rectángulo que dibuja el HUD.
-                if ui::pause_touch(w_f).contains(x, y) {
+                if on_pause {
                     self.pause_game();
                     return;
                 }
@@ -886,7 +874,7 @@ impl Game {
         self.touch_controls.on_touch_down(id, x, y, px, py);
     }
 
-    /// Evento táctil: dedo se desliza por la pantalla (Jugador.java toqueDeslizando)
+    /// El dedo se desliza por la pantalla.
     pub fn on_touch_move(&mut self, id: i32, x: f32, y: f32) {
         if !matches!(
             self.state,
@@ -937,7 +925,7 @@ impl Game {
         }
     }
 
-    /// Evento táctil: dedo se levanta (Jugador.java toqueLevantado)
+    /// El dedo se levanta.
     pub fn on_touch_up(&mut self, id: i32, x: f32, y: f32) {
         let local_id = self.multiplayer.local_player_id as usize;
         self.touch_controls.on_touch_up(id, x, y);
@@ -2935,6 +2923,61 @@ mod regression {
     }
 
     #[test]
+    fn camera_moves_pause_icon_and_its_touch_target_together() {
+        let phone = crate::viewport::Viewport::new(2400, 1080, [0, 0, 160, 0]);
+        let (w, h) = phone.game_size();
+        let mut g = new();
+        g.resize(w, h);
+        g.renderer.viewport = Some(phone);
+        g.start_new_campaign();
+        g.begin_stage_gameplay();
+        let mut frame = vec![0; w * h];
+        g.render(&mut frame);
+        let button = ui::pause_button(g.renderer.safe_area());
+        assert!(button.right() < 1120.);
+        assert_eq!(frame[22 * w + button.cx() as usize + 2], ui::TEXT);
+        let (x, y) = phone.touch(button.cx() * 2., button.cy() * 2., w, h);
+        g.on_touch_down(0, x, y);
+        assert_eq!(g.state, GameState::Paused);
+        g.on_touch_down(1, x, y);
+        assert_eq!(g.state, GameState::InGame);
+    }
+
+    #[test]
+    fn tablet_controls_reach_extended_field_and_survive_resize() {
+        use crate::viewport::Viewport;
+        let tablet = Viewport::new(2048, 1536, [0; 4]);
+        let (w, h) = tablet.game_size();
+        let mut g = new();
+        g.resize(w, h);
+        g.start_new_campaign();
+        g.begin_stage_gameplay();
+        let point = |x, y| tablet.touch(x, y, w, h);
+        let initial_y = g.players[0].y;
+        // El mando es relativo. 960 píxeles de arrastre equivalen a 450 virtuales.
+        let (x, y) = point(1024., 448.);
+        g.on_touch_down(0, x, y);
+        let (x, y) = point(1024., 1408.);
+        g.on_touch_move(0, x, y);
+        g.on_touch_up(0, x, y);
+        assert!((g.players[0].y - initial_y - 450.).abs() < 0.001);
+        assert!(g.players[0].y > 540.);
+
+        let (x, y) = point(1909., 47.);
+        g.on_touch_down(0, x, y);
+        assert_eq!(g.state, GameState::Paused);
+        let tv = Viewport::new(3840, 2160, [0; 4]);
+        let (w, h) = tv.game_size();
+        g.resize(w, h);
+        let resume = ui::PauseLayout::new(w as f32, h as f32).resume;
+        let (x, y) = tv.touch(resume.cx() * 4., resume.cy() * 4., w, h);
+        g.on_touch_down(0, x, y);
+        assert_eq!(g.state, GameState::InGame);
+        g.update(1. / 60.);
+        assert!(g.players[0].y <= g.level_manager.get_player_bounds(960., 540.).3);
+    }
+
+    #[test]
     fn pause_is_silent_and_preserves_boss_countdown() {
         let mut game = new();
         game.start_new_campaign();
@@ -2973,7 +3016,7 @@ mod regression {
         restarted.load_profile(Profile::load(&path));
         std::fs::remove_file(path.join("campana.dat")).unwrap();
         std::fs::remove_dir(path).unwrap();
-        let layout = ui::TitleLayout::new(960., 540.);
+        let layout = ui::TitleLayout::with_checkpoint(960., 540., true);
         restarted.on_touch_down(0, layout.start.cx(), layout.start.cy());
         restarted.on_back_pressed();
         restarted.on_touch_down(0, layout.resume.cx(), layout.resume.cy());
@@ -3126,18 +3169,30 @@ mod regression {
     }
 
     #[test]
-    fn review_interfaces_at_phone_aspects() {
-        for w in [960, 1209, 1440] {
+    fn review_interfaces_at_phone_and_tablet_aspects() {
+        for (width, height) in [
+            (960, 540),
+            (1209, 540),
+            (1440, 540),
+            (960, 600),
+            (960, 720),
+            (960, 960),
+        ] {
             let mut g = new();
-            g.resize(w, 540);
+            g.resize(width, height);
+            let size = if height == 540 {
+                width.to_string()
+            } else {
+                format!("{width}x{height}")
+            };
 
             // Título sin checkpoint y con checkpoint guardado.
             g.profile.checkpoint = None;
-            capture(&mut g, &format!("title_nocp-{w}"));
+            capture(&mut g, &format!("title_nocp-{size}"));
             g.start_new_campaign();
             g.checkpoint(3);
             g.return_to_title_menu();
-            capture(&mut g, &format!("title_checkpoint-{w}"));
+            capture(&mut g, &format!("title_checkpoint-{size}"));
 
             // Menús base y overlays de pausa/derrota/limpieza.
             for state in [
@@ -3150,7 +3205,7 @@ mod regression {
                 GameState::StageClear,
             ] {
                 g.state = state;
-                capture(&mut g, &format!("{state:?}-{w}"));
+                capture(&mut g, &format!("{state:?}-{size}"));
             }
 
             // Lobby multijugador: espera del anfitrión con dos pilotos y espera de cliente.
@@ -3158,10 +3213,10 @@ mod regression {
             g.multiplayer.reset();
             g.multiplayer.waiting = true;
             g.multiplayer.connected_players = [true, true, false, false];
-            capture(&mut g, &format!("lobby_waiting_host-{w}"));
+            capture(&mut g, &format!("lobby_waiting_host-{size}"));
             g.multiplayer.is_host = false;
             g.multiplayer.local_player_id = 1;
-            capture(&mut g, &format!("lobby_waiting_client-{w}"));
+            capture(&mut g, &format!("lobby_waiting_client-{size}"));
 
             // Prólogo: los 4 actos narrativos.
             g.multiplayer.reset();
@@ -3169,42 +3224,42 @@ mod regression {
             for slide in 0..story::PROLOGUE_SLIDES.len() {
                 g.prologue_slide = slide;
                 g.prologue_timer = 1.2;
-                capture(&mut g, &format!("prologue{slide}-{w}"));
+                capture(&mut g, &format!("prologue{slide}-{size}"));
             }
 
             // Briefing de sector y juego activo.
             g.start_new_campaign();
             g.start_game(2);
             g.state_timer = 1.2;
-            capture(&mut g, &format!("stage_intro-{w}"));
+            capture(&mut g, &format!("stage_intro-{size}"));
             g.begin_stage_gameplay();
             g.players[0].invulnerable_timer = 500.0;
             g.enemies
                 .push(Enemy::new(520.0, 220.0, EnemyType::PatrolDrone));
             g.update(0.35);
-            capture(&mut g, &format!("ingame-{w}"));
+            capture(&mut g, &format!("ingame-{size}"));
 
             // Jefe: presentación, combate, derrota y pausa en combate.
-            g.enter_boss_intro(w as f32, 540.0);
+            g.enter_boss_intro(width as f32, height as f32);
             g.update(0.5);
-            capture(&mut g, &format!("boss_intro-{w}"));
+            capture(&mut g, &format!("boss_intro-{size}"));
             g.begin_boss_battle();
             g.update(0.5);
-            capture(&mut g, &format!("boss_battle-{w}"));
+            capture(&mut g, &format!("boss_battle-{size}"));
             g.pause_game();
-            capture(&mut g, &format!("paused_boss-{w}"));
+            capture(&mut g, &format!("paused_boss-{size}"));
             g.resume_game();
             g.enter_boss_dying();
             g.update(0.4);
-            capture(&mut g, &format!("boss_dying-{w}"));
+            capture(&mut g, &format!("boss_dying-{size}"));
 
             // Derrota y cierre de sector.
             g.enter_game_over();
             g.state_timer = 1.0;
-            capture(&mut g, &format!("gameover-{w}"));
+            capture(&mut g, &format!("gameover-{size}"));
             g.state = GameState::StageClear;
             g.state_timer = 1.4;
-            capture(&mut g, &format!("stage_clear-{w}"));
+            capture(&mut g, &format!("stage_clear-{size}"));
 
             // Victoria: arte de cierre y créditos finales.
             g.state = GameState::Victory;
@@ -3212,117 +3267,34 @@ mod regression {
             g.victory_timer = 2.0;
             g.victory_credits = false;
             g.state_timer = 1.0;
-            capture(&mut g, &format!("victory_slide-{w}"));
+            capture(&mut g, &format!("victory_slide-{size}"));
             g.victory_slide = story::ENDING_SLIDES.len().saturating_sub(1);
             g.victory_credits = true;
             g.state_timer = 2.0;
-            capture(&mut g, &format!("victory_credits-{w}"));
+            capture(&mut g, &format!("victory_credits-{size}"));
 
-            // Escuadrón cooperativo de 3 pilotos y pausa de cliente esperando al anfitrión.
+            // La simulación en equipo siempre usa el mismo campo. Las bandas y
+            // la correspondencia con los toques se prueban en viewport.rs.
+            if (width, height) != (960, 540) {
+                continue;
+            }
             g.set_multiplayer(true, 0);
             g.multiplayer.connected_players = [true, true, true, false];
             g.start_new_campaign();
             g.begin_stage_gameplay();
             g.players[0].invulnerable_timer = 500.0;
             g.update(0.35);
-            capture(&mut g, &format!("coop_ingame-{w}"));
+            capture(&mut g, "coop_ingame-960");
             g.multiplayer.playing = true;
             g.multiplayer.is_host = false;
             g.multiplayer.local_player_id = 1;
-            g.state = GameState::Paused;
-            g.paused_return_state = GameState::InGame;
-            capture(&mut g, &format!("coop_paused_waiting-{w}"));
-            g.multiplayer.playing = false;
-            g.state = GameState::TitleMenu;
+            g.pause_game();
+            capture(&mut g, "coop_paused_waiting-960");
         }
     }
 
     #[test]
-    fn rc3_visual_and_linear_camera_check() {
-        use crate::level::{ObstacleStyle, StageObstacle};
-
-        // 1. Capturas de los 4 actos del prólogo (Mara Vance, asteroides y ciudad 2.5D)
-        let mut g = new();
-        g.start_prologue();
-        for slide in 0..4usize {
-            g.prologue_slide = slide;
-            g.prologue_timer = 1.6;
-            capture(&mut g, &format!("prologue{slide}"));
-        }
-
-        // 2. Exhibición de los 7 power-ups, ItemCarrier, torretas antiaéreas, obstáculos y Exo-Comandos
-        g.start_new_campaign();
-        g.begin_stage_gameplay();
-        g.players[0].invulnerable_timer = 0.0;
-        g.players[0].x = 180.0;
-        g.players[0].y = 270.0;
-        let mut p2 = Player::new(1, 240.0, 195.0);
-        p2.active = true;
-        p2.weapon = WeaponType::Laser;
-        g.players.push(p2);
-        g.items = vec![
-            Item::new(340.0, 185.0, ItemType::WeaponVulcan),
-            Item::new(415.0, 185.0, ItemType::WeaponLaser),
-            Item::new(490.0, 185.0, ItemType::WeaponSpread),
-            Item::new(565.0, 185.0, ItemType::WeaponHoming),
-            Item::new(375.0, 290.0, ItemType::Bomb),
-            Item::new(455.0, 290.0, ItemType::Shield),
-            Item::new(535.0, 290.0, ItemType::ExtraLife),
-        ];
-        g.enemies = vec![
-            Enemy::new_carrier(690.0, 175.0, ItemType::WeaponSpread),
-            {
-                let mut ally = Enemy::new(295.0, 290.0, EnemyType::PatrolDrone);
-                ally.convert_to_allied(0, 11.0);
-                ally
-            },
-            {
-                let mut hack_target = Enemy::new(630.0, 265.0, EnemyType::PredatoryDrone);
-                hack_target.hackable = true;
-                hack_target
-            },
-            Enemy::new_anchored(
-                640.0,
-                g.height as f32 - 90.0,
-                EnemyType::LaserTurret,
-                EnemyAnchor::Floor,
-            ),
-            Enemy::new_anchored(
-                780.0,
-                g.height as f32 - 90.0,
-                EnemyType::LaserTurret,
-                EnemyAnchor::Floor,
-            ),
-        ];
-        g.level_manager.swarm_nests = vec![crate::level::SwarmNest {
-            x: 845.0,
-            y: 170.0,
-            radius: 28.0,
-            health: 135.0,
-            max_health: 135.0,
-            telegraph: 0.4,
-            spawn_remaining: 4,
-            spawn_cd: 0.0,
-            spawned_count: 0,
-            active: true,
-            biome_stage: 1,
-            hit_flash: 0.0,
-        }];
-        g.level_manager.obstacles = vec![StageObstacle {
-            x: 840.0,
-            y: 315.0,
-            width: 84.0,
-            height: 44.0,
-            style: ObstacleStyle::SteelGirder,
-            destructible: true,
-            health: 120.0,
-            max_health: 120.0,
-            active: true,
-        }];
-        capture(&mut g, "showcase_powerups_aa");
-
-        // 3. Continuidad lineal simétrica de cámara en Sector 1:
-        //    calle (s_y=0) -> ascenso libre -> azoteas al aire libre (s_y~-4320) -> descenso -> calle (s_y~0) -> cámara
+    fn sector_one_camera_stays_continuous_through_turns_and_chamber() {
         let mut cam = new();
         cam.start_new_campaign();
         cam.begin_stage_gameplay();
@@ -3463,7 +3435,7 @@ mod regression {
     }
 
     #[test]
-    fn rc3_hacking_parasites_and_cave_swarms_check() {
+    fn hacking_parasites_and_cave_swarms() {
         let mut g = new();
         g.start_new_campaign();
         g.begin_stage_gameplay();

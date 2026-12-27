@@ -116,10 +116,6 @@ impl Bullet {
         b
     }
 
-    pub fn update(&mut self, dt: f32, target_x: f32, target_y: f32) {
-        self.update_internal(dt, Some((target_x, target_y)), 1400.0, 720.0);
-    }
-
     /// Mueve el proyectil (sin re-guiado de objetivo) y aplica culling según el viewport real:
     /// - `BulletOwner::Player(_)` y `BulletOwner::Satellite(_)`: margen de 60 px para evitar
     ///   destruir enemigos fuera de pantalla antes de que entren al campo visual.

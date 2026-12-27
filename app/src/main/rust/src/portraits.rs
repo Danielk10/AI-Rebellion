@@ -13363,7 +13363,7 @@ impl Renderer {
 }
 
 // ==============================================================================
-// Tests Unitarios: Cobertura Completa y Recorte Estricto en 960x540 y 1210x540
+// Recorte de retratos, ilustraciones y texto en teléfono y tableta
 // ==============================================================================
 
 #[cfg(test)]
@@ -13373,7 +13373,7 @@ mod tests {
     use crate::ui::{PrologueLayout, RadioCommsLayout, StageIntroLayout, VictoryLayout};
 
     const SENTINEL: u32 = 0xFF13_273B;
-    const RESOLUTIONS: [(usize, usize); 2] = [(960, 540), (1210, 540)];
+    const RESOLUTIONS: [(usize, usize); 3] = [(960, 540), (1210, 540), (960, 720)];
 
     fn check_strict_clip_and_content(
         buf: &[u32],

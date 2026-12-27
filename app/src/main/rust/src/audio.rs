@@ -76,18 +76,8 @@ const HOLD: u8 = 255;
 const R: u8 = REST;
 const H: u8 = HOLD;
 
-#[allow(dead_code)]
 mod notes {
-    pub const C1: u8 = 24;
-    pub const CS1: u8 = 25;
-    pub const DB1: u8 = 25;
-    pub const D1: u8 = 26;
-    pub const DS1: u8 = 27;
-    pub const EB1: u8 = 27;
-    pub const E1: u8 = 28;
-    pub const F1: u8 = 29;
     pub const FS1: u8 = 30;
-    pub const GB1: u8 = 30;
     pub const G1: u8 = 31;
     pub const GS1: u8 = 32;
     pub const AB1: u8 = 32;
@@ -98,7 +88,6 @@ mod notes {
 
     pub const C2: u8 = 36;
     pub const CS2: u8 = 37;
-    pub const DB2: u8 = 37;
     pub const D2: u8 = 38;
     pub const DS2: u8 = 39;
     pub const EB2: u8 = 39;
@@ -116,14 +105,12 @@ mod notes {
 
     pub const C3: u8 = 48;
     pub const CS3: u8 = 49;
-    pub const DB3: u8 = 49;
     pub const D3: u8 = 50;
     pub const DS3: u8 = 51;
     pub const EB3: u8 = 51;
     pub const E3: u8 = 52;
     pub const F3: u8 = 53;
     pub const FS3: u8 = 54;
-    pub const GB3: u8 = 54;
     pub const G3: u8 = 55;
     pub const GS3: u8 = 56;
     pub const AB3: u8 = 56;
@@ -134,7 +121,6 @@ mod notes {
 
     pub const C4: u8 = 60;
     pub const CS4: u8 = 61;
-    pub const DB4: u8 = 61;
     pub const D4: u8 = 62;
     pub const DS4: u8 = 63;
     pub const EB4: u8 = 63;
@@ -146,7 +132,6 @@ mod notes {
     pub const GS4: u8 = 68;
     pub const AB4: u8 = 68;
     pub const A4: u8 = 69;
-    pub const AS4: u8 = 70;
     pub const BB4: u8 = 70;
     pub const B4: u8 = 71;
 
@@ -182,11 +167,8 @@ mod notes {
     pub const GS6: u8 = 92;
     pub const AB6: u8 = 92;
     pub const A6: u8 = 93;
-    pub const AS6: u8 = 94;
     pub const BB6: u8 = 94;
     pub const B6: u8 = 95;
-
-    pub const C7: u8 = 96;
 }
 
 use notes::*;
@@ -3917,6 +3899,7 @@ impl AudioEngine {
         self.sample_rate = sr.clamp(8000, 192000);
     }
 
+    #[cfg(test)]
     pub fn current_track(&self) -> MusicTrack {
         self.requested_track
     }
@@ -3978,14 +3961,6 @@ impl AudioEngine {
 
     pub fn set_sfx_enabled(&mut self, enabled: bool) {
         self.sfx_enabled = enabled;
-    }
-
-    pub fn is_music_enabled(&self) -> bool {
-        self.music_enabled
-    }
-
-    pub fn is_sfx_enabled(&self) -> bool {
-        self.sfx_enabled
     }
 
     pub fn play_sfx(&mut self, sfx: SoundEffect) {
@@ -4331,25 +4306,6 @@ impl AudioEngine {
         // Limpiar SFX expirados SIEMPRE (incluso con sfx_enabled == false)
         if !self.active_sfx.is_empty() {
             self.active_sfx.retain(|s| s.time < s.duration);
-        }
-    }
-
-    /// Renderiza muestras mono sin asignaciones en heap (compatibilidad hacia atrás).
-    pub fn render_samples(&mut self, out_buffer: &mut [i16]) {
-        const CHUNK_FRAMES: usize = 256;
-        let mut stereo_chunk = [0i16; CHUNK_FRAMES * 2];
-        let mut offset = 0;
-
-        while offset < out_buffer.len() {
-            let count = (out_buffer.len() - offset).min(CHUNK_FRAMES);
-            let stereo_slice = &mut stereo_chunk[..count * 2];
-            self.render_samples_stereo(stereo_slice);
-            for i in 0..count {
-                let l = stereo_slice[i * 2] as i32;
-                let r = stereo_slice[i * 2 + 1] as i32;
-                out_buffer[offset + i] = ((l + r) / 2) as i16;
-            }
-            offset += count;
         }
     }
 }

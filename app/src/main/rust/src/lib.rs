@@ -1,20 +1,20 @@
-pub mod audio;
-pub mod boss;
-pub mod bullet;
-pub mod campaign;
-pub mod commando;
-pub mod enemy;
-pub mod enemy_render;
-pub mod game;
-pub mod level;
-pub mod multiplayer;
-pub mod native_activity;
-pub mod player;
-pub mod portraits;
-pub mod renderer;
-pub mod story;
-pub mod touch;
-pub mod ui;
+mod audio;
+mod boss;
+mod bullet;
+mod campaign;
+mod commando;
+mod enemy;
+mod enemy_render;
+mod game;
+mod level;
+mod multiplayer;
+mod native_activity;
+mod player;
+mod portraits;
+mod renderer;
+mod story;
+mod touch;
+mod ui;
 
 pub use native_activity::ANativeActivity_onCreate;
 

@@ -118,6 +118,16 @@ pub enum Status {
     Off,
     Ready,
 }
+
+/// La sala puede comprobar el flujo completo con canales en memoria sin una JVM.
+pub trait LobbyRadio: Send {
+    fn prompt(&mut self, dialog: Dialog) -> bool;
+    fn refresh(&mut self) -> Result<Status>;
+    fn next(&mut self);
+    fn device(&self) -> Option<&str>;
+    fn open(&self, slot: usize, host: bool) -> Option<Link>;
+}
+
 impl Radio {
     /// El callback y el destructor de Permission se ejecutan en el mismo hilo principal.
     pub unsafe fn init(a: *mut ANativeActivity) -> Option<(Self, Box<Permission>)> {
@@ -161,12 +171,14 @@ impl Radio {
             state,
         ))
     }
+}
 
-    pub fn prompt(&mut self, dialog: Dialog) -> bool {
+impl LobbyRadio for Radio {
+    fn prompt(&mut self, dialog: Dialog) -> bool {
         self.writer.write_all(&[dialog as u8]).is_ok()
     }
 
-    pub fn refresh(&mut self) -> Result<Status> {
+    fn refresh(&mut self) -> Result<Status> {
         let previous = std::mem::take(&mut self.paired);
         let selected = previous.get(self.index);
         self.index = 0;
@@ -228,13 +240,13 @@ impl Radio {
             Ok(Status::Ready)
         })
     }
-    pub fn next(&mut self) {
+    fn next(&mut self) {
         self.index = (self.index + 1) % self.paired.len().max(1);
     }
-    pub fn device(&self) -> Option<&str> {
+    fn device(&self) -> Option<&str> {
         self.paired.get(self.index).map(|p| p.0.as_str())
     }
-    pub fn open(&self, slot: usize, host: bool) -> Option<Link> {
+    fn open(&self, slot: usize, host: bool) -> Option<Link> {
         let peer = if host {
             None
         } else {

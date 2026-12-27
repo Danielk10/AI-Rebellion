@@ -21,8 +21,8 @@ android {
         applicationId = "com.diamon.iarebellion"
         minSdk = 24
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.0.0-rc5"
+        versionCode = 6
+        versionName = "1.0.0-rc6"
 
         ndk {
             abiFilters "arm64-v8a", "armeabi-v7a", "x86", "x86_64"
@@ -49,8 +49,6 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.release
-            minifyEnabled = false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 
@@ -64,10 +62,7 @@ android {
 
     sourceSets {
         main {
-            java.srcDirs = []
             jniLibs.srcDirs = [project.layout.buildDirectory.dir('generated/rustJni')]
-            // El motor sintetiza el audio y dibuja en Rust. No empaquetar prototipos antiguos.
-            assets.srcDirs = []
         }
     }
 }

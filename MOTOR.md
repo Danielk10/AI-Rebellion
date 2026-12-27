@@ -1,7 +1,6 @@
-# Guía de Desarrollo, Compilación y Especificaciones Técnicas: AI Rebellion (Rust + Android)
+# Motor de IA Rebellion en Rust
 
-> **IA Rebellion: Final Mission Cyber Assault** es un arcade shmup espacial con arquitectura **100% nativa en Rust** (`android.app.NativeActivity`), inspirado en las mecánicas de combate, narrativa Famicom y satélites orbitales de **Final Mission / S.C.A.T.** (Natsume Japón, 1990) y el horror biomecánico de **Abadox** (1989).
-> Este documento reúne la especificación técnica completa del motor implementado: arquitectura de los **24 módulos Rust**, los **15 estados de `GameState`**, la máquina de estados táctil con exclusión mutua estricta, el rasterizador vectorial SDF y cámara lineal pura, la campaña de 8 fases y jefes multi-parte, el sistema compartido de interfaz/narrativa/retratos (`ui.rs`, `story.rs`, `portraits.rs`), el sintetizador híbrido 2A03+ sobre AAudio y AudioTrack, el estado real del protocolo multijugador y los flujos de compilación universal con alineación de 16 KB.
+Esta referencia describe la actividad nativa, la simulación, la interfaz, el sonido y el cooperativo. Para instalar herramientas, ejecutar pruebas o publicar una versión, consulta [DESARROLLO.md](DESARROLLO.md).
 
 ![Captura de Gameplay en Dispositivo Real (TECNO BF7)](docs_gameplay_screenshot.png)
 
@@ -9,7 +8,7 @@
 
 ## 1. Arquitectura 100% Rust Nativo (`android.app.NativeActivity`)
 
-El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física a 60 FPS, rasterizado vectorial SDF, entrada multitáctil y síntesis de audio estéreo) directamente en código máquina ARM y x86 de 32 y 64 bits compilado con Rust, sin clases Java de aplicación (`java.srcDirs = []`) ni pausas de Garbage Collector:
+El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física a 60 FPS, rasterizado vectorial SDF, entrada multitáctil y síntesis de audio estéreo) directamente en código máquina ARM y x86 de 32 y 64 bits compilado con Rust, con `android.app.NativeActivity` como entrada al código Rust.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -32,7 +31,7 @@ El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física 
  │  Simulación, Nivel, Entidades y Control (NativeRenderThread, 60 FPS): │
  │  • game.rs (15 GameState) • touch.rs (Exclusión Mutua) • level.rs     │
  │  • player.rs • enemy.rs (17 tipos) • boss.rs (8 jefes) • bullet.rs    │
- │  • multiplayer.rs (Serialización binaria PlayerInput / PlayerSync)    │
+ │  • multiplayer.rs (paquetes de comandos a 30 Hz)    │
  │                                                                       │
  │  Renderizado Vectorial SDF, Interfaz y Narrativa:                     │
  │  • renderer.rs • commando.rs • enemy_render.rs                        │
@@ -50,7 +49,7 @@ El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física 
 | **1** | `lib.rs` | Declara los 23 submódulos y re-exporta `ANativeActivity_onCreate`. |
 | **2** | `native_activity.rs` | Punto de entrada C ABI, `NativeEngine`, hilos `NativeRenderThread` y `NativeAudioThread`, `ANativeWindow` con corrección de stride, `AInputQueue` (táctil + `AKEYCODE_BACK`), protección de dimensiones físicas (`Viewport`), pausa por pérdida de foco y `apply_immersive_fullscreen()`. |
 | **3** | `game.rs` | Bucle maestro de los 15 estados `GameState`, colisiones físicas/proyectiles, auto-aim satelital prioritario (`0.45x`), radio beats con *typewriter*, flujo de campaña/reintento, pausa y puente con audio/multijugador. |
-| **4** | `renderer.rs` | Rasterizador vectorial SDF por software, resolución virtual dinámica (`virt_w × 540`), 8 biomas + cámaras interiores, fuente bitmap 5×7 con español completo (`ÁÉÍÓÚÜÑ¡¿`), menús, HUD y sistema de partículas/estrellas. |
+| **4** | `renderer.rs` | Rasterizador vectorial SDF por software, resolución virtual dinámica (`ancho × alto` según la ventana), 8 biomas + cámaras interiores, fuente bitmap 5×7 con español completo (`ÁÉÍÓÚÜÑ¡¿`), menús, HUD y sistema de partículas/estrellas. |
 | **5** | `portraits.rs` | Motor de arte vectorial recortado (`Clip` estricto sin heap): 10 retratos tácticos con animación de habla, 4 ilustraciones de prólogo, 3 del epílogo, mapa interactivo del Sistema Solar y caja de diálogo *typewriter*. |
 | **6** | `story.rs` | Narrativa `'static` en español (cero heap): lore del año 2099, 4 perfiles `OPERATORS`, 4 `PROLOGUE_SLIDES`, 8 `STAGE_DOSSIERS`, alertas `mid_stage_alert`, 3 `ENDING_SLIDES` y `CREDITS_LINES`. |
 | **7** | `ui.rs` | Fuente única de verdad geométrica (`Rect`): paleta táctica, 4 layouts de menús, 5 layouts cinemáticos y geometría del HUD (barra del jefe, avisos, banners y botón único de Pausa). |
@@ -78,7 +77,7 @@ El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física 
 
 ### 1.3 Bombeo No Bloqueante de `AInputQueue` (Táctil + Botón Atrás)
 En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloqueante respetando `AInputQueue_preDispatchEvent` (si devuelve `!= 0`, el sistema ya despachó el evento y no se llama a `finishEvent`):
-- **`AINPUT_EVENT_TYPE_MOTION`:** Resta los márgenes seguros y escala cada puntero con `(virt_w / ancho_útil, virt_h / alto_útil)` y despacha `DOWN`/`POINTER_DOWN`, `MOVE`, `UP`/`POINTER_UP` y `CANCEL` (`touch_controls.reset()`).
+- **`AINPUT_EVENT_TYPE_MOTION`:** Proyecta cada puntero en el rectángulo físico del juego, descarta los inicios de gesto fuera de él y despacha `DOWN`/`POINTER_DOWN`, `MOVE`, `UP`/`POINTER_UP` y `CANCEL` (`touch_controls.reset()`).
 - **`AINPUT_EVENT_TYPE_KEY` (`AKEYCODE_BACK`):** Invoca `game.on_back_pressed()` en flanco de bajada (`repeat_count == 0`): pausa/reanuda en partida (`InGame`/`BossIntro`/`BossBattle` $\leftrightarrow$ `Paused`), vuelve desde submenús/prólogo/game over/victoria, avanza `StageIntro`/`StageClear` y retorna `false` únicamente en `TitleMenu` para permitir que Android cierre la actividad. Teclas de volumen y hardware del sistema retornan `0` para que Android las procese normalmente.
 
 ### 1.4 Pantalla Completa Inmersiva, Cutout, Protección de Dimensiones Físicas y Foco
@@ -89,7 +88,7 @@ En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloquean
        <style name="Theme.AI_Rebellion" parent="@android:style/Theme.NoTitleBar.Fullscreen">
            <item name="android:windowFullscreen">true</item>
            <item name="android:windowNoTitle">true</item>
-           <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+           <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
            <item name="android:windowTranslucentStatus">false</item>
            <item name="android:windowTranslucentNavigation">false</item>
            <item name="android:windowDrawsSystemBarBackgrounds">true</item>
@@ -98,7 +97,7 @@ En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloquean
        </style>
    </resources>
    ```
-   Desde API 28 el motor obtiene los márgenes del recorte con `WindowInsets.getDisplayCutout()`. Mantiene la imagen y los botones dentro del área útil.
+   Desde API 28 el motor obtiene los márgenes del recorte con `WindowInsets.getDisplayCutout()`. El escenario llega a los bordes de la ventana. Los indicadores del HUD y la pausa respetan el recorte.
 
 2. **`apply_immersive_fullscreen()` (NDK + JNI puntual solo en ciclo de vida):**
    Invocado únicamente en `ANativeActivity_onCreate`, `on_resume` y `on_window_focus_changed(has_focus != 0)` (nunca en el hilo de renderizado ni por fotograma):
@@ -243,7 +242,14 @@ $$(x_{sat,k}, y_{sat,k}) = (P_x + \cos\theta_{orb,k} \cdot 46.0,\; P_y + \sin\th
 ## 3. Renderizado Vectorial SDF, Cámara Lineal y Entidades
 
 ### 3.1 Resolución Virtual Dinámica, Paleta y Tipografía Española
-- El área útil descuenta los márgenes de cámara. Para un jugador, `ancho = clamp(round(540 × ancho_útil / alto_útil), 960, 1440)` y `alto = 540`. Por ejemplo, 1612 × 720 útiles producen 1209 × 540. En cooperativo el campo común permanece en 960 × 540. El escalado por eje llena el área disponible y puede deformar la imagen en proporciones extremas. Las pruebas de `viewport.rs` incluyen tableta 4:3, ventana cuadrada, 16:10, teléfono 16:9, formatos panorámicos, recorte de cámara, relleno de fila y cambio de altura del búfer.
+[viewport.rs](app/src/main/rust/src/viewport.rs) usa el ancho y el alto de la ventana completa. La simulación individual parte de 960 × 540. Para una relación de aspecto `r = ancho / alto`, se amplía un solo eje.
+
+- Si `r ≥ 16/9`, el ancho se aproxima a `540 × r` con un máximo de 1440 y se mantienen 540 de alto.
+- Si `r < 16/9`, la altura se aproxima a `960 / r` con un máximo de 960 y se mantienen 960 de ancho.
+- En cooperativo la simulación permanece en 960 × 540 aunque los dispositivos tengan proporciones diferentes.
+
+`content_rect` cubre toda la ventana en la campaña entre 1:1 y 8:3, incluido el redondeo a píxeles enteros. En cooperativo y fuera de esos límites, centra el campo con escala uniforme y dibuja estrellas en los márgenes. `safe_area` convierte el recorte de cámara a coordenadas virtuales para la vida, los indicadores de aliados y el botón de pausa. `blit` traduce ese rectángulo al búfer que devuelve Android y `touch` invierte la transformación. Un arrastre que sale del área continúa hasta soltar el dedo. Las bandas libres no inician gestos. Consulta la [matriz de pantallas](DESARROLLO.md#pantallas-y-controles) y las [capturas de RC6](README.md#pantallas-de-tableta-tv-y-teléfono).
+
 - **Primitivas Vectoriales SDF:** Círculos anti-aliased (`draw_aa_circle`), cápsulas articuladas (`draw_aa_capsule`), luces puntuales volumétricas cuadráticas sin `sqrt()` en el bucle interno (`draw_volumetric_light`, atenuación $(1 - d^2/r^2)^2 \cdot I$), mezcla aditiva (*bloom*) y plumas de plasma de doble capa con *shock diamonds* (`draw_plasma_plume`).
 - **Fuente Bitmap 5×7 con soporte completo español:** `draw_simple_text` / `draw_text_centered` / `draw_text_right` renderizan el set alfanumérico, signos tácticos y diacríticos completos del español (`ÁÉÍÓÚÜÑ¡¿`) en menús, briefings, radio y banners.
 - **Paleta NES + Estética Moderna:** Conserva la armonía cromática de 14 colores inspirada en *Final Mission* para la Fase 1 (Ruined NYC: `#000000`, `#44009B`, `#7F00EF`, `#183C5C`, `#737373`, `#BBBBBB`, `#FBFBFB`, `#C74C0C`, `#A30000`, `#181C26`, `#877000`, `#FBD7A7`, `#2038EB`, `#FF4500`), ampliada con atmósferas propias para los otros 7 planetas.
@@ -348,8 +354,8 @@ Ciclo determinista de 8 suministros por fase: **`P` (`WeaponVulcan`) ➔ `L` (`W
 Tanto `renderer.rs` (dibujo) como `game.rs` (detección táctil) consultan exactamente las mismas estructuras `Rect` definidas en `ui.rs`, eliminando de raíz desalineaciones entre lo dibujado y lo tocable en cualquier relación de aspecto:
 - **4 Layouts de Menús:** `TitleLayout`, `MultiplayerLayout`, `SettingsLayout`, `PauseLayout`.
 - **5 Layouts Cinemáticos / Narrativos:** `PrologueLayout`, `StageIntroLayout`, `RadioCommsLayout`, `GameOverLayout` (`CONTINUAR FASE` + `MENÚ PRINCIPAL`) y `VictoryLayout` (soporta diapositivas del epílogo y vista de créditos).
-- **Bandas de HUD sin solapamiento:** HUD superior (`y = 0..54`), `pause_button` (`W - 72, 12, 56×34`), `boss_hp_bar_rect` (`y = 58, h = 26`), `phase_banner_rect` (`y = 60, h = 24`), `notice_bar_rect` (`y = 60` normal / `y = 92` con jefe) y `RadioCommsLayout` en el borde inferior (`y = H - 94, h = 78`).
-- **Garantía por test unitario:** `ui::tests::layouts_never_overlap_across_resolutions` certifica matemáticamente cero solapamientos en `960×540` y `1210×540`.
+- El botón de pausa ocupa 50 × 34 desde `(safe.right() − 90, safe.y + 5)`. Su área de toque se amplía 10 unidades. La barra de vida del jefe empieza en `y = 80`, los avisos en 58 o 110 y la franja de radio en `alto − 94`.
+- En tabletas, la portada ancla el pie al borde inferior y reparte la altura extra entre título, drones y escuadrón. El informe de sector se centra verticalmente. La prueba `layouts_never_overlap_across_resolutions` revisa menús, cinemáticas y HUD en siete tamaños.
 
 ### 5.2 Narrativa en Español (`story.rs`)
 Todos los textos y perfiles viven en constantes `'static` con **cero asignaciones en heap** durante la ejecución:
@@ -403,24 +409,22 @@ En API 24 y 25, donde AAudio todavía no existe, el hilo de audio usa `android.m
 
 ## 7. Cooperativo Bluetooth
 
-Bluetooth es opcional. Hasta API 30 se declara `BLUETOOTH` y desde API 31 se solicita `BLUETOOTH_CONNECT`. El motor consulta `BluetoothManager.getAdapter()` y distingue adaptador ausente, permiso pendiente, apagado, arranque y disponibilidad. Al tocar **Abrir sala** o **Conectar**, el hilo principal procesa la petición. Si el usuario concede Dispositivos cercanos y el adaptador está apagado, se lanza [ACTION_REQUEST_ENABLE](https://developer.android.com/develop/connectivity/bluetooth/setup). Al volver con el foco se comprueba el estado sin repetir un diálogo rechazado. Durante el encendido se vuelve a consultar cada 400 ms. Una vez listo, vuelve a pulsar la acción elegida.
+Bluetooth es opcional. Hasta API 30 se declara `BLUETOOTH` y desde API 31 se solicita `BLUETOOTH_CONNECT`. [bluetooth.rs](app/src/main/rust/src/bluetooth.rs) consulta `BluetoothManager.getAdapter()` y distingue adaptador ausente, permiso pendiente, apagado, arranque y disponibilidad.
+
+Al pulsar **Abrir sala**, [multiplayer.rs](app/src/main/rust/src/multiplayer.rs) registra la intención de P1 en `opening`. Los diálogos de Android se solicitan en el hilo principal. Al recuperar el foco, la actividad vuelve a consultar el adaptador.
+
+| Estado | Acción del anfitrión |
+| --- | --- |
+| Permiso pendiente | Solicita Dispositivos cercanos tras la pulsación. |
+| Apagado | Solicita [ACTION_REQUEST_ENABLE](https://developer.android.com/develop/connectivity/bluetooth/setup) tras la pulsación o después de conceder el permiso. |
+| Encendiéndose | Mantiene la solicitud y consulta el estado cada 400 ms. |
+| Listo | Consume la solicitud una sola vez y abre los canales de P2, P3 y P4. La partida empieza cuando P1 pulsa Iniciar. |
+| Cancelación, permiso denegado, salida o cambio de rol | Descarta la apertura. Volver a la pantalla o activar la radio después no abre una sala por sí solo. |
+
+La interfaz `LobbyRadio` permite probar el flujo con estados simulados y canales en memoria. La implementación de Android usa JNI y RFCOMM.
 
 La partida en estrella admite a P1 y tres invitados. Cada invitado se vincula a P1 en Android y usa un UUID RFCOMM distinto según la plaza. El permiso `BLUETOOTH_CONNECT` en Android 12 y posteriores se solicita desde el hilo principal. La lista muestra solo dispositivos ya vinculados. Los hilos de lectura y escritura de cada socket utilizan colas acotadas.
 
-Cada paquete tiene 40 bytes. La cabecera contiene la marca X, la versión 2, el tipo, la máscara de plazas y un contador de 32 bits en orden little endian. Los 32 bytes restantes admiten cuatro mandos de 8 bytes con coordenadas, ángulo, banderas y reserva. El anfitrión recibe `HELLO` y distribuye `LOBBY`. Recoge `INPUT` y transmite `TICK`, `PAUSE`, `RESUME` o `RETRY` a 30 Hz. Cada máquina simula dos pasos de 1/60 s por paquete con un área común de 960 × 540. En solitario la anchura se adapta al teléfono.
+Cada paquete tiene 40 bytes. La cabecera contiene la marca X, la versión 2, el tipo, la máscara de plazas y un contador de 32 bits en orden little endian. Los 32 bytes restantes admiten cuatro mandos de 8 bytes con coordenadas, ángulo, banderas y reserva. El anfitrión recibe `HELLO` y distribuye `LOBBY`. Recoge `INPUT` y transmite `TICK`, `PAUSE`, `RESUME` o `RETRY` a 30 Hz. Cada máquina simula dos pasos de 1/60 s por paquete con un área común de 960 × 540. En solitario el motor extiende el campo en horizontal o en vertical.
 
 La pérdida de enlace, la saturación de una cola de salida o un paquete de juego fuera de secuencia cierran la sesión. No hay reconexión en caliente. Las pruebas con canales en memoria cubren la sala, los cuatro jugadores, la pausa y el cierre. Consulta [PLAN.md](PLAN.md) para la cobertura de hardware.
-
-## 8. Compilación y validación
-
-La [guía de Cloud Shell](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md) mantiene las versiones, las rutas de las cuatro ABI, la firma y los pasos para reproducir las pruebas con ADB. La receta desde la raíz es la siguiente.
-
-```bash
-./setup-dev-tmp.sh
-source /tmp/ai_rebellion_env.sh
-./build_rust_local.sh --test
-./gradlew assembleRelease lintRelease
-./build_rust_local.sh --verify-apk
-```
-
-Consulta [PLAN.md](PLAN.md) para conocer los resultados en dispositivos y los pendientes de la versión actual.

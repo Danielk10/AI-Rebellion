@@ -1,6 +1,6 @@
 //! Módulo de Gestión Táctil para IA Rebellion (Inspirado en Final Mission NES)
 //! Arquitectura 100% Nativa sin botones virtuales en pantalla:
-//! - Primer dedo (dedo de movimiento - `primary_id`): Arrastre relativo 1:1 de Jugador.java (sin tapar el personaje).
+//! - Primer dedo (dedo de movimiento - `primary_id`): Arrastre relativo 1:1 (sin tapar el personaje).
 //!   NO cambia nunca la dirección del personaje ni activa jamás el ataque especial, garantizando desplazamientos limpios.
 //!   Si se cambia de dedo para mover, el nuevo dedo asume el movimiento suavemente y el otro pasa a ser el dedo libre.
 //! - Segundo dedo (dedo libre - `secondary_id` - Exclusión Mutua):
@@ -25,7 +25,7 @@ pub struct TouchControls {
     pub primary_id: i32,
     pub secondary_id: i32,
 
-    // Algoritmo original exacto de Jugador.java (toquePresionado / toqueDeslizando)
+    // Distancia entre el primer dedo y el operador al iniciar el arrastre.
     pub delta_x_tactil: f32,
     pub delta_y_tactil: f32,
     pub touch_initialized: bool,
@@ -151,9 +151,6 @@ impl TouchControls {
             self.primary_x = x;
             self.primary_y = y;
 
-            // Algoritmo exacto de Jugador.java:
-            // deltaXTactil = xPantalla - this.x;
-            // deltaYTactil = yPantalla - this.y;
             self.delta_x_tactil = x - px;
             self.delta_y_tactil = y - py;
             self.touch_initialized = true;
