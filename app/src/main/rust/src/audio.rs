@@ -3796,7 +3796,7 @@ enum FadeState {
 
 #[derive(Clone, Debug)]
 pub struct AudioEngine {
-    pub active_sfx: Vec<SfxInstance>,
+    active_sfx: Vec<SfxInstance>,
     pub music_time: f32,
     pub music_enabled: bool,
     pub sfx_enabled: bool,
@@ -3952,15 +3952,33 @@ impl AudioEngine {
         self.paused = paused;
         if paused {
             self.active_sfx.clear();
+            // El filtro maestro conserva la última muestra del combate.
+            self.reset_dc();
         }
+    }
+
+    fn reset_dc(&mut self) {
+        self.dc_prev_in_l = 0.;
+        self.dc_prev_out_l = 0.;
+        self.dc_prev_in_r = 0.;
+        self.dc_prev_out_r = 0.;
     }
 
     pub fn set_music_enabled(&mut self, enabled: bool) {
         self.music_enabled = enabled;
+        if self.paused && !enabled {
+            self.music_enable_gain = 0.;
+        }
     }
 
     pub fn set_sfx_enabled(&mut self, enabled: bool) {
         self.sfx_enabled = enabled;
+        if !enabled {
+            self.active_sfx.clear();
+            if self.paused {
+                self.reset_dc();
+            }
+        }
     }
 
     pub fn play_sfx(&mut self, sfx: SoundEffect) {
@@ -3981,7 +3999,11 @@ impl AudioEngine {
     }
 
     pub fn play_sfx_panned(&mut self, sfx: SoundEffect, pan: f32) {
-        if self.paused || !self.sfx_enabled {
+        let menu = matches!(
+            sfx,
+            SoundEffect::UiMove | SoundEffect::UiConfirm | SoundEffect::UiBack
+        );
+        if !self.sfx_enabled || (self.paused && !menu) {
             return;
         }
 
@@ -4164,19 +4186,32 @@ impl AudioEngine {
 
     /// Renderiza muestras estéreo entrelazadas [L0, R0, L1, R1, ...] en PCM 16-bit.
     pub fn render_samples_stereo(&mut self, out_interleaved: &mut [i16]) {
-        if self.paused {
+        // Dejar decaer el filtro del último clic hasta quedar por debajo de
+        // la resolución PCM antes de saltarse los bloques de silencio.
+        if self.paused
+            && self.active_sfx.is_empty()
+            && self.dc_prev_out_l.abs() < 1e-6
+            && self.dc_prev_out_r.abs() < 1e-6
+        {
+            self.reset_dc();
             out_interleaved.fill(0);
             return;
         }
         let dt = 1.0 / (self.sample_rate as f32);
-        let num_frames = out_interleaved.len() / 2;
 
         // Coeficientes precalculados por bloque (cero `exp` / divisiones costosas por muestra)
         let arp_lpf_a = lpf_alpha(2650.0, dt);
         let enable_ramp_coeff = (dt * 35.0).min(1.0);
         let fade_in_rate = 12.5; // ~80 ms fade-in suave
 
-        for frame_idx in 0..num_frames {
+        for frame in out_interleaved.chunks_exact_mut(2) {
+            // Solo avanzan los botones de la interfaz durante la pausa del juego.
+            // Android suspende por separado el flujo completo al perder el foco.
+            if self.paused {
+                self.mix_output(frame, dt, 0., 0.);
+                continue;
+            }
+
             // 1. Transición suave de pista (Fade-Out -> Switch -> Fade-In)
             match self.fade_state {
                 FadeState::FadeIn => {
@@ -4268,45 +4303,33 @@ impl AudioEngine {
                 }
             }
 
-            let mut mix_l = bgm_l * total_bgm_gain;
-            let mut mix_r = bgm_r * total_bgm_gain;
+            self.mix_output(frame, dt, bgm_l * total_bgm_gain, bgm_r * total_bgm_gain);
+        }
+        self.active_sfx.retain(|s| s.time < s.duration);
+    }
 
-            // 3. Efectos de Sonido (siempre avanzan y se limpian incluso si sfx_enabled == false)
-            if !self.active_sfx.is_empty() {
-                let sfx_on = self.sfx_enabled;
-                for sfx in self.active_sfx.iter_mut() {
-                    sfx.time += dt;
-                    if sfx.time >= sfx.duration {
-                        continue;
-                    }
-                    if sfx_on {
-                        let sample = sfx.render_sample(dt);
-                        // Paneo de potencia constante linealizado (-0.8..=0.8)
-                        let pan_l = (1.0 - sfx.pan) * 0.55;
-                        let pan_r = (1.0 + sfx.pan) * 0.55;
-                        mix_l += sample * pan_l;
-                        mix_r += sample * pan_r;
-                    }
-                }
+    fn mix_output(&mut self, frame: &mut [i16], dt: f32, mut mix_l: f32, mut mix_r: f32) {
+        // 3. Mezcla de efectos con paneo estéreo.
+        for sfx in &mut self.active_sfx {
+            sfx.time += dt;
+            if sfx.time < sfx.duration {
+                let sample = sfx.render_sample(dt);
+                mix_l += sample * ((1.0 - sfx.pan) * 0.55);
+                mix_r += sample * ((1.0 + sfx.pan) * 0.55);
             }
-
-            // 4. Bloqueador de DC + Soft Limiter Maestro -> PCM 16-bit
-            let dc_l = mix_l - self.dc_prev_in_l + 0.995 * self.dc_prev_out_l;
-            self.dc_prev_in_l = mix_l;
-            self.dc_prev_out_l = dc_l;
-
-            let dc_r = mix_r - self.dc_prev_in_r + 0.995 * self.dc_prev_out_r;
-            self.dc_prev_in_r = mix_r;
-            self.dc_prev_out_r = dc_r;
-
-            out_interleaved[frame_idx * 2] = (soft_limit(dc_l * 1.15) * 32700.0) as i16;
-            out_interleaved[frame_idx * 2 + 1] = (soft_limit(dc_r * 1.15) * 32700.0) as i16;
         }
 
-        // Limpiar SFX expirados SIEMPRE (incluso con sfx_enabled == false)
-        if !self.active_sfx.is_empty() {
-            self.active_sfx.retain(|s| s.time < s.duration);
-        }
+        // 4. Bloqueador de DC + Soft Limiter Maestro -> PCM 16-bit
+        let dc_l = mix_l - self.dc_prev_in_l + 0.995 * self.dc_prev_out_l;
+        self.dc_prev_in_l = mix_l;
+        self.dc_prev_out_l = dc_l;
+
+        let dc_r = mix_r - self.dc_prev_in_r + 0.995 * self.dc_prev_out_r;
+        self.dc_prev_in_r = mix_r;
+        self.dc_prev_out_r = dc_r;
+
+        frame[0] = (soft_limit(dc_l * 1.15) * 32700.0) as i16;
+        frame[1] = (soft_limit(dc_r * 1.15) * 32700.0) as i16;
     }
 }
 

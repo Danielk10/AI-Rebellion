@@ -10,19 +10,19 @@
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Descargar APK universal de Android · v1.0.0-rc6](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc6/IA-Rebellion-v1.0.0-rc6-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc6) · [Plan, pruebas y relevo](PLAN.md)
+[Descargar APK universal de Android · v1.0.0-rc7](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc7/IA-Rebellion-v1.0.0-rc7-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc7) · [Plan, pruebas y relevo](PLAN.md)
 
 ## Campaña
 
-| Centro de mando (emulador Android) | Prólogo · Mara Vance y asteroides |
+| Portada · Escuadrón EXO | Prólogo · Mara Vance y asteroides |
 | :---: | :---: |
-| ![Menú con partida guardada](docs/rc4/menu.png) | ![Acto 2 del prólogo con Mara Vance y asteroides](docs/rc4/prologo.png) |
+| ![Sigourney, Jax, Orion y Arnold con sus cuatro miras frente a los tres invasores](docs/rc7/portada.png) | ![Acto 2 del prólogo con Mara Vance y asteroides](docs/rc4/prologo.png) |
 
 | Combate en Neo-NY con HUD limpio | Jefe TITAN-01 rediseñado (Sector 1) |
 | :---: | :---: |
 | ![Combate en vivo con HUD limpio](docs/rc4/vuelo.png) | ![Jefe TITAN-01 rediseñado](docs/rc4/boss_sector1.png) |
 
-Capturas del APK de producción `v1.0.0-rc4`: menú real en emulador Android y escenas renderizadas del motor nativo.
+La portada animada de RC7 reúne a los cuatro pilotos. El prólogo, el combate y el jefe corresponden a RC4. Son fotogramas del motor Rust.
 
 * **Nueva partida** te permite elegir uno de los cuatro operadores. Puedes volver al menú sin perder el avance hasta que despegues.
 * **Continuar** recupera el comienzo del último sector alcanzado en solitario, con tu operador, armamento, vidas, bombas, puntos y rescates. El cooperativo mantiene este guardado separado.
@@ -56,11 +56,13 @@ Las fuerzas de NYX-OVERMIND abarcan **17 arquetipos enemigos** (`EnemyType`) ada
 
 ## 🔊 Audio estéreo en Android
 
+Con **Efectos** activados, los botones de [Ajustes](docs/rc7/ajustes.png) suenan igual desde el menú principal y desde **Pausa**. Durante la pausa se detienen la música y el combate. Si desactivas los efectos, los botones quedan en silencio hasta que vuelvas a activarlos.
+
 El mezclador de Rust usa AAudio desde Android 8. En Android 7 y 7.1 entrega el mismo sonido PCM a AudioTrack mediante JNI.
 * **Sintetizador Híbrido 2A03+ (5 Canales + Eco Estéreo):** Pulse 1 lead PolyBLEP con vibrato y barrido de *duty-cycle*, Pulse 2 armónico + eco estéreo automático de 3 pasos, bajo híbrido (onda triangular 2A03 cuantizada de 16 pasos + sierra PolyBLEP filtrada LPF), arpegiador *gated* estéreo y batería completa con `NesLfsr` de 15 bits (ruido blanco y metálico).
 * **16 Pistas Musicales (`MusicTrack`):** Título, Prólogo, Fanfarria de Fase, **8 temas únicos de planeta** (`Stage(1..=8)`), Jefe, Jefe Final (NYX-Overmind), Fase Completada, Game Over y Epílogo de Victoria.
 * **25 Efectos de Sonido (`SoundEffect`):** Paneo estéreo posicional (`-0.9..=0.9`), integración estricta de fase y hasta 12 voces simultáneas.
-* **Calidad y Resiliencia Hardware:** Silencio completo al pausar, bloqueador DC, limitador suave $x / \sqrt{1 + x^2}$, enlace dinámico directo `dlopen("libaaudio.so")` (bloques de 512 muestras por canal) y **recuperación automática del stream** al conectar o desconectar auriculares/Bluetooth.
+* **Calidad y Resiliencia Hardware:** Bloqueador DC, limitador suave $x / \sqrt{1 + x^2}$, enlace dinámico directo `dlopen("libaaudio.so")` (bloques de 512 muestras por canal) y **recuperación automática del stream** al conectar o desconectar auriculares/Bluetooth.
 
 ---
 

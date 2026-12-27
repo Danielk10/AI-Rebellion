@@ -83,22 +83,28 @@ impl Renderer {
             self.draw_aa_circle(b, x, y, 5., 0xffffb589, ui::RED, 2.);
             self.draw_volumetric_light(b, x, y, 26., ui::RED, 0.9);
         }
-        for (id, dx, dy, size) in [
-            (3, 119., -33., 0.85),
-            (1, -156., -12., 1.08),
-            (0, -19., 7., 2.13),
-        ] {
+        // Dos filas escalonadas. Cada operador tiene su propio espacio para
+        // la estela, los satélites y la mira antes de la columna de botones.
+        let formation: [(f32, f32, f32); story::OPERATORS.len()] = [
+            (0.72, 395., 1.63),  // Arnold
+            (0.15, 335., 1.12),  // Sigourney
+            (0.295, 406., 1.21), // Jax
+            (0.543, 324., 1.10), // Orion
+        ];
+        for (pilot, (x, y, size)) in story::OPERATORS.iter().zip(formation) {
+            let phase = pilot.id as f32;
             let mut p = Player::new(
-                id,
-                cx + dx,
-                363. + extra * 0.8 + dy + (t * 1.3 + id as f32).sin() * 6.,
+                pilot.id,
+                layout.start.x * x,
+                y + extra * 0.8 + (t * 1.3 + phase).sin() * 6.,
             );
-            p.anim_timer = t + id as f32;
+            p.anim_timer = t + phase;
             p.flight_pitch = -0.33;
             for sat in &mut p.satellites {
-                sat.angle += t * 1.35;
+                sat.angle += t * 1.35 + phase * 1.8;
+                sat.distance = 32. * size;
             }
-            self.draw_modern_commando_opts(b, &p, size, id != 0, true);
+            self.draw_modern_commando_opts(b, &p, size, true, true);
         }
         // Barrido de escáner sutil sobre el arte de fondo, SIEMPRE detrás del
         // título y los botones para no ensuciar su lectura.

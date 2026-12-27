@@ -60,7 +60,7 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
 | **12** | `enemy_render.rs` | Renderizador SDF especializado para los 17 arquetipos con rotación continua por `heading`, luces volumétricas cuadráticas y telégrafos visuales. |
 | **13** | `boss.rs` | 8 `BossId` multi-fase (3 fases por jefe) y multi-parte (`BossPart` destructibles), `damage_part_or_core` (25% vibración + 12% bonus ruptura), telégrafos `telegraph_kind 1..4`, `pending_minions`, `cloak_alpha` y `dash_offset_x`. |
 | **14** | `bullet.rs` | 4 `BulletOwner`, 10 `BulletType`, perforación láser `pierce_count`, ondulación sinusoidal `new_wavy`, guiado de `HomingMissile`/`EnemyHoming`/`GravityOrb` y culling acotado `update_bounded`. |
-| **15** | `audio.rs` | Sintetizador Híbrido 2A03+ estilo Natsume (5 canales + eco estéreo, 16 pistas `MusicTrack`, 25 `SoundEffect` paneados, silencio en pausa, bloqueador DC, soft limiter `x / sqrt(1 + x^2)`) y carga dinámica `dlopen("libaaudio.so")` con recuperación de stream. |
+| **15** | `audio.rs` | Sintetizador Híbrido 2A03+ estilo Natsume (5 canales + eco estéreo, 16 pistas `MusicTrack`, 25 `SoundEffect` paneados, efectos de interfaz en pausa, bloqueador DC, soft limiter `x / sqrt(1 + x^2)`) y carga dinámica `dlopen("libaaudio.so")` con recuperación de stream. |
 | **16** | `touch.rs` | Máquina de estados multitáctil pura sin botones de combate: dedo 1 arrastre 1:1 + auto-disparo; dedo 2 exclusión mutua estricta (satélites 360°, flick 180°, doble toque EMP); relevo automático y `reset()`. |
 | **17** | `multiplayer.rs` | Sala, validación de paquetes y simulación cooperativa sincronizada. |
 | **18** | `bluetooth.rs` | Permisos de Android, dispositivos vinculados y canales RFCOMM por JNI. |
@@ -122,7 +122,7 @@ En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloquean
 | **7** | `BossIntro` | Presentación del jefe (`3.2 s`): entra a su posición de anclaje sin disparar ni invocar esbirros, se muestra su barra de vida y transmisión de alerta; el jugador puede posicionarse. Pista: `BossTheme` o `FinalBossTheme` (Fase 8). |
 | **8** | `BossBattle` | Combate multi-fase y multi-parte contra el jefe del sector con telégrafos, esbirros y colisiones físicas. |
 | **9** | `BossDying` | Secuencia de colapso (`2.6 s`): cadena de explosiones cada `0.18 s` sobre partes y núcleo, explosión final y bonificación `10000 * stage + HP * 50 + EMP * 1000`. |
-| **10** | `Paused` | Congela la simulación y silencia el audio. Conserva el estado y el tiempo de la escena. |
+| **10** | `Paused` | Congela la simulación y la música. Admite los sonidos de la interfaz cuando los efectos están activados. |
 | **11** | `StageClear` | Celebración de sector liberado (`4.2 s` o toque tras `0.7 s`) con radio de cierre y avance al siguiente planeta. Pista: `StageClear`. |
 | **12** | `GameOver` | Tarjeta táctica con dos botones grandes: **`CONTINUAR FASE`** (reintento inmediato del sector actual, estilo Final Mission) y **`MENÚ PRINCIPAL`**. Pista: `GameOver`. |
 | **13** | `Victory` | Epílogo heroico de **3 diapositivas ilustradas** (`ENDING_SLIDES`) seguido por la pantalla final de créditos (`CREDITS_LINES`) y rango alcanzado. Pista: `VictoryEnding`. |
@@ -355,7 +355,7 @@ Tanto `renderer.rs` (dibujo) como `game.rs` (detección táctil) consultan exact
 - **4 Layouts de Menús:** `TitleLayout`, `MultiplayerLayout`, `SettingsLayout`, `PauseLayout`.
 - **5 Layouts Cinemáticos / Narrativos:** `PrologueLayout`, `StageIntroLayout`, `RadioCommsLayout`, `GameOverLayout` (`CONTINUAR FASE` + `MENÚ PRINCIPAL`) y `VictoryLayout` (soporta diapositivas del epílogo y vista de créditos).
 - El botón de pausa ocupa 50 × 34 desde `(safe.right() − 90, safe.y + 5)`. Su área de toque se amplía 10 unidades. La barra de vida del jefe empieza en `y = 80`, los avisos en 58 o 110 y la franja de radio en `alto − 94`.
-- En tabletas, la portada ancla el pie al borde inferior y reparte la altura extra entre título, drones y escuadrón. El informe de sector se centra verticalmente. La prueba `layouts_never_overlap_across_resolutions` revisa menús, cinemáticas y HUD en siete tamaños.
+- La formación de la portada recorre `story::OPERATORS`. Los cuatro pilotos tienen mira y se escalonan frente a los tres invasores. En tabletas, la portada ancla el pie al borde inferior y reparte la altura extra entre título, drones y escuadrón. El informe de sector se centra verticalmente. La prueba `layouts_never_overlap_across_resolutions` revisa menús, cinemáticas y HUD en siete tamaños.
 
 ### 5.2 Narrativa en Español (`story.rs`)
 Todos los textos y perfiles viven en constantes `'static` con **cero asignaciones en heap** durante la ejecución:
@@ -398,7 +398,8 @@ Inspirado en el chip Ricoh 2A03 de Famicom y las composiciones de Natsume (*Fina
 
 ### 6.3 Procesado Maestro, pausa y Enlace Dinámico AAudio
 - **Sin `powf` ni `libm` en caliente:** Búsqueda O(1) en `MIDI_FREQ_TABLE[128]` y aproximación parabólica `fast_sin` (error $< 0.001$).
-- Al pausar, `set_paused(true)` vacía los efectos y el mezclador genera silencio sin avanzar la síntesis. Al perder el foco también se suspende el flujo de AAudio.
+- Al pausar la partida, `set_paused(true)` limpia los efectos de combate y reinicia el filtro de salida. El reloj musical y las transiciones quedan congelados. Con los efectos habilitados, `mix_output` reproduce `UiMove`, `UiConfirm` y `UiBack` y permite que termine cada clic antes de pasar a silencio.
+- La pausa manual da una señal sonora. La pausa automática por pérdida de foco suspende el flujo completo de AAudio o AudioTrack. La prueba `settings_buttons_sound_the_same_from_title_and_pause` compara las muestras de ambos recorridos con la música aislada en bloques de 512 cuadros estéreo.
 - **Bloqueador de DC y Soft Limiter:**
   $$y_{dc}[n] = x[n] - x[n-1] + 0.995 \cdot y_{dc}[n-1], \qquad y_{out} = \frac{x}{\sqrt{1 + x^2}}$$
 - **Enlace dinámico `dlopen("libaaudio.so")` sin crate `libc`:** `audio.rs` declara `extern "C" { fn dlopen/dlsym/dlclose }` directamente, abre un stream `AAUDIO_FORMAT_PCM_I16` estéreo en modo `AAUDIO_PERFORMANCE_MODE_LOW_LATENCY` (`BUFFER_FRAMES = 512`, `~11.6 ms` a 44.1 kHz), consulta la tasa real de hardware con `AAudioStream_getSampleRate` y **reabre automáticamente el stream** si `AAudioStream_write < 0` (por ejemplo, al conectar o desconectar auriculares cableados o Bluetooth).

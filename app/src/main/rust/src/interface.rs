@@ -268,13 +268,6 @@ impl Renderer {
             );
         }
         self.draw_menu_button(b, l.back, "VOLVER", None, ui::CYAN, ui::CYAN, 0.4);
-        self.label(
-            b,
-            l.hint,
-            "LOS CAMBIOS DE AUDIO SE GUARDAN AL INSTANTE",
-            ui::TEXT_DIM,
-            1,
-        );
     }
 
     pub fn render_pause_menu(&self, b: &mut [u32], _: f32, stage: u8, score: u32) {

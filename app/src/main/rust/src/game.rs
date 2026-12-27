@@ -304,6 +304,10 @@ impl Game {
         self.touch_controls.reset();
         self.prev_satellite_lock = false;
         self.set_paused(true);
+    }
+
+    fn pause_from_input(&mut self) {
+        self.pause_game();
         self.play_sfx(SoundEffect::UiBack);
     }
 
@@ -616,7 +620,7 @@ impl Game {
                 true
             }
             GameState::InGame | GameState::BossIntro | GameState::BossBattle => {
-                self.pause_game();
+                self.pause_from_input();
                 true
             }
             GameState::Paused => {
@@ -763,14 +767,14 @@ impl Game {
 
                 if layout.music.contains(x, y) {
                     if let Ok(mut engine) = self.audio_engine.lock() {
-                        engine.music_enabled = !engine.music_enabled;
-                        self.profile.music = engine.music_enabled;
+                        self.profile.music = !engine.music_enabled;
+                        engine.set_music_enabled(self.profile.music);
                     }
                     self.play_sfx(SoundEffect::UiMove);
                 } else if layout.sfx.contains(x, y) {
                     if let Ok(mut engine) = self.audio_engine.lock() {
-                        engine.sfx_enabled = !engine.sfx_enabled;
-                        self.profile.sfx = engine.sfx_enabled;
+                        self.profile.sfx = !engine.sfx_enabled;
+                        engine.set_sfx_enabled(self.profile.sfx);
                     }
                     self.play_sfx(SoundEffect::UiMove);
                 } else if layout.back.contains(x, y) {
@@ -832,7 +836,7 @@ impl Game {
             }
             GameState::BossIntro => {
                 if on_pause {
-                    self.pause_game();
+                    self.pause_from_input();
                     return;
                 }
                 if !self.multiplayer.playing && self.state_timer >= 1.0 {
@@ -843,7 +847,7 @@ impl Game {
             GameState::InGame | GameState::BossBattle => {
                 // Botón virtual de Pausa: mismo rectángulo que dibuja el HUD.
                 if on_pause {
-                    self.pause_game();
+                    self.pause_from_input();
                     return;
                 }
             }
@@ -2978,7 +2982,97 @@ mod regression {
     }
 
     #[test]
-    fn pause_is_silent_and_preserves_boss_countdown() {
+    fn settings_buttons_sound_the_same_from_title_and_pause() {
+        fn exercise(paused: bool) -> Vec<Vec<i16>> {
+            let mut game = new();
+            let (button, origin) = if paused {
+                game.start_new_campaign();
+                game.begin_stage_gameplay();
+                game.pause_game();
+                (ui::PauseLayout::new(960., 540.).settings, GameState::Paused)
+            } else {
+                // Aislar los efectos del menú principal para comparar muestras.
+                game.set_track(MusicTrack::Silent);
+                (
+                    ui::TitleLayout::with_checkpoint(960., 540., false).settings,
+                    GameState::TitleMenu,
+                )
+            };
+            let settings = ui::SettingsLayout::new(960., 540.);
+            let mut sounds = Vec::new();
+            for (rect, audible) in [
+                (button, true),
+                (settings.music, true),
+                (settings.sfx, false),
+                (settings.music, false),
+                (settings.sfx, true),
+                (settings.back, true),
+            ] {
+                game.on_touch_down(0, rect.cx(), rect.cy());
+                game.on_touch_up(0, rect.cx(), rect.cy());
+                let block = crate::audio::BUFFER_FRAMES * crate::audio::CHANNELS;
+                let mut samples = vec![0; block * 24];
+                let mut audio = game.audio_engine.lock().unwrap();
+                for output in samples.chunks_exact_mut(block) {
+                    audio.render_samples_stereo(output);
+                }
+                assert_eq!(
+                    samples.iter().any(|&s| s != 0),
+                    audible,
+                    "{origin:?} {rect:?}"
+                );
+                sounds.push(samples);
+            }
+            assert_eq!(game.state, origin);
+            assert_eq!(game.get_audio_flags(), (true, true));
+            sounds
+        }
+        let title = exercise(false);
+        let paused = exercise(true);
+        for (action, (a, b)) in title.iter().zip(paused).enumerate() {
+            assert_eq!(
+                a.iter().zip(b).position(|(&x, y)| x != y),
+                None,
+                "acción {action}"
+            );
+        }
+    }
+
+    #[test]
+    fn pause_freezes_music_and_blocks_combat_audio_while_using_settings() {
+        let mut game = new();
+        game.start_new_campaign();
+        game.begin_stage_gameplay();
+        let mut samples = vec![0; 22050];
+        let render = |out: &mut [i16], g: &Game| {
+            let mut audio = g.audio_engine.lock().unwrap();
+            audio.render_samples_stereo(out);
+            audio.music_time
+        };
+        let time = render(&mut samples, &game);
+        assert!(time > 0.);
+        game.play_sfx(SoundEffect::Explosion);
+        game.pause_game();
+        game.play_sfx(SoundEffect::Laser);
+        assert_eq!(render(&mut samples, &game), time);
+        assert!(samples.iter().all(|&s| s == 0));
+        let settings = ui::PauseLayout::new(960., 540.).settings;
+        game.on_touch_down(0, settings.cx(), settings.cy());
+        assert_eq!(game.state, GameState::SettingsMenu);
+        assert_eq!(render(&mut samples, &game), time);
+        assert!(samples.iter().any(|&s| s != 0));
+        game.on_back_pressed();
+        assert_eq!(game.state, GameState::Paused);
+        assert_eq!(render(&mut samples, &game), time);
+        assert!(samples.iter().any(|&s| s != 0));
+        assert_eq!(render(&mut samples, &game), time);
+        assert!(samples.iter().all(|&s| s == 0));
+        game.resume_game();
+        assert!(render(&mut samples, &game) > time);
+    }
+
+    #[test]
+    fn automatic_pause_is_silent_and_preserves_boss_countdown() {
         let mut game = new();
         game.start_new_campaign();
         game.enter_boss_intro(960., 540.);

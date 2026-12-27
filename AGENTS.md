@@ -19,7 +19,8 @@ git diff --check
 
 - Conserva Android API 24–37, las cuatro ABI y la alineación de 16 KB. Gradle ejecuta Cargo mediante `buildRust`.
 - En pantalla, usa `viewport.rs` para dibujo y tacto y `ui.rs` para las zonas de los botones. Comprueba 16:9, 20:9, 16:10, 4:3, recortes y cambios de ventana. El cooperativo mantiene 960 × 540 en todos los equipos.
-- Al cambiar Android, revisa foco, pausa, Atrás y audio. Para Bluetooth comprueba que P1 abre sala con un solo toque tras conceder el permiso y encender el adaptador. Prueba también cancelación y reintento. Distingue las pruebas locales de las realizadas en dispositivos.
+- Al cambiar Android, revisa foco, pausa, Atrás y audio. Prueba los sonidos de Ajustes desde el menú principal y desde Pausa.
+- Para Bluetooth comprueba que P1 abre sala con un solo toque tras conceder el permiso y encender el adaptador. Prueba también cancelación y reintento. Distingue las pruebas locales de las realizadas en dispositivos.
 
 ## Entregas
 

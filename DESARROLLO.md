@@ -119,7 +119,8 @@ Con varios dispositivos, añade `-s SERIAL` después de `adb`. Conserva la insta
 1. Comprueba el menú, la pausa, Atrás, los controles de dos dedos y el retorno desde segundo plano. Verifica que la pantalla siga encendida durante el juego.
 2. Prueba teléfono panorámico, tableta 4:3, ventana redimensionable y recorte de cámara. Comprueba que un toque coincida con el botón visible.
 3. En Android 7 y 7.1 revisa la reproducción mediante AudioTrack. Desde Android 8 comprueba AAudio y la recuperación al cambiar de salida.
-4. Con dos dispositivos vinculados, apaga Bluetooth y pulsa Abrir sala. En Android 12 o posterior concede Dispositivos cercanos. Acepta el encendido y comprueba que P1 llegue a Sala abierta con una sola pulsación. Repite cancelando el encendido o denegando el permiso. Verifica que la sala permanezca cerrada hasta reintentar. Prueba también el cambio a invitado durante la activación. Verifica conexión, pausa y salida. En equipos sin adaptador debe seguir funcionando la campaña.
+4. Entra en Ajustes desde el menú principal y después desde Pausa. Compara los sonidos de entrada, Música y Volver con los efectos activados. Desactiva los efectos y verifica que se silencian hasta reactivarlos. Al volver desde la pausa, el combate y la música deben seguir detenidos hasta reanudar. Prueba también la tecla Atrás de Android y la pérdida de foco.
+5. Con dos dispositivos vinculados, apaga Bluetooth y pulsa Abrir sala. En Android 12 o posterior concede Dispositivos cercanos. Acepta el encendido y comprueba que P1 llegue a Sala abierta con una sola pulsación. Repite cancelando el encendido o denegando el permiso. Verifica que la sala permanezca cerrada hasta reintentar. Prueba también el cambio a invitado durante la activación. Verifica conexión, pausa y salida. En equipos sin adaptador debe seguir funcionando la campaña.
 
 ## Diagnóstico
 
@@ -129,12 +130,12 @@ Si falta un compilador, recarga el entorno y repite `./setup-dev-tmp.sh`. Si se 
 
 Cada entrega usa una versión nueva en [app/build.gradle](app/build.gradle). Aumenta `versionCode` y actualiza `versionName`. El título termina estrictamente en el número de RC. Incluye las novedades y limitaciones en las notas.
 
-| Campo | Ejemplo de RC6 |
+| Campo | Ejemplo de RC7 |
 | --- | --- |
-| Versión de la aplicación | `1.0.0-rc6` |
-| Etiqueta | `v1.0.0-rc6` |
-| Título | `IA Rebellion v1.0.0-rc6` |
-| Adjunto | `IA-Rebellion-v1.0.0-rc6-universal.apk` |
+| Versión de la aplicación | `1.0.0-rc7` |
+| Etiqueta | `v1.0.0-rc7` |
+| Título | `IA Rebellion v1.0.0-rc7` |
+| Adjunto | `IA-Rebellion-v1.0.0-rc7-universal.apk` |
 
 1. Comprueba las pruebas, la firma y las cuatro ABI. Registra la huella SHA-256 del APK y las pruebas pendientes en [PLAN.md](PLAN.md).
 2. Actualiza los enlaces del [README](README.md). Revisa el diff y el contenido preparado para el commit. Mantén los secretos y el APK fuera de Git.
