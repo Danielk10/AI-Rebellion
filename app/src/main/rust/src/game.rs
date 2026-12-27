@@ -2989,9 +2989,10 @@ mod regression {
                 game.start_new_campaign();
                 game.begin_stage_gameplay();
                 game.pause_game();
+                // Aislar los clics para comparar las muestras con los del título.
+                game.set_track(MusicTrack::Silent);
                 (ui::PauseLayout::new(960., 540.).settings, GameState::Paused)
             } else {
-                // Aislar los efectos del menú principal para comparar muestras.
                 game.set_track(MusicTrack::Silent);
                 (
                     ui::TitleLayout::with_checkpoint(960., 540., false).settings,
@@ -3039,11 +3040,17 @@ mod regression {
     }
 
     #[test]
-    fn pause_freezes_music_and_blocks_combat_audio_while_using_settings() {
+    fn pause_keeps_level_music_and_blocks_combat_audio_while_using_settings() {
         let mut game = new();
         game.start_new_campaign();
         game.begin_stage_gameplay();
-        let mut samples = vec![0; 22050];
+        let stage_track = MusicTrack::Stage(1);
+        assert_eq!(
+            game.audio_engine.lock().unwrap().current_track(),
+            stage_track
+        );
+        let block_len = 22050;
+        let mut samples = vec![0; block_len];
         let render = |out: &mut [i16], g: &Game| {
             let mut audio = g.audio_engine.lock().unwrap();
             audio.render_samples_stereo(out);
@@ -3051,40 +3058,84 @@ mod regression {
         };
         let time = render(&mut samples, &game);
         assert!(time > 0.);
+
         game.play_sfx(SoundEffect::Explosion);
         game.pause_game();
         game.play_sfx(SoundEffect::Laser);
-        assert_eq!(render(&mut samples, &game), time);
-        assert!(samples.iter().all(|&s| s == 0));
-        let settings = ui::PauseLayout::new(960., 540.).settings;
-        game.on_touch_down(0, settings.cx(), settings.cy());
-        assert_eq!(game.state, GameState::SettingsMenu);
-        assert_eq!(render(&mut samples, &game), time);
+        let paused_time = render(&mut samples, &game);
+        assert!(paused_time > time);
         assert!(samples.iter().any(|&s| s != 0));
+        assert_eq!(
+            game.audio_engine.lock().unwrap().current_track(),
+            stage_track
+        );
+
+        let pause_settings = ui::PauseLayout::new(960., 540.).settings;
+        game.on_touch_down(0, pause_settings.cx(), pause_settings.cy());
+        assert_eq!(game.state, GameState::SettingsMenu);
+        let settings_time = render(&mut samples, &game);
+        assert!(settings_time > paused_time);
+        assert!(samples.iter().any(|&s| s != 0));
+        assert_eq!(
+            game.audio_engine.lock().unwrap().current_track(),
+            stage_track
+        );
+
+        let settings = ui::SettingsLayout::new(960., 540.);
+        game.on_touch_down(0, settings.music.cx(), settings.music.cy());
+        game.on_touch_up(0, settings.music.cx(), settings.music.cy());
+        assert!(!game.get_audio_flags().0);
+        let mut muted = vec![0; 44100 * 2];
+        for chunk in muted.chunks_mut(block_len) {
+            render(chunk, &game);
+        }
+        assert!(muted[muted.len() - block_len..].iter().all(|&s| s == 0));
+
+        let muted_time = game.audio_engine.lock().unwrap().music_time;
+        game.on_touch_down(0, settings.music.cx(), settings.music.cy());
+        game.on_touch_up(0, settings.music.cx(), settings.music.cy());
+        assert!(game.get_audio_flags().0);
+        let resumed_music = render(&mut samples, &game);
+        assert!(resumed_music > muted_time);
+        assert!(samples.iter().any(|&s| s != 0));
+
         game.on_back_pressed();
         assert_eq!(game.state, GameState::Paused);
-        assert_eq!(render(&mut samples, &game), time);
+        let paused_again = render(&mut samples, &game);
+        assert!(paused_again > resumed_music);
         assert!(samples.iter().any(|&s| s != 0));
-        assert_eq!(render(&mut samples, &game), time);
-        assert!(samples.iter().all(|&s| s == 0));
+        assert_eq!(
+            game.audio_engine.lock().unwrap().current_track(),
+            stage_track
+        );
+
         game.resume_game();
-        assert!(render(&mut samples, &game) > time);
+        assert_eq!(game.state, GameState::InGame);
+        assert!(render(&mut samples, &game) > paused_again);
     }
 
     #[test]
-    fn automatic_pause_is_silent_and_preserves_boss_countdown() {
+    fn pause_preserves_boss_countdown_and_keeps_boss_music() {
         let mut game = new();
         game.start_new_campaign();
         game.enter_boss_intro(960., 540.);
+        let boss_track = game.audio_engine.lock().unwrap().current_track();
+        assert_eq!(boss_track, MusicTrack::BossTheme);
         game.update(1.5);
         game.pause_game();
         game.update(9.);
-        let mut samples = [123; 1024];
+        let time = game.audio_engine.lock().unwrap().music_time;
+        let mut samples = vec![0; 22050];
         game.audio_engine
             .lock()
             .unwrap()
             .render_samples_stereo(&mut samples);
-        assert_eq!(samples, [0; 1024]);
+        assert!(game.audio_engine.lock().unwrap().music_time > time);
+        assert!(samples.iter().any(|&s| s != 0));
+        assert_eq!(
+            game.audio_engine.lock().unwrap().current_track(),
+            boss_track
+        );
         game.resume_game();
         assert_eq!(game.state_timer, 1.5);
         game.update(1.8);

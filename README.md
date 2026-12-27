@@ -10,7 +10,7 @@
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Descargar APK universal de Android · v1.0.0-rc7](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc7/IA-Rebellion-v1.0.0-rc7-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc7) · [Plan, pruebas y relevo](PLAN.md)
+[Descargar APK universal de Android · v1.0.0-rc8](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc8/IA-Rebellion-v1.0.0-rc8-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc8) · [Plan, pruebas y relevo](PLAN.md)
 
 ## Campaña
 
@@ -28,7 +28,7 @@ La portada animada de RC7 reúne a los cuatro pilotos. El prólogo, el combate y
 * **Continuar** recupera el comienzo del último sector alcanzado en solitario, con tu operador, armamento, vidas, bombas, puntos y rescates. El cooperativo mantiene este guardado separado.
 * Hay **ocho misiones de rescate**. Consulta el objetivo y el contador en el HUD. Cada objetivo cumplido al vencer al jefe otorga 7500 puntos y los rescates cambian el epílogo.
 * **Logros** muestra ocho desafíos que se guardan en el teléfono. La integración con Play Juegos queda pendiente de los identificadores de la aplicación y de cada logro.
-* **Pausa** detiene el combate, la música y los efectos. Al reanudar se conserva el tiempo de la escena. Los ajustes de música y efectos persisten al cerrar la aplicación.
+* **Pausa** detiene el combate y los efectos de combate, pero mantiene la música del nivel o del jefe. Si desactivas **Música** en Ajustes, deja de sonar. Al reanudar se conserva el tiempo de la escena. Los ajustes de música y efectos persisten al cerrar la aplicación.
 
 ## 🎨 Motor Gráfico Vectorial Moderno (High-Fidelity Software Rasterizer)
 
@@ -56,7 +56,7 @@ Las fuerzas de NYX-OVERMIND abarcan **17 arquetipos enemigos** (`EnemyType`) ada
 
 ## 🔊 Audio estéreo en Android
 
-Con **Efectos** activados, los botones de [Ajustes](docs/rc7/ajustes.png) suenan igual desde el menú principal y desde **Pausa**. Durante la pausa se detienen la música y el combate. Si desactivas los efectos, los botones quedan en silencio hasta que vuelvas a activarlos.
+Con **Efectos** activados, los botones de [Ajustes](docs/rc7/ajustes.png) suenan igual desde el menú principal y desde **Pausa**. Durante la pausa sigue sonando la música del nivel y se detiene el combate; si desactivas **Música** en Ajustes, se silencia. Si desactivas los efectos, los botones quedan en silencio hasta que vuelvas a activarlos.
 
 El mezclador de Rust usa AAudio desde Android 8. En Android 7 y 7.1 entrega el mismo sonido PCM a AudioTrack mediante JNI.
 * **Sintetizador Híbrido 2A03+ (5 Canales + Eco Estéreo):** Pulse 1 lead PolyBLEP con vibrato y barrido de *duty-cycle*, Pulse 2 armónico + eco estéreo automático de 3 pasos, bajo híbrido (onda triangular 2A03 cuantizada de 16 pasos + sierra PolyBLEP filtrada LPF), arpegiador *gated* estéreo y batería completa con `NesLfsr` de 15 bits (ruido blanco y metálico).

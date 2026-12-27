@@ -3812,7 +3812,7 @@ pub struct AudioEngine {
     fade_out_rate: f32,
     music_enable_gain: f32,
 
-    // Pausa sin avanzar el reloj del sintetizador
+    // Pausa del juego: bloquea efectos de combate, no la música
     paused: bool,
 
     // Estado del secuenciador
@@ -3951,33 +3951,19 @@ impl AudioEngine {
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
         if paused {
+            // La música del nivel sigue sonando; solo cesan los efectos de combate.
             self.active_sfx.clear();
-            // El filtro maestro conserva la última muestra del combate.
-            self.reset_dc();
         }
-    }
-
-    fn reset_dc(&mut self) {
-        self.dc_prev_in_l = 0.;
-        self.dc_prev_out_l = 0.;
-        self.dc_prev_in_r = 0.;
-        self.dc_prev_out_r = 0.;
     }
 
     pub fn set_music_enabled(&mut self, enabled: bool) {
         self.music_enabled = enabled;
-        if self.paused && !enabled {
-            self.music_enable_gain = 0.;
-        }
     }
 
     pub fn set_sfx_enabled(&mut self, enabled: bool) {
         self.sfx_enabled = enabled;
         if !enabled {
             self.active_sfx.clear();
-            if self.paused {
-                self.reset_dc();
-            }
         }
     }
 
@@ -4186,17 +4172,6 @@ impl AudioEngine {
 
     /// Renderiza muestras estéreo entrelazadas [L0, R0, L1, R1, ...] en PCM 16-bit.
     pub fn render_samples_stereo(&mut self, out_interleaved: &mut [i16]) {
-        // Dejar decaer el filtro del último clic hasta quedar por debajo de
-        // la resolución PCM antes de saltarse los bloques de silencio.
-        if self.paused
-            && self.active_sfx.is_empty()
-            && self.dc_prev_out_l.abs() < 1e-6
-            && self.dc_prev_out_r.abs() < 1e-6
-        {
-            self.reset_dc();
-            out_interleaved.fill(0);
-            return;
-        }
         let dt = 1.0 / (self.sample_rate as f32);
 
         // Coeficientes precalculados por bloque (cero `exp` / divisiones costosas por muestra)
@@ -4205,12 +4180,8 @@ impl AudioEngine {
         let fade_in_rate = 12.5; // ~80 ms fade-in suave
 
         for frame in out_interleaved.chunks_exact_mut(2) {
-            // Solo avanzan los botones de la interfaz durante la pausa del juego.
-            // Android suspende por separado el flujo completo al perder el foco.
-            if self.paused {
-                self.mix_output(frame, dt, 0., 0.);
-                continue;
-            }
+            // Durante la pausa manual siguen la música del nivel y los botones
+            // de interfaz. Android suspende el flujo completo al perder el foco.
 
             // 1. Transición suave de pista (Fade-Out -> Switch -> Fade-In)
             match self.fade_state {
@@ -4330,6 +4301,53 @@ impl AudioEngine {
 
         frame[0] = (soft_limit(dc_l * 1.15) * 32700.0) as i16;
         frame[1] = (soft_limit(dc_r * 1.15) * 32700.0) as i16;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pause_keeps_level_music_blocks_combat_sfx_and_respects_music_toggle() {
+        let mut engine = AudioEngine::new();
+        engine.set_track(MusicTrack::Stage(3));
+        let mut warmup = vec![0i16; 44100];
+        engine.render_samples_stereo(&mut warmup);
+        assert!(engine.music_time > 0.);
+        let time = engine.music_time;
+
+        engine.play_sfx(SoundEffect::Explosion);
+        engine.set_paused(true);
+        assert!(engine.active_sfx.is_empty());
+        engine.play_sfx(SoundEffect::Laser);
+        assert!(engine.active_sfx.is_empty());
+        engine.play_sfx(SoundEffect::UiMove);
+        assert_eq!(engine.active_sfx.len(), 1);
+
+        let mut paused = vec![0i16; 22050];
+        engine.render_samples_stereo(&mut paused);
+        assert!(engine.music_time > time);
+        assert!(paused.iter().any(|&s| s != 0));
+        assert_eq!(engine.current_track(), MusicTrack::Stage(3));
+
+        engine.set_music_enabled(false);
+        let mut muted = vec![0i16; 44100 * 2];
+        for chunk in muted.chunks_mut(22050) {
+            engine.render_samples_stereo(chunk);
+        }
+        assert!(muted[muted.len() - 22050..].iter().all(|&s| s == 0));
+
+        engine.set_music_enabled(true);
+        let before = engine.music_time;
+        engine.render_samples_stereo(&mut paused);
+        assert!(engine.music_time > before);
+        assert!(paused.iter().any(|&s| s != 0));
+
+        engine.set_sfx_enabled(false);
+        assert!(engine.active_sfx.is_empty());
+        engine.play_sfx(SoundEffect::UiMove);
+        assert!(engine.active_sfx.is_empty());
     }
 }
 
