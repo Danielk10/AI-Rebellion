@@ -315,9 +315,9 @@ impl NativeEngine {
     ) -> Self {
         let (radio, permission) = bluetooth.unzip();
         let running = Arc::new(AtomicBool::new(true));
-        let has_focus = Arc::new(AtomicBool::new(true));
+        let has_focus = Arc::new(AtomicBool::new(false));
         let is_paused = Arc::new(AtomicBool::new(false));
-        let audio_paused = Arc::new(AtomicBool::new(false));
+        let audio_paused = Arc::new(AtomicBool::new(true));
         let window = Arc::new(Mutex::new(None));
         let input_queue = Arc::new(Mutex::new(None));
 
@@ -584,7 +584,7 @@ fn render_loop(
                 crate::timing::supported(game.profile.fps.min(viewport.max_hz).min(capacity));
             let (target_virt_w, target_virt_h) = viewport.game_size();
 
-            if !game.multiplayer.playing
+            if (!game.multiplayer.playing || game.state == crate::game::GameState::Prologue)
                 && (game.width != target_virt_w || game.height != target_virt_h)
             {
                 game.touch_controls.reset();
@@ -710,7 +710,8 @@ fn render_loop(
         }
         game.render(&mut pixel_buffer);
 
-        // 5. Bloquear ANativeWindow y copiar directamente los píxeles respetando el stride
+        // Bloquear ANativeWindow y copiar directamente los píxeles respetando el stride.
+        let mut posted = false;
         if let Ok(win_lock) = window_arc.lock() {
             if let Some((curr_win, current)) = *win_lock {
                 if curr_win.0 == win && current == viewport {
@@ -724,15 +725,15 @@ fn render_loop(
                         let lock_res =
                             ANativeWindow_lock(win, &mut out_buffer, std::ptr::null_mut());
                         if lock_res == 0 {
-                            if !out_buffer.bits.is_null()
+                            let valid = !out_buffer.bits.is_null()
                                 && matches!(
                                     out_buffer.format,
                                     WINDOW_FORMAT_RGBA_8888 | WINDOW_FORMAT_RGBX_8888
                                 )
                                 && out_buffer.width > 0
                                 && out_buffer.height > 0
-                                && out_buffer.stride >= out_buffer.width
-                            {
+                                && out_buffer.stride >= out_buffer.width;
+                            if valid {
                                 let stride = out_buffer.stride as usize;
                                 // ANativeWindow garantiza height filas de stride píxeles.
                                 let dst = std::slice::from_raw_parts_mut(
@@ -748,11 +749,15 @@ fn render_loop(
                                 );
                             }
                             // Cada lock correcto necesita su unlock, incluso al cambiar de formato.
-                            ANativeWindow_unlockAndPost(win);
+                            posted = ANativeWindow_unlockAndPost(win) == 0 && valid;
                         }
                     }
                 }
             }
+        }
+
+        if posted && has_focus.load(Ordering::SeqCst) && !is_paused.load(Ordering::SeqCst) {
+            game.frame_presented(dt);
         }
 
         // 6. Limitar únicamente la presentación. El tiempo de espera no

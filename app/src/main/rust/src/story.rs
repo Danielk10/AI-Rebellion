@@ -76,7 +76,7 @@ pub const OPERATORS: [OperatorProfile; 4] = [
         id: 3,
         name: "ORION",
         callsign: "SOLARIS",
-        specialty: "MISILES // +1 EMP",
+        specialty: "MISILES // +1 PEM",
         bio: "Ingeniero de guerra electrónica y maestro en ojivas guiadas.",
         accent: 0xFFFFD700,
         portrait: PortraitId::Orion,

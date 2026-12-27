@@ -204,6 +204,7 @@ mod tests {
     fn shared_field_fills_every_screen_and_roundtrips_touches() {
         for (w, h) in [
             (1280, 960),
+            (1280, 800),
             (1612, 720),
             (2400, 1080),
             (3840, 2160),

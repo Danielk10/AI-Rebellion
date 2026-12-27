@@ -265,11 +265,7 @@ impl Renderer {
         self.draw_menu_button(
             buffer,
             layout.skip_btn,
-            if self.team_host == Some(false) {
-                "P1 DIRIGE"
-            } else {
-                "OMITIR"
-            },
+            "OMITIR",
             None,
             ui::TEXT_DARK,
             ui::TEXT,
@@ -307,9 +303,7 @@ impl Renderer {
         self.draw_menu_button(
             buffer,
             next,
-            if self.team_host == Some(false) {
-                "EN EQUIPO"
-            } else if idx + 1 == slides.len() {
+            if idx + 1 == slides.len() {
                 "DESPEGAR"
             } else {
                 "SIGUIENTE"
@@ -4311,7 +4305,7 @@ impl Renderer {
         let bonus_bombs = bombs * 1000;
         let bonus_str = format!("BONO DE SECTOR: +{} PTS", bonus_stage);
         let armor_str = format!("INTEGRIDAD DE ARMADURA: +{} PTS", bonus_hp);
-        let bombs_str = format!("BOMBAS EMP PRESERVADAS: +{} PTS", bonus_bombs);
+        let bombs_str = format!("PULSOS PEM GUARDADOS  +{} PTS", bonus_bombs);
         let bx = layout.breakdown.ix();
         let by = layout.breakdown.iy();
         self.draw_simple_text(buffer, &bonus_str, bx, by + 2, ui::GREEN, 2);

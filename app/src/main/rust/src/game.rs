@@ -269,7 +269,17 @@ impl Game {
         self.set_track(MusicTrack::PrologueTheme);
     }
 
-    pub(crate) fn advance_prologue_slide(&mut self) {
+    pub(crate) fn prologue_button(&mut self, skip: bool) {
+        if skip {
+            self.play_sfx(SoundEffect::UiBack);
+            self.start_new_campaign();
+        } else {
+            self.play_sfx(SoundEffect::UiConfirm);
+            self.advance_prologue_slide();
+        }
+    }
+
+    fn advance_prologue_slide(&mut self) {
         if self.prologue_slide + 1 < story::PROLOGUE_SLIDES.len() {
             self.prologue_slide += 1;
             self.prologue_timer = 0.0;
@@ -496,6 +506,11 @@ impl Game {
         resume: Option<Checkpoint>,
         team: Option<crate::campaign::TeamCheckpoint>,
     ) {
+        // El prólogo conserva el tamaño local. Solo al preparar la partida
+        // se fijan las coordenadas comunes de pilotos, cámara y colisiones.
+        if self.multiplayer.playing {
+            self.resize(960, 540);
+        }
         let h_f = self.height as f32;
         self.total_score = resume.map_or(0, |c| c.score);
         self.rescues = resume.map_or(0, |c| c.rescues);
@@ -687,19 +702,21 @@ impl Game {
         let w_f = self.width as f32;
         let h_f = self.height as f32;
 
+        if self.state == GameState::Prologue {
+            let layout = ui::PrologueLayout::new(w_f, h_f);
+            let skip = layout.skip_btn.expanded(8.).contains(x, y);
+            if skip || layout.next_btn.expanded(8.).contains(x, y) {
+                if self.multiplayer.playing {
+                    self.multiplayer.advance_story(skip, self.prologue_slide);
+                } else {
+                    self.prologue_button(skip);
+                }
+            }
+            return;
+        }
+
         if self.multiplayer.playing {
             match self.state {
-                GameState::Prologue => {
-                    let layout = ui::PrologueLayout::new(w_f, h_f);
-                    let skip = layout.skip_btn.expanded(8.).contains(x, y);
-                    if skip
-                        || layout.next_btn.expanded(8.).contains(x, y)
-                        || self.prologue_timer >= 0.4
-                    {
-                        self.multiplayer.advance_story(skip);
-                    }
-                    return;
-                }
                 GameState::InGame | GameState::BossIntro | GameState::BossBattle => {
                     if on_pause {
                         self.multiplayer.pause();
@@ -787,18 +804,7 @@ impl Game {
                 }
                 return;
             }
-            GameState::Prologue => {
-                let layout = ui::PrologueLayout::new(w_f, h_f);
-                if layout.skip_btn.expanded(8.0).contains(x, y) {
-                    self.play_sfx(SoundEffect::UiBack);
-                    self.start_new_campaign();
-                } else if layout.next_btn.expanded(8.0).contains(x, y) || self.prologue_timer >= 0.4
-                {
-                    self.play_sfx(SoundEffect::UiConfirm);
-                    self.advance_prologue_slide();
-                }
-                return;
-            }
+            GameState::Prologue => return,
             GameState::MultiplayerMenu => {
                 self.lobby_touch(x, y);
                 return;
@@ -1045,12 +1051,15 @@ impl Game {
         }
     }
 
+    pub fn frame_presented(&mut self, dt: f32) {
+        if self.splash.as_mut().is_some_and(|s| s.presented(dt)) {
+            self.splash = None;
+            self.set_track(MusicTrack::TitleTheme);
+        }
+    }
+
     pub fn advance_frame(&mut self, clock: &mut crate::timing::Clock, dt: f32) {
-        if let Some(splash) = &mut self.splash {
-            if splash.advance(dt) {
-                self.splash = None;
-                self.set_track(MusicTrack::TitleTheme);
-            }
+        if self.splash.is_some() {
             return;
         }
         let steps = clock.steps(dt);
@@ -2623,7 +2632,7 @@ impl Game {
                         ItemType::Shield => {
                             (format!("REPARACIÓN // HP {:.0}", p.health), ui::CYAN_SOFT)
                         }
-                        ItemType::Bomb => (format!("BOMBA EMP +1 // x{}", p.bombs), ui::VIOLET),
+                        ItemType::Bomb => (format!("PEM +1 // x{}", p.bombs), ui::VIOLET),
                         ItemType::ExtraLife => (format!("VIDA EXTRA // x{}", p.lives), ui::GOLD),
                     };
                     item_notice = Some((notice, notice_col));
@@ -3023,6 +3032,135 @@ mod regression {
     use super::*;
     fn new() -> Game {
         Game::new_with_audio(960, 540, Arc::new(Mutex::new(AudioEngine::new())))
+    }
+
+    #[test]
+    fn startup_waits_for_presented_frames_and_shows_the_brand_first() {
+        let mut game = new();
+        game.splash = crate::splash::Splash::load();
+        game.set_track(MusicTrack::Silent);
+        let mut clock = crate::timing::Clock::default();
+        let mut pixels = vec![0; 960 * 540];
+        // Segundos de espera sin una superficie válida no consumen la marca.
+        for _ in 0..40 {
+            game.advance_frame(&mut clock, 0.25);
+        }
+        game.render(&mut pixels);
+        assert_eq!(pixels[0], 0xff000000);
+        assert!(pixels.iter().filter(|&&p| p != pixels[0]).count() > 10000);
+        let diamond = pixels.clone();
+        game.frame_presented(8.);
+        game.on_touch_down(0, 480., 270.);
+        for _ in 0..120 {
+            game.frame_presented(1. / 60.);
+        }
+        game.render(&mut pixels);
+        assert!(pixels == diamond);
+        for _ in 0..60 {
+            game.frame_presented(1. / 60.);
+        }
+        game.render(&mut pixels);
+        assert_eq!(pixels[0], 0xfff8f5ee);
+        assert!(game.splash.is_some());
+        for _ in 0..70 {
+            game.frame_presented(1. / 60.);
+        }
+        assert!(game.splash.is_none());
+        assert_eq!(game.state, GameState::TitleMenu);
+        assert_eq!(
+            game.audio_engine.lock().unwrap().current_track(),
+            MusicTrack::TitleTheme
+        );
+    }
+
+    #[test]
+    fn prologue_is_pixel_identical_and_only_the_two_buttons_advance_it() {
+        for (w, h) in [(960, 540), (1200, 540), (960, 600), (960, 720)] {
+            let mut g = new();
+            g.resize(w, h);
+            g.start_prologue();
+            g.prologue_timer = 0.8;
+            let layout = ui::PrologueLayout::new(w as f32, h as f32);
+            g.on_touch_down(0, layout.art_box.cx(), layout.art_box.cy());
+            assert_eq!(g.prologue_slide, 0);
+            let mut solo = vec![0; w * h];
+            let mut coop = solo.clone();
+            g.render(&mut solo);
+            g.multiplayer.playing = true;
+            g.multiplayer.is_host = false;
+            g.render(&mut coop);
+            assert!(solo == coop, "prólogo de invitado {w}x{h}");
+            g.multiplayer.is_host = true;
+            g.render(&mut coop);
+            assert!(solo == coop, "prólogo de P1 {w}x{h}");
+            // Comprobar la salida RGBA real con padding, recorte lateral y
+            // cambio de proporción. Ninguna fila o columna queda sin pintar.
+            let v = crate::viewport::Viewport::new(w as i32 * 2, h as i32 * 2, [88, 0, 0, 0]);
+            let stride = w + 3;
+            let mut screen = vec![0; stride * h];
+            v.blit(&coop, w, &mut screen, w, stride);
+            for row in screen.chunks_exact(stride) {
+                assert!(row[..w].iter().all(|&p| p != 0));
+                assert!(row[0] & 0xffffff != 0 && row[w - 1] & 0xffffff != 0);
+                assert_eq!(row[w..], [0; 3]);
+            }
+            assert!(screen[..w].iter().all(|&c| c & 0xffffff != 0));
+            assert!(screen[(h - 1) * stride..(h - 1) * stride + w]
+                .iter()
+                .all(|&c| c & 0xffffff != 0));
+            g.multiplayer.playing = false;
+            g.on_touch_down(0, layout.next_btn.cx(), layout.next_btn.cy());
+            assert_eq!(g.prologue_slide, 1);
+            g.on_touch_down(0, layout.skip_btn.cx(), layout.skip_btn.cy());
+            assert_eq!(g.state, GameState::StageIntro);
+            assert_eq!(g.level_manager.current_stage, 1);
+            g.update(3.81);
+            assert_eq!(g.state, GameState::InGame);
+        }
+    }
+
+    #[test]
+    fn hud_shows_one_gold_square_per_pulse_for_each_connected_pilot() {
+        let mut g = new();
+        g.multiplayer.connected_players = [true; 4];
+        g.multiplayer.playing = true;
+        g.start_new_campaign();
+        g.begin_stage_gameplay();
+        let mut pixels = vec![0; 960 * 540];
+        for (i, p) in g.players.iter_mut().enumerate() {
+            p.bombs = (2 * i) as u8;
+            p.weapon_power = (i % 3 + 1) as u8;
+        }
+        for local in 0..4 {
+            g.multiplayer.local_player_id = local;
+            g.render(&mut pixels);
+            for i in 0..4 {
+                let x = 14 + i * 142;
+                let row = &pixels[8 * 960 + x + 93..8 * 960 + x + 133];
+                assert_eq!(row.iter().filter(|&&c| c == ui::GOLD).count(), i * 2 * 5);
+                for j in 0..3 {
+                    let lit = pixels[36 * 960 + x + 90 + j * 14]
+                        == story::operator_profile(i as u8).accent;
+                    assert_eq!(lit, j < i % 3 + 1);
+                }
+            }
+        }
+        for cutout in [[180, 0, 0, 0], [0, 0, 180, 0]] {
+            g.renderer.viewport = Some(crate::viewport::Viewport::new(2400, 1080, cutout));
+            g.render(&mut pixels);
+            // Identificar cuadrados completos, sin contar los trazos dorados
+            // de las letras PEM ni los números de los operadores.
+            let charges = (0..955)
+                .filter(|x| {
+                    (8..14).all(|y| {
+                        pixels[y * 960 + x..y * 960 + x + 5]
+                            .iter()
+                            .all(|&c| c == ui::GOLD)
+                    })
+                })
+                .count();
+            assert_eq!(charges, 12);
+        }
     }
 
     #[test]

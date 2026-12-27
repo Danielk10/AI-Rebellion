@@ -2,7 +2,7 @@
 use crate::renderer::Renderer;
 use std::io::Cursor;
 
-const DIAMOND: f32 = 1.8;
+const DIAMOND: f32 = 2.6;
 const RUST: f32 = 1.5;
 
 struct Logo {
@@ -69,14 +69,16 @@ impl Splash {
             time: 0.,
         })
     }
-    pub fn advance(&mut self, dt: f32) -> bool {
-        self.time += dt;
+    // Solo cuentan fotogramas publicados con foco. Una superficie que tarda
+    // en arrancar no puede consumir la presentación entera en un solo paso.
+    pub fn presented(&mut self, dt: f32) -> bool {
+        self.time += dt.clamp(0., 1. / 15.);
         self.time >= DIAMOND + RUST
     }
 
     pub fn draw(&self, renderer: &Renderer, b: &mut [u32]) {
         let (w, h) = (renderer.width, renderer.height);
-        let (t, length) = if self.time < DIAMOND {
+        let fade = if self.time < DIAMOND {
             b.fill(0xff000000);
             let height = (h * 4 / 5).min(w * 3 / 5).min(self.diamond.h);
             self.diamond.draw(b, w, h, height);
@@ -88,7 +90,9 @@ impl Splash {
                 0xffe2e8f0,
                 3,
             );
-            (self.time, DIAMOND)
+            // Android puede retener el primer fotograma bajo su pantalla de inicio.
+            // Presentar la marca, ya visible, desde la primera copia a la superficie.
+            ((DIAMOND - self.time) / 0.20).clamp(0., 1.)
         } else {
             b.fill(PAPER);
             let height = (h / 2).min(w / 2).min(self.rust.h);
@@ -109,9 +113,9 @@ impl Splash {
                 0xff493a34,
                 5,
             );
-            (self.time - DIAMOND, RUST)
+            let t = self.time - DIAMOND;
+            (t.min(RUST - t) / 0.20).clamp(0., 1.)
         };
-        let fade = (t.min(length - t) / 0.20).clamp(0., 1.);
         if fade < 1. {
             for pixel in b.iter_mut() {
                 *pixel = Renderer::lerp_color(0xff000000, *pixel, fade);
@@ -126,8 +130,10 @@ mod tests {
     #[test]
     fn logos_are_readable_and_appear_in_order() {
         let mut intro = Splash::load().unwrap();
-        for (time, name, background) in [(0.65, "diamond", 0xff000000), (1.8, "rust", PAPER)] {
-            assert!(!intro.advance(time));
+        for (frames, name, background) in [(0, "diamond", 0xff000000), (180, "rust", PAPER)] {
+            for _ in 0..frames {
+                assert!(!intro.presented(1. / 60.));
+            }
             for (w, h) in [(960, 540), (1209, 540), (960, 720), (960, 960)] {
                 let mut frame = vec![0; w * h];
                 intro.draw(&Renderer::new(w, h), &mut frame);
@@ -142,6 +148,6 @@ mod tests {
                 }
             }
         }
-        assert!(intro.advance(1.));
+        assert!((0..80).any(|_| intro.presented(1. / 60.)));
     }
 }

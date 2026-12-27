@@ -109,6 +109,7 @@ pub struct MultiplayerManager {
     timer: f32,
     tick: u32,
     action: u8,
+    action_slide: usize,
     idle: [f32; 4],
     pub installation: u64,
     pub guests: [u64; 3],
@@ -140,6 +141,7 @@ impl MultiplayerManager {
             timer: 0.,
             tick: 0,
             action: 0,
+            action_slide: 0,
             idle: [0.; 4],
             installation: 0,
             guests: [0; 3],
@@ -393,9 +395,11 @@ impl MultiplayerManager {
             .filter(|&i| self.connected_players[i])
             .fold(self.local_rate, |limit, i| limit.min(self.rates[i]))
     }
-    pub fn advance_story(&mut self, skip: bool) {
-        if self.is_host {
+    pub fn advance_story(&mut self, skip: bool, slide: usize) {
+        // Una pulsación por acto. Omitir prevalece si dos pilotos pulsan a la vez.
+        if self.action != SKIP || self.action_slide != slide {
             self.action = if skip { SKIP } else { NEXT };
+            self.action_slide = slide;
         }
     }
     pub fn retry(&mut self) {
@@ -505,7 +509,6 @@ impl Game {
         self.multiplayer.tick = 0;
         self.multiplayer.idle = [0.; 4];
         self.multiplayer.action = 0;
-        self.resize(960, 540);
         if saved.is_some() {
             self.begin_campaign(None, saved);
         } else {
@@ -553,6 +556,12 @@ impl Game {
             }
             if f[2] != INPUT {
                 return false;
+            }
+            if self.state == GameState::Prologue {
+                if matches!(f[8], NEXT | SKIP) && f[9] as usize == self.prologue_slide {
+                    m.advance_story(f[8] == SKIP, self.prologue_slide);
+                }
+                return true;
             }
             let old = m.commands[slot];
             let mut c = Command::read(&f, slot);
@@ -609,8 +618,7 @@ impl Game {
         self.capture_positions();
         self.multiplayer.presentation_time = 0.;
         match f[2] {
-            SKIP if self.state == GameState::Prologue => self.start_new_campaign(),
-            NEXT if self.state == GameState::Prologue => self.advance_prologue_slide(),
+            NEXT | SKIP if self.state == GameState::Prologue => self.prologue_button(f[2] == SKIP),
             PAUSE => self.pause_game(),
             RESUME if self.state == GameState::Paused => self.resume_game(),
             RETRY if self.state == GameState::GameOver => self.retry_current_stage(),
@@ -764,7 +772,12 @@ impl Game {
             let c = m.pending;
             m.pending.moved = false;
             m.pending.bomb = false;
-            let action = std::mem::take(&mut m.action);
+            let mut action = std::mem::take(&mut m.action);
+            if matches!(action, NEXT | SKIP)
+                && (self.state != GameState::Prologue || m.action_slide != self.prologue_slide)
+            {
+                action = 0;
+            }
             if m.is_host {
                 m.commands[0] = c;
                 m.common_rate = m.team_rate();
@@ -792,6 +805,12 @@ impl Game {
                     0,
                     m.local_rate,
                 );
+                // En INPUT el invitado solo escribe su propio mando. Los dos
+                // primeros bytes reservados a P1 llevan el botón y el acto.
+                if matches!(action, NEXT | SKIP) {
+                    f[8] = action;
+                    f[9] = m.action_slide as u8;
+                }
                 c.write(&mut f, local);
                 if !m.links[0].as_ref().is_some_and(|l| l.send(f)) {
                     self.end_link();
@@ -1166,13 +1185,29 @@ mod tests {
         assert_eq!(host.state, GameState::Prologue);
         client.update(PERIOD);
         assert_eq!(client.state, GameState::Prologue);
-        client.multiplayer.advance_story(true);
-        host.multiplayer.advance_story(false);
-        host.update(PERIOD);
-        client.update(PERIOD);
+        assert_eq!((host.width, host.height), (960, 720));
+        assert_eq!((client.width, client.height), (960, 720));
+        let l = ui::PrologueLayout::new(960., 720.);
+        // Una orden enviada para el acto anterior no salta el siguiente.
+        host.on_touch_down(0, l.next_btn.cx(), l.next_btn.cy());
+        client.on_touch_down(0, l.next_btn.cx(), l.next_btn.cy());
+        for _ in 0..2 {
+            host.update(PERIOD);
+            client.update(PERIOD);
+        }
         assert_eq!(host.prologue_slide, 1);
         assert_eq!(client.prologue_slide, 1);
-        host.multiplayer.advance_story(true);
+        client.on_touch_down(0, l.next_btn.cx(), l.next_btn.cy());
+        client.update(PERIOD);
+        host.update(PERIOD);
+        client.update(PERIOD);
+        assert_eq!((host.prologue_slide, client.prologue_slide), (2, 2));
+        client.on_touch_down(0, l.skip_btn.cx(), l.skip_btn.cy());
+        client.update(PERIOD);
+        host.update(PERIOD);
+        client.update(PERIOD);
+        assert_eq!(host.state, GameState::StageIntro);
+        assert_eq!(client.state, GameState::StageIntro);
         for _ in 0..120 {
             host.update(PERIOD);
             client.update(PERIOD);
@@ -1385,7 +1420,17 @@ mod tests {
             assert!(!c.multiplayer.playing);
         }
         host.launch_team();
-        host.multiplayer.advance_story(true);
+        assert_eq!((host.width, host.height), (1209, 540));
+        for (c, size) in clients
+            .iter_mut()
+            .zip([(960, 720), (960, 600), (1440, 540)])
+        {
+            c.update(PERIOD);
+            assert_eq!(c.state, GameState::Prologue);
+            assert_eq!((c.width, c.height), size);
+        }
+        let skip = ui::PrologueLayout::new(1209., 540.).skip_btn;
+        host.on_touch_down(0, skip.cx(), skip.cy());
         let step = |h: &mut Game, cs: &mut [Game]| {
             h.update(PERIOD);
             for c in cs {

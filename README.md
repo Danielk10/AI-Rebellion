@@ -10,13 +10,15 @@
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Descargar APK universal de Android · v1.0.0-rc10](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc10/IA-Rebellion-v1.0.0-rc10-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc10) · [Plan y pruebas](PLAN.md)
+[Descargar APK universal de Android · v1.0.0-rc11](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc11/IA-Rebellion-v1.0.0-rc11-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc11) · [Plan y pruebas](PLAN.md)
 
-**RC10** permite jugar la misma historia en solitario y en equipo, con guardados independientes. Para jugar por Bluetooth, instala RC10 en todos los dispositivos. Esta versión cambia el protocolo de conexión.
+**RC11** presenta el mismo prólogo a todos los pilotos y muestra el equipamiento de todo el grupo. Para ver los nuevos controles en cada pantalla, instala RC11 en los dispositivos que jueguen juntos.
 
 ## Campaña
 
 Al arrancar aparecen [Diamond Black presenta](docs/rc10/diamond-black.png) y [Powered by Rust](docs/rc10/rust.png). A continuación se abre la portada del escuadrón EXO.
+
+El [prólogo](docs/rc11/prologo.png) se ajusta al tamaño de tu pantalla en ambos modos. **Siguiente** avanza un acto. **Omitir** salta los actos restantes y muestra el informe del primer sector antes del combate. En el último acto, **Despegar** lleva al mismo informe.
 
 | Portada · Escuadrón EXO | Prólogo · Mara Vance y asteroides |
 | :---: | :---: |
@@ -81,20 +83,20 @@ Sin botones de combate en pantalla (solo un botón compacto de **Pausa** en la e
 │  DEDO 1 (primary_id — Movimiento Exclusivo):                           │
 │   • Arrastre relativo 1:1 con offset exacto (nunca tapa al comando)    │
 │   • Auto-disparo continuo ON                                           │
-│   • NUNCA voltea 180° ni detona Bomba EMP                              │
+│   • NUNCA voltea 180° ni detona Bomba PEM                              │
 │                                                                        │
 │  DEDO 2 (secondary_id — Exclusión Mutua Estricta):                     │
 │   • Mantener y arrastrar (> 16 px) ──► Satellite Lock 360° (radio 60px)│
 │                                        + auto-aim 0.45x a torretas     │
 │   • Flick horizontal recto (< 0.35s) ► Volteo instantáneo 180°         │
-│   • Doble toque corto (<= 0.45s) ────► Detona Bomba EMP Cuántica       │
+│   • Doble toque corto (<= 0.45s) ────► Detona Bomba PEM Cuántica       │
 │                                                                        │
 │  RELEVO AUTOMÁTICO: Al levantar Dedo 1, Dedo 2 asume movimiento 1:1    │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
 1. **Dedo 1 (`primary_id`):** Desplazamiento relativo 1:1 ($\Delta x = x - P_x$, $\Delta y = y - P_y$) acotado a los límites dinámicos de cada fase, con auto-disparo continuo y cero activaciones accidentales.
-2. **Dedo 2 (`secondary_id`):** Separa estrictamente la puntería satelital en 360° (correa elástica de 60 px, interpolación `16.0 * dt` y prioridad `0.45x` sobre torretas ancladas), el *flick* horizontal rectilíneo de volteo 180° y el doble toque rápido sin arrastre (`<= 0.45 s`) para la Bomba EMP.
+2. **Dedo 2 (`secondary_id`):** Separa estrictamente la puntería satelital en 360° (correa elástica de 60 px, interpolación `16.0 * dt` y prioridad `0.45x` sobre torretas ancladas), el *flick* horizontal rectilíneo de volteo 180° y el doble toque rápido sin arrastre (`<= 0.45 s`) para la Bomba PEM.
 3. **Botón Atrás (`AKEYCODE_BACK`):** Pausa/reanuda la partida o retrocede limpiamente entre pantallas.
 
 ---
@@ -120,10 +122,10 @@ Cada uno de los **8 jefes** cuenta con **3 fases de combate**, **2 componentes d
 
 En solitario puedes elegir libremente. En cooperativo la plaza determina el operador y su equipo inicial.
 
-* **1P ARNOLD (`ATLAS` — `#00E5FF`):** Fusil **Vulcan** + Blindaje `+10` (`110 HP`, `3 EMP`).
-* **2P SIGOURNEY (`VALKYRIE` — `#FFB703`):** Haz **Láser** perforante de demolición (`100 HP`, `3 EMP`).
-* **3P JAX (`PHANTOM` — `#00FF77`):** Escopeta **Spread** en abanico + Agilidad (`490` vel., `100 HP`, `3 EMP`).
-* **4P ORION (`SOLARIS` — `#FFD700`):** Misiles **Homing** teledirigidos + `+1 EMP` (`4 EMP`, `100 HP`).
+* **1P ARNOLD (`ATLAS` — `#00E5FF`):** Fusil **Vulcan** + Blindaje `+10` (`110 HP`, `3 PEM`).
+* **2P SIGOURNEY (`VALKYRIE` — `#FFB703`):** Haz **Láser** perforante de demolición (`100 HP`, `3 PEM`).
+* **3P JAX (`PHANTOM` — `#00FF77`):** Escopeta **Spread** en abanico + Agilidad (`490` vel., `100 HP`, `3 PEM`).
+* **4P ORION (`SOLARIS` — `#FFD700`):** Misiles **Homing** teledirigidos + `+1 PEM` (`4 PEM`, `100 HP`).
 
 ### Cómo jugar por Bluetooth
 
@@ -131,7 +133,7 @@ En solitario puedes elegir libremente. En cooperativo la plaza determina el oper
 2. Cada invitado elige **Unirse**, toca su piloto preferido y pulsa **Conectar**. Si la plaza está ocupada, el juego prueba las demás. Caben cuatro personas contando a P1.
 3. Si Android lo pide, concede **Dispositivos cercanos** desde API 31 o **Ubicación** en API 24–30 y acepta encender Bluetooth.
 4. **El invitado inicia la vinculación**. Android muestra el código. Comprueba que coincida en ambos dispositivos antes de aceptarlo. El último teléfono vinculado queda seleccionado y el invitado se conecta automáticamente. Para cambiar de teléfono, toca el nombre antes de entrar. Si la búsqueda automática no encuentra la sala, elige el dispositivo de P1 por su nombre.
-5. Cuando haya de dos a cuatro pilotos en línea, P1 pulsa **Iniciar**. Todos ven el mismo prólogo en una partida nueva. P1 puede avanzar u omitir escenas del prólogo, reanudar y reintentar. Todos pueden pausar.
+5. Cuando haya de dos a cuatro pilotos en línea, P1 pulsa **Iniciar**. Todos ven el mismo prólogo en una partida nueva. Cualquier piloto puede pulsar **Siguiente** u **Omitir** para el grupo. Si dos pilotos avanzan el mismo acto, se avanza una sola vez. Todos pueden pausar. P1 reanuda o reintenta.
 
 ### Continuar con otro equipo
 
@@ -141,13 +143,13 @@ El progreso cooperativo queda en el dispositivo de P1 al comienzo de cada sector
 
 | Continuar desde la sala | Cuatro pilotos en combate |
 | :---: | :---: |
-| ![P1 elige el sector guardado](docs/rc10/sala.png) | ![Vida y energía de P1 a P4 en el borde superior](docs/rc10/equipo.png) |
+| ![P1 elige el sector guardado](docs/rc10/sala.png) | ![Vida, energía, PEM y armas de P1 a P4](docs/rc11/equipo.png) |
 
 ### Imagen y rendimiento
 
 En [Ajustes](docs/rc10/ajustes.png) toca **Límite de FPS** para recorrer 30, 45, 60, 90, 120, 144, 165, 240 o el máximo de la pantalla. El valor inicial es 60. El juego recuerda tu preferencia. El rendimiento real depende del teléfono. El grupo adopta el menor límite de sus integrantes y se ajusta durante la partida si cambia la carga. La simulación mantiene 60 pasos por segundo.
 
-En la barra superior, el verde indica vida y el azul indica energía. El contador dorado **EMP** muestra los pulsos que te quedan. En cooperativo busca **TÚ** junto a tu número de jugador.
+En [solitario](docs/rc11/individual.png) y [en equipo](docs/rc11/equipo.png), cada cuadradito dorado de **PEM** representa un pulso electromagnético disponible. La barra verde indica salud y la azul, energía. Cada piloto tiene su propio contador de vidas y de pulsos, el nombre del arma y hasta tres marcas de potencia. Una línea de color sobre tu número identifica a tu piloto.
 
 ## Compatibilidad de Android
 
@@ -174,7 +176,7 @@ En solitario, una tableta 4:3 muestra más escenario en vertical. Los personajes
 
 Son fotogramas del motor Rust de RC6. Las dimensiones indican la resolución interna. La pantalla física puede tener más píxeles.
 
-En cooperativo todos ven el mismo campo de 960 × 540. El juego adapta los dos ejes a la ventana completa. En proporciones distintas de 16:9 la imagen puede ensancharse o alargarse. Los controles aplican la misma transformación, de modo que coinciden con lo que ves. En TV se requiere entrada táctil.
+Al comenzar el sector en cooperativo, todos ven el mismo campo de 960 × 540. El juego adapta los dos ejes a la ventana completa. En proporciones distintas de 16:9 la imagen puede ensancharse o alargarse. Los controles aplican la misma transformación, de modo que coinciden con lo que ves. En TV se requiere entrada táctil.
 
 ## Desarrollo
 

@@ -635,17 +635,13 @@ impl Renderer {
         }
         let mut x = 14.max(safe.ix() + 10);
         let team = self.team_host.is_some();
-        let count = if team {
-            self.roster.iter().filter(|&&v| v).count().max(1)
-        } else {
-            1
-        };
-        let available = pause.ix() - x - 138;
-        let cell = if team {
-            ((available - 305) / count as isize).clamp(52, 137)
-        } else {
-            184
-        };
+        let compact = safe.w < 760.;
+        let right = pause.ix() - if compact { 78 } else { 138 };
+        let count = self.roster.iter().filter(|&&v| v).count().max(1) as isize;
+        let available = right - x;
+        let mission_width = (available - 116 * count).clamp(0, 148);
+        let cell = ((available - mission_width) / count).min(190);
+
         for (slot, p) in players.iter().enumerate() {
             if !(if team {
                 self.roster[slot]
@@ -655,25 +651,58 @@ impl Renderer {
                 continue;
             }
             let accent = story::operator_profile(slot as u8).accent;
-            let bar_x = if team {
-                let name = format!("P{}  X{}", slot + 1, p.lives.max(0));
-                self.draw_simple_text(b, &name, x, 6, accent, 1);
-                if slot == local && cell >= 64 {
-                    self.draw_simple_text(b, "TÚ", x + cell - 24, 6, ui::TEXT, 1);
+            let weapon = match p.weapon {
+                WeaponType::Vulcan => "VULCAN",
+                WeaponType::Laser => "LÁSER",
+                WeaponType::Spread => "ABANICO",
+                WeaponType::Homing => "MISILES",
+            };
+            let lives = format!("X{}", p.lives.max(0));
+            let (bar_x, bar_w, pem_x, weapon_x) = if team {
+                let end = x + cell - 10;
+                let large = cell >= 134;
+                let tiny = cell < 108;
+                let id = format!("P{}", slot + 1);
+                self.draw_simple_text(
+                    b,
+                    &id,
+                    x,
+                    if large { 4 } else { 8 },
+                    accent,
+                    if large { 2 } else { 1 },
+                );
+                let lives_x = x + if large { 29 } else { 16 };
+                self.draw_simple_text(b, &lives, lives_x, 8, ui::TEXT, 1);
+                if slot == local {
+                    if cell >= 120 {
+                        self.draw_simple_text(b, "TÚ", lives_x + 18, 8, accent, 1);
+                    }
+                    self.draw_rect(b, x, 0, (cell - 10) as usize, 2, accent);
                 }
-                x
+                let weapon_x = end - if tiny { 29 } else { 42 };
+                let pem_x = end - if tiny { 39 } else { 61 };
+                if !tiny {
+                    self.draw_simple_text(b, "PEM", pem_x, 8, ui::GOLD, 1);
+                }
+                self.draw_rect(b, end + 4, 6, 1, 37, 0xff24354b);
+                (
+                    x,
+                    (weapon_x - x - 7) as usize,
+                    pem_x + if tiny { 0 } else { 22 },
+                    weapon_x,
+                )
             } else {
                 self.draw_rect(b, x, 13, 14, 4, ui::GREEN);
                 self.draw_rect(b, x + 5, 8, 4, 14, ui::GREEN);
-                self.draw_simple_text(b, &format!("X{}", p.lives.max(0)), x, 29, ui::TEXT, 1);
+                self.draw_simple_text(b, &lives, x, 29, ui::TEXT, 1);
                 self.draw_simple_text(b, "VIDA", x + 23, 10, ui::GREEN, 1);
                 self.draw_simple_text(b, "ENERGÍA", x + 23, 28, ui::CYAN, 1);
-                x + 71
+                self.draw_simple_text(b, "PEM", x + 184, 10, ui::GOLD, 1);
+                (x + 71, 101, x + 184, x + 238)
             };
-            let bar_w = (x + cell - bar_x - 12).max(1) as usize;
             for (y, level, color) in [
                 (
-                    if team { 19 } else { 10 },
+                    if team { 23 } else { 10 },
                     p.health / p.max_health,
                     if p.health < p.max_health * 0.25 {
                         ui::RED
@@ -682,7 +711,7 @@ impl Renderer {
                     },
                 ),
                 (
-                    if team { 32 } else { 28 },
+                    if team { 35 } else { 28 },
                     p.energy / p.max_energy,
                     if p.parasite_drain_timer > 0. {
                         ui::RED
@@ -703,46 +732,58 @@ impl Renderer {
                     );
                 }
             }
-            x += cell;
-        }
-        if let Some(p) = players.get(local).or_else(|| players.first()) {
-            // Carga EMP expresada como cantidad para distinguirla de las dos barras.
-            let emp = Rect::new(x as f32, 6., 52., 36.);
-            self.plate(b, emp, 0xff7b6227, 0xff2b2319, 5);
-            self.draw_text_centered(b, "EMP", emp.cx() as isize, 10, ui::GOLD, 1);
-            self.draw_text_centered(b, &p.bombs.to_string(), emp.cx() as isize, 22, ui::GOLD, 2);
-            x += 66;
+            // Cada cuadrado dorado representa exactamente un pulso disponible.
+            for i in 0..p.bombs.min(6) {
+                self.draw_rect(
+                    b,
+                    pem_x + 7 * i as isize,
+                    if team { 8 } else { 28 },
+                    5,
+                    if team { 6 } else { 7 },
+                    ui::GOLD,
+                );
+            }
+            let small_weapon = team && cell < 108;
+            let label = if small_weapon {
+                &weapon[..weapon
+                    .char_indices()
+                    .nth(4)
+                    .map_or(weapon.len(), |(i, _)| i)]
+            } else {
+                weapon
+            };
             self.draw_simple_text(
                 b,
-                match p.weapon {
-                    WeaponType::Vulcan => "VULCAN",
-                    WeaponType::Laser => "LÁSER",
-                    WeaponType::Spread => "ABANICO",
-                    WeaponType::Homing => "MISILES",
-                },
-                x,
-                8,
+                label,
+                weapon_x,
+                if team { 23 } else { 8 },
                 ui::TEXT,
-                2,
+                if team { 1 } else { 2 },
             );
+            let pitch = if small_weapon {
+                9
+            } else if team {
+                14
+            } else {
+                25
+            };
             for i in 0..3 {
                 self.draw_rect(
                     b,
-                    x + i as isize * 25,
-                    29,
-                    22,
-                    3,
+                    weapon_x + i as isize * pitch,
+                    if team { 36 } else { 30 },
+                    (pitch - 3) as usize,
+                    4,
                     if i < p.weapon_power {
-                        ui::CYAN
+                        accent
                     } else {
                         0xff263b50
                     },
                 );
             }
-            x += 102;
+            x += if team { cell } else { 340 };
         }
         let (action, n, goal) = self.mission.target(stage);
-        let right = pause.ix() - 138;
         let space = (right - x).max(1) as f32;
         if n < goal && space < 185. {
             self.label(
@@ -777,9 +818,9 @@ impl Renderer {
             b,
             &format!("{:06}", score),
             pause.ix() - 16,
-            18,
+            if compact { 22 } else { 18 },
             ui::TEXT,
-            2,
+            if compact { 1 } else { 2 },
         );
         let arrow = right + 10;
         let (dx, dy) = match self.turn_hint {

@@ -61,7 +61,7 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
 | **13** | `boss.rs` | 8 `BossId` multi-fase (3 fases por jefe) y multi-parte (`BossPart` destructibles), `damage_part_or_core` (25% vibración + 12% bonus ruptura), telégrafos `telegraph_kind 1..4`, `pending_minions`, `cloak_alpha` y `dash_offset_x`. |
 | **14** | `bullet.rs` | 4 `BulletOwner`, 10 `BulletType`, perforación láser `pierce_count`, ondulación sinusoidal `new_wavy`, guiado de `HomingMissile`/`EnemyHoming`/`GravityOrb` y culling acotado `update_bounded`. |
 | **15** | `audio.rs` | Sintetizador Híbrido 2A03+ estilo Natsume (5 canales + eco estéreo, 16 pistas `MusicTrack`, 25 `SoundEffect` paneados, música continua en pausa con efectos de interfaz, bloqueador DC, soft limiter `x / sqrt(1 + x^2)`) y carga dinámica `dlopen("libaaudio.so")` con recuperación de stream. |
-| **16** | `touch.rs` | Máquina de estados multitáctil pura sin botones de combate: dedo 1 arrastre 1:1 + auto-disparo; dedo 2 exclusión mutua estricta (satélites 360°, flick 180°, doble toque EMP); relevo automático y `reset()`. |
+| **16** | `touch.rs` | Máquina de estados multitáctil pura sin botones de combate: dedo 1 arrastre 1:1 + auto-disparo; dedo 2 exclusión mutua estricta (satélites 360°, flick 180°, doble toque PEM); relevo automático y `reset()`. |
 | **17** | `multiplayer.rs` | Sala, validación de paquetes y simulación cooperativa sincronizada. |
 | **18** | `bluetooth.rs` | Permisos de Android, puente `BluetoothBridge.java`, búsqueda/vinculación y canales RFCOMM por JNI. |
 | **19** | `campaign.rs` | Perfil, guardado, objetivos y ocho logros locales. |
@@ -75,7 +75,7 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
 
 ### Presentación y tiempo
 
-Los PNG de [Diamond Black](app/src/main/rust/art/diamondBlack.png) y [Rust](app/src/main/rust/art/rust-logo.png) se incluyen con `include_bytes!`. El primero procede de [Pez de Pecera](https://github.com/Danielk10/Pez-De-Pecera/blob/HEAD/assets/texturas/diamondBlack.png) y el segundo es el [logotipo de Rust](https://www.rust-lang.org/logos/rust-logo-512x512.png). Se decodifican al abrir la actividad. Las imágenes se liberan al llegar al menú.
+Los PNG de [Diamond Black](app/src/main/rust/art/diamondBlack.png) y [Rust](app/src/main/rust/art/rust-logo.png) se incluyen con `include_bytes!`. El primero procede de [Pez de Pecera](https://github.com/Danielk10/Pez-De-Pecera/blob/HEAD/assets/texturas/diamondBlack.png) y el segundo es el [logotipo de Rust](https://www.rust-lang.org/logos/rust-logo-512x512.png). Se decodifican al abrir la actividad. El primer fotograma del motor presenta la marca sin fundido de entrada. El tiempo avanza únicamente con foco cuando el búfer es válido y `ANativeWindow_unlockAndPost` tiene éxito. Se contabilizan hasta 1/15 s por cuadro publicado para que una espera larga no salte la marca. Diamond Black ocupa 2,6 s y Rust 1,5 s de presentación. Las imágenes se liberan al llegar al menú.
 
 `Game::advance_frame` recibe el tiempo transcurrido según `Instant`. El reloj acumula pasos de 1/60 s, recupera hasta 250 ms sin dibujar los cuadros intermedios y se reinicia al suspender la actividad. En cooperativo el anfitrión distribuye los pasos por red. El dibujo interpola las posiciones de pilotos, enemigos y proyectiles entre actualizaciones. Los impactos se calculan en la simulación.
 
@@ -131,7 +131,7 @@ En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloquean
 | **6** | `InGame` | Desplazamiento multidireccional, combate, alertas de radio a mitad de fase (`mid_stage_alert`) y transición a cámara interior. Pista: `Stage(1..=8)`. |
 | **7** | `BossIntro` | Presentación del jefe (`3.2 s`): entra a su posición de anclaje sin disparar ni invocar esbirros, se muestra su barra de vida y transmisión de alerta; el jugador puede posicionarse. Pista: `BossTheme` o `FinalBossTheme` (Fase 8). |
 | **8** | `BossBattle` | Combate multi-fase y multi-parte contra el jefe del sector con telégrafos, esbirros y colisiones físicas. |
-| **9** | `BossDying` | Secuencia de colapso (`2.6 s`): cadena de explosiones cada `0.18 s` sobre partes y núcleo, explosión final y bonificación `10000 * stage + HP * 50 + EMP * 1000`. |
+| **9** | `BossDying` | Secuencia de colapso (`2.6 s`): cadena de explosiones cada `0.18 s` sobre partes y núcleo, explosión final y bonificación `10000 * stage + HP * 50 + PEM * 1000`. |
 | **10** | `Paused` | Congela la simulación. Mantiene la música del nivel o del jefe y admite los sonidos de la interfaz cuando los efectos están activados. |
 | **11** | `StageClear` | Celebración de sector liberado (`4.2 s` o toque tras `0.7 s`) con radio de cierre y avance al siguiente planeta. Pista: `StageClear`. |
 | **12** | `GameOver` | Tarjeta táctica con dos botones grandes: **`CONTINUAR FASE`** (reintento inmediato del sector actual, estilo Final Mission) y **`MENÚ PRINCIPAL`**. Pista: `GameOver`. |
@@ -143,7 +143,7 @@ En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloquean
 
 ## 2. Máquina de Estados Táctil y Fórmulas (`touch.rs`)
 
-El módulo `touch.rs` elimina por completo los botones de combate en pantalla y separa de forma estricta las responsabilidades de cada dedo para que maniobrar, apuntar satélites en 360°, voltear 180° y detonar EMP nunca interfieran entre sí. En el HUD únicamente existe un botón compacto de **Pausa** en la esquina superior derecha (`ui::pause_button`, `(W - 72, 12, 56×34)` con hitbox ampliada `expanded(10.0)` en `ui::pause_touch`).
+El módulo `touch.rs` elimina por completo los botones de combate en pantalla y separa de forma estricta las responsabilidades de cada dedo para que maniobrar, apuntar satélites en 360°, voltear 180° y detonar PEM nunca interfieran entre sí. En el HUD únicamente existe un botón compacto de **Pausa** en la esquina superior derecha (`ui::pause_button`, `(W - 72, 12, 56×34)` con hitbox ampliada `expanded(10.0)` en `ui::pause_touch`).
 
 ### 2.1 Diagrama de la Máquina de Estados Táctil (Exclusión Mutua Estricta)
 
@@ -160,7 +160,7 @@ El módulo `touch.rs` elimina por completo los botones de combate en pantalla y 
                      │        PRIMARY_DRAG (primary_id)        │◄───────────────────────────┐
                      │ • EXCLUSIVO arrastre relativo 1:1       │                            │
                      │ • Auto-disparo continuo ON              │                            │
-                     │ • NUNCA voltea 180° ni dispara EMP      │                            │
+                     │ • NUNCA voltea 180° ni dispara PEM      │                            │
                      └───────────────────┬─────────────────────┘                            │
                                          │                                                  │
                               Dedo 2 DOWN│ (secondary_id = id, captura secondary_tap_gap)   │
@@ -183,7 +183,7 @@ El módulo `touch.rs` elimina por completo los botones de combate en pantalla y 
                     Dedo 2 UP│                     ▼               ▼                        │
                              ▼             ┌───────────────┐ ┌───────────────┐              │
                ┌───────────────────────────┐│ TRIGGER_BOMB  ││ Registra 1er  │──────────────┤
-               │ ¿t < 0.35s, sweep <= 0.45 ││  (Bomba EMP)  ││ toque (t = 0) │              │
+               │ ¿t < 0.35s, sweep <= 0.45 ││  (Bomba PEM)  ││ toque (t = 0) │              │
                │  |dx| >= 25, recto y sin  │└───────┬───────┘└───────────────┘              │
                │  desvío vertical?         │        └───────────────────────────────────────┤
                └───────┬───────────┬───────┘                                                │
@@ -191,7 +191,7 @@ El módulo `touch.rs` elimina por completo los botones de combate en pantalla y 
                        ▼           ▼                                                        │
                ┌───────────────┐ ┌───────────────────────────┐                              │
                │  FLICK 180°   │ │ Libera satellite_lock sin │──────────────────────────────┘
-               │ (izq o der)   │ │ disparar flick ni EMP     │
+               │ (izq o der)   │ │ disparar flick ni PEM     │
                └───────────────┘ └───────────────────────────┘
 ```
 
@@ -211,7 +211,7 @@ En `game.rs`, la posición se acota según la orientación activa de la cámara 
 | `AscendUp` / `DescendDown` (pozo estrecho) | $[70, \, W - 70]$ | $[52, \, H - 52]$ |
 | `BossEncounter` | $[40, \, W - 40]$ | $[70, \, H - 60]$ |
 
-El Dedo 1 mantiene `is_firing = true` mientras esté apoyado y **jamás** evalúa gestos de volteo ni activa bombas EMP.
+El Dedo 1 mantiene `is_firing = true` mientras esté apoyado y **jamás** evalúa gestos de volteo ni activa bombas PEM.
 
 #### Fórmula 2: Dedo 2 (`secondary_id`) — Bloqueo y Puntería Satelital 360° + Auto-Aim Prioritario
 Cuando el 2º dedo se desplaza más allá de la zona muerta de tap (`SECONDARY_DRAG_THRESHOLD_SQ = 256.0`, es decir, $d > 16\text{ px}$ desde el origen):
@@ -225,13 +225,13 @@ Cuando el 2º dedo se desplaza más allá de la zona muerta de tap (`SECONDARY_D
    $$\Delta\theta = \text{wrap}_{[-\pi, \pi]}(\theta_{target} - \theta_{aim}), \qquad \theta_{aim} \leftarrow \theta_{aim} + \Delta\theta \cdot \min(16.0 \cdot dt, \, 1.0)$$
 5. **Auto-aim satelital prioritario (`game.rs`):** Si `satellite_lock` está activo sin ángulo manual (`sat_angle.or(auto_aim_angle)`), el motor selecciona automáticamente el enemigo visible de menor distancia ponderada, otorgando **prioridad $0.45\times$ a torretas y plantas ancladas** (`weight = if e.is_anchored() { dist * 0.45 } else { dist }`), o al jefe si no hay enemigos menores.
 
-#### Fórmula 3: Dedo 2 (`secondary_id`) — Flick Horizontal 180° y Doble Toque EMP (al soltar)
+#### Fórmula 3: Dedo 2 (`secondary_id`) — Flick Horizontal 180° y Doble Toque PEM (al soltar)
 Al levantar el 2º dedo (`on_touch_up`), las acciones compiten con **exclusión mutua estricta**:
 
-- **Doble Toque Rápido EMP (`trigger_bomb = true`):**
+- **Doble Toque Rápido PEM (`trigger_bomb = true`):**
   Un toque se considera *toque corto limpio* (`is_clean_short_tap`) si cumple simultáneamente:
   $$\neg\text{secondary\_has\_dragged} \;\land\; \Delta x_{total}^2 + \Delta y_{total}^2 < 484.0\text{ px}^2 \;(22\text{ px}) \;\land\; t_2 \le 0.35\text{ s}$$
-  Si además la brecha desde el fin del toque corto anterior cumple `secondary_tap_gap <= 0.45 s` (`DOUBLE_TAP_WINDOW_SECS`) y `time_since_last_tap <= 0.80 s`, se detona la Bomba EMP.
+  Si además la brecha desde el fin del toque corto anterior cumple `secondary_tap_gap <= 0.45 s` (`DOUBLE_TAP_WINDOW_SECS`) y `time_since_last_tap <= 0.80 s`, se detona la Bomba PEM.
 
 - **Flick Horizontal 180° (`flick_facing = Some(total_dx > 0.0)`):**
   Solo se dispara si **no** fue toque corto y cumple todas las guardas de rectitud (lo que garantiza que orbitar satélites o arrastrar en vertical/diagonal jamás voltee al comando):
@@ -256,7 +256,7 @@ $$(x_{sat,k}, y_{sat,k}) = (P_x + \cos\theta_{orb,k} \cdot 46.0,\; P_y + \sin\th
 
 - Si `r ≥ 16/9`, el ancho se aproxima a `540 × r` con un máximo de 1440 y se mantienen 540 de alto.
 - Si `r < 16/9`, la altura se aproxima a `960 / r` con un máximo de 960 y se mantienen 960 de ancho.
-- En cooperativo la simulación permanece en 960 × 540 aunque los dispositivos tengan proporciones diferentes.
+- El prólogo cooperativo conserva las dimensiones locales de la partida individual y admite cambios de ventana. Al preparar el sector, `begin_campaign` fija el campo común en 960 × 540 antes de colocar a los pilotos.
 
 `content_rect` usa toda la ventana en solitario entre 1:1 y 8:3. En ventanas individuales extremas se centra la imagen y se dibujan estrellas fuera del campo. En cooperativo siempre se proyecta el campo completo sobre la ventana. `blit` convierte el campo al búfer real y `touch` invierte la escala de cada eje. `safe_area` traduce los márgenes de la cámara a coordenadas virtuales para el HUD y la pausa. Consulta la [matriz de pantallas](DESARROLLO.md#pantallas-y-controles).
 
@@ -304,13 +304,13 @@ El eje de marcha cambia en el mismo paso de simulación que el hito de `phase_tr
 | **`Homing`** (`M`) | `0.35 s` | 2 misiles teledirigidos (`dmg 65`) | 2 misiles pesados rápidos (`dmg 95`) | 4 misiles en 2 pares escalonados (`dmg 120`) |
 
 **Loadouts de Operador (`player.rs::apply_operator_loadout` y `story.rs::OPERATORS`):**
-- **1P ARNOLD (`TITAN-01`, `#00E5FF`):** `Vulcan`, `110 HP` (+10 blindaje), vel. `460`, `3 EMP`.
-- **2P SIGOURNEY (`VALKYRIE`, `#FFB703`):** `Laser` perforante, `100 HP`, vel. `460`, `3 EMP`.
-- **3P JAX (`PHANTOM`, `#00FF77`):** `Spread` en abanico, `100 HP`, vel. `490` (+30 agilidad), `3 EMP`.
-- **4P ORION (`SOLARIS`, `#FFD700`):** `Homing` teledirigido, `100 HP`, vel. `460`, `4 EMP` (+1 bomba).
+- **1P ARNOLD (`TITAN-01`, `#00E5FF`):** `Vulcan`, `110 HP` (+10 blindaje), vel. `460`, `3 PEM`.
+- **2P SIGOURNEY (`VALKYRIE`, `#FFB703`):** `Laser` perforante, `100 HP`, vel. `460`, `3 PEM`.
+- **3P JAX (`PHANTOM`, `#00FF77`):** `Spread` en abanico, `100 HP`, vel. `490` (+30 agilidad), `3 PEM`.
+- **4P ORION (`SOLARIS`, `#FFD700`):** `Homing` teledirigido, `100 HP`, vel. `460`, `4 PEM` (+1 bomba).
 
 **Progresión arcade de cápsulas (`level.rs::next_stage_item`) + magnetismo (`enemy.rs::Item::update`):**
-Ciclo determinista de 8 suministros por fase: **`P` (`WeaponVulcan`) ➔ `L` (`WeaponLaser`) ➔ `H` (`Shield`, +40 HP) ➔ `S` (`WeaponSpread`) ➔ `M` (`WeaponHoming`) ➔ `B` (`Bomb`, +1 EMP) ➔ `1UP` (`ExtraLife`) ➔ `H` (`Shield`)**. Las cápsulas siguen el scroll de cámara y se magnetizan hacia el jugador al entrar en un radio de `170 px` (`pull = 210 + (170 - dist) * 1.8`).
+Ciclo determinista de 8 suministros por fase: **`P` (`WeaponVulcan`) ➔ `L` (`WeaponLaser`) ➔ `H` (`Shield`, +40 HP) ➔ `S` (`WeaponSpread`) ➔ `M` (`WeaponHoming`) ➔ `B` (`Bomb`, +1 PEM) ➔ `1UP` (`ExtraLife`) ➔ `H` (`Shield`)**. Las cápsulas siguen el scroll de cámara y se magnetizan hacia el jugador al entrar en un radio de `170 px` (`pull = 210 + (170 - dist) * 1.8`).
 
 ---
 
@@ -365,7 +365,7 @@ Tanto `renderer.rs` (dibujo) como `game.rs` (detección táctil) consultan exact
 - **4 Layouts de Menús:** `TitleLayout`, `MultiplayerLayout`, `SettingsLayout`, `PauseLayout`.
 - **5 Layouts Cinemáticos / Narrativos:** `PrologueLayout`, `StageIntroLayout`, `RadioCommsLayout`, `GameOverLayout` (`CONTINUAR FASE` + `MENÚ PRINCIPAL`) y `VictoryLayout` (soporta diapositivas del epílogo y vista de créditos).
 - El botón de pausa ocupa 50 × 34 desde `(safe.right() − 90, safe.y + 5)`. Su área de toque se amplía 10 unidades. La barra de vida del jefe empieza en `y = 80`, los avisos en 58 o 110 y la franja de radio en `alto − 94`.
-- La banda superior ocupa 52 unidades. Reparte el ancho disponible según las plazas conectadas. Cada piloto tiene vidas, barra de salud y barra de energía. El contador dorado de EMP y el arma corresponden al jugador local. El objetivo y su contador comparten el mismo alto incluso con cuatro pilotos.
+- La banda superior ocupa 52 unidades. Reparte el ancho disponible según las plazas conectadas. Cada piloto tiene vidas, barra de salud y barra de energía. Cada plaza muestra los pulsos disponibles como cuadrados dorados y el nombre del arma con tres segmentos de potencia. Una línea de color marca la plaza local. El objetivo y su contador comparten el mismo alto incluso con cuatro pilotos.
 - La formación de la portada recorre `story::OPERATORS`. Los cuatro pilotos tienen mira y se escalonan frente a los tres invasores. En tabletas, la portada ancla el pie al borde inferior y reparte la altura extra entre título, drones y escuadrón. El informe de sector se centra verticalmente. La prueba `layouts_never_overlap_across_resolutions` revisa menús, cinemáticas y HUD en siete tamaños.
 
 ### 5.2 Narrativa en Español (`story.rs`)
@@ -403,7 +403,7 @@ Inspirado en el chip Ricoh 2A03 de Famicom y las composiciones de Natsume (*Fina
 - **25 `SoundEffect` con integración estricta de fase (`phase += freq * dt`) y paneo estéreo (`-0.9..=0.9`, hasta `MAX_ACTIVE_SFX = 12` simultáneos):**
   - *Armas (4):* `VulcanShot`, `Laser`, `SpreadFire`, `MissileLaunch`.
   - *Impactos y explosiones (6):* `EnemyHit`, `Explosion`, `BossHit`, `BossExplosion`, `Ricochet`, `MetalClang`.
-  - *Suministros y EMP (5):* `PowerUp`, `ShieldHeal`, `ExtraLife`, `BombExplosion`, `EmpShockwave`.
+  - *Suministros y PEM (5):* `PowerUp`, `ShieldHeal`, `ExtraLife`, `BombExplosion`, `EmpShockwave`.
   - *Estado, táctica y alertas (6):* `PlayerHit`, `PlayerDeath`, `BossAlarm`, `SatelliteLock`, `ThrusterBurst`, `PhaseWarning`.
   - *Interfaz y radio (4):* `DialogueBlip`, `UiMove`, `UiConfirm`, `UiBack`.
 
@@ -444,7 +444,7 @@ P1 atiende tres servicios RFCOMM, uno por plaza. Si el canal solicitado está oc
 Los paquetes son de 40 bytes. La cabecera de ocho bytes lleva la marca X, versión 3, tipo, cuatro bits de frecuencia, cuatro bits de plazas y el contador de 32 bits en orden little endian. Los dispositivos deben usar el mismo protocolo.
 
 - `HELLO` comunica la preferencia de plaza, la frecuencia y el identificador aleatorio de instalación del invitado. P1 responde con `LOBBY`. El identificador sirve para recuperar equipo, nunca para reservar una plaza.
-- `START` lleva la composición final, los FPS comunes y 22 bytes de progreso de campaña, a cero para una partida nueva. P1 controla `NEXT` y `SKIP` en el mismo prólogo de la campaña individual.
+- `START` lleva la composición final, los FPS comunes y 22 bytes de progreso de campaña, a cero para una partida nueva. P1 arbitra `NEXT` y `SKIP` para todo el grupo. Durante el prólogo el invitado usa los bytes 8 y 9 de `INPUT` para indicar botón y acto. Su propio mando empieza a partir del byte 16. P1 descarta órdenes de actos anteriores y agrupa las pulsaciones simultáneas antes de difundir el paso de simulación.
 - `INPUT` comunica el mando local y su frecuencia. P1 distribuye `TICK`, `PAUSE`, `RESUME` o `RETRY` a 30 Hz. Hay cuatro mandos de ocho bytes con posición, ángulo y banderas. Cada paquete ordenado ejecuta dos pasos de 1/60 s en todos los teléfonos. Un salto en la secuencia, la pérdida de enlace o una cola de salida saturada terminan la partida.
 
 `campaign.rs` migra el perfil individual `EXO1` de 22 bytes a `EXO2` de 69 bytes. El archivo privado `campana.dat` contiene dos puntos de continuación, preferencias de audio y FPS, logros, récord, identificadores de los tres invitados del último guardado y una suma de comprobación. `piloto.dat` contiene el identificador local de ocho bytes. Borrar los datos del juego cambia esa identidad.
