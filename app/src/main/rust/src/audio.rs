@@ -4545,11 +4545,113 @@ impl Drop for AAudioApi {
     }
 }
 
+/// Android 7 no incluye AAudio. Reutilizar el mezclador Rust y el mismo arreglo
+/// JNI durante toda la reproducción, siempre fuera del hilo de renderizado.
+fn audio_track_loop(
+    vm: &jni::JavaVM,
+    running: &AtomicBool,
+    paused: &AtomicBool,
+    engine: &Mutex<AudioEngine>,
+) {
+    use jni::{errors::Result, jni_sig, jni_str, JValue};
+    const STREAM_MUSIC: i32 = 3;
+    const STEREO: i32 = 12;
+    const PCM_16BIT: i32 = 2;
+    const MODE_STREAM: i32 = 1;
+    let mut pcm = [0i16; BUFFER_FRAMES * CHANNELS];
+    while running.load(Ordering::SeqCst) {
+        let _ = vm.attach_current_thread(|env| -> Result<()> {
+            let format = [
+                JValue::Int(SAMPLE_RATE as i32),
+                JValue::Int(STEREO),
+                JValue::Int(PCM_16BIT),
+            ];
+            let min = env
+                .call_static_method(
+                    jni_str!("android/media/AudioTrack"),
+                    jni_str!("getMinBufferSize"),
+                    jni_sig!("(III)I"),
+                    &format,
+                )?
+                .i()?;
+            if min <= 0 {
+                return Ok(());
+            }
+            let samples = env.new_short_array(pcm.len())?;
+            let track = env.new_object(
+                jni_str!("android/media/AudioTrack"),
+                jni_sig!("(IIIIII)V"),
+                &[
+                    JValue::Int(STREAM_MUSIC),
+                    format[0],
+                    format[1],
+                    format[2],
+                    JValue::Int(min.max(2 * std::mem::size_of_val(&pcm) as i32)),
+                    JValue::Int(MODE_STREAM),
+                ],
+            )?;
+            let playback = (|| -> Result<()> {
+                let mut playing = false;
+                while running.load(Ordering::SeqCst) {
+                    if paused.load(Ordering::SeqCst) {
+                        if playing {
+                            env.call_method(&track, jni_str!("pause"), jni_sig!("()V"), &[])?;
+                            env.call_method(&track, jni_str!("flush"), jni_sig!("()V"), &[])?;
+                            playing = false;
+                        }
+                        thread::sleep(Duration::from_millis(50));
+                        continue;
+                    }
+                    if !playing {
+                        env.call_method(&track, jni_str!("play"), jni_sig!("()V"), &[])?;
+                        playing = true;
+                    }
+                    if let Ok(mut mixer) = engine.lock() {
+                        mixer.render_samples_stereo(&mut pcm);
+                    } else {
+                        pcm.fill(0);
+                    }
+                    samples.set_region(env, 0, &pcm)?;
+                    let mut offset = 0;
+                    while offset < pcm.len() as i32 && running.load(Ordering::SeqCst) {
+                        let written = env
+                            .call_method(
+                                &track,
+                                jni_str!("write"),
+                                jni_sig!("([SII)I"),
+                                &[
+                                    JValue::Object(&samples),
+                                    JValue::Int(offset),
+                                    JValue::Int(pcm.len() as i32 - offset),
+                                ],
+                            )?
+                            .i()?;
+                        if written <= 0 {
+                            return Ok(());
+                        }
+                        offset += written;
+                    }
+                }
+                Ok(())
+            })();
+            if env.exception_check() {
+                env.exception_clear();
+            }
+            env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[])?;
+            playback
+        });
+        if running.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(250));
+        }
+    }
+}
+
 /// Bucle de reproducción nativa de baja latencia con AAudio en un hilo independiente.
 /// Mantiene la firma exacta esperada por `native_activity.rs`, respeta la frecuencia real
 /// reportada por hardware (`AAudioStream_getSampleRate`) y recupera automáticamente el stream
 /// ante desconexiones (p. ej. al enchufar/desenchufar auriculares o Bluetooth).
 pub fn native_playback_loop(
+    vm: jni::JavaVM,
     running: Arc<AtomicBool>,
     is_paused: Arc<AtomicBool>,
     audio_engine: Arc<Mutex<AudioEngine>>,
@@ -4558,9 +4660,7 @@ pub fn native_playback_loop(
     let api = match api {
         Some(a) => a,
         None => {
-            while running.load(Ordering::SeqCst) {
-                thread::sleep(Duration::from_millis(100));
-            }
+            audio_track_loop(&vm, &running, &is_paused, &audio_engine);
             return;
         }
     };

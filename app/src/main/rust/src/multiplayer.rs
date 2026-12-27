@@ -1,7 +1,7 @@
 //! Cooperativo en estrella. El anfitrión ordena los mandos a 30 Hz por RFCOMM
 //! fiable. Todos simulan los mismos dos pasos de 1/60 s por paquete en 960×540.
 use crate::{
-    bluetooth::{Frame, Link, Radio, Status},
+    bluetooth::{Dialog, Frame, Link, Radio, Status},
     game::{Game, GameState},
     ui,
 };
@@ -61,7 +61,19 @@ fn packet(kind: u8, mask: u8, tick: u32) -> Frame {
     f
 }
 
+// Continuar exclusivamente la solicitud iniciada al tocar Crear/Conectar.
+// Volver de una denegación, de Ajustes o de otro diálogo no debe abrir un bucle.
+fn next_dialog(status: Status, tap: bool, previous: Option<Dialog>) -> Option<Dialog> {
+    match status {
+        Status::Permission if tap => Some(Dialog::Connect),
+        Status::Off if tap || previous == Some(Dialog::Connect) => Some(Dialog::Enable),
+        _ => None,
+    }
+}
+
 pub struct MultiplayerManager {
+    pending_dialog: Option<Dialog>,
+    radio_retry: f32,
     pub is_host: bool,
     pub local_player_id: u8,
     pub connected_players: [bool; 4],
@@ -85,6 +97,8 @@ impl MultiplayerManager {
             local_player_id: id,
             connected_players: [false; 4],
             radio: None,
+            pending_dialog: None,
+            radio_retry: 0.,
             links: Default::default(),
             playing: false,
             status: "",
@@ -115,17 +129,26 @@ impl MultiplayerManager {
     }
 
     pub fn check_permission(&mut self, ask: bool) -> bool {
-        let mut ready = false;
-        self.status = match self.radio.as_mut().and_then(|r| r.refresh(ask).ok()) {
-            Some(Status::Ready) => {
-                ready = true;
-                ""
+        let status = self
+            .radio
+            .as_mut()
+            .and_then(|r| r.refresh().ok())
+            .unwrap_or(Status::Unsupported);
+        let dialog = next_dialog(status, ask, self.pending_dialog.take());
+        if let Some(d) = dialog {
+            if self.radio.as_mut().is_some_and(|r| r.prompt(d)) {
+                self.pending_dialog = Some(d);
             }
-            Some(Status::Permission) => "SE NECESITA PERMISO PARA DISPOSITIVOS CERCANOS",
-            Some(Status::Off) => "ACTIVA BLUETOOTH EN ANDROID",
-            None => "BLUETOOTH NO DISPONIBLE",
+        }
+        self.radio_retry = if status == Status::Starting { 0.4 } else { 0. };
+        self.status = match status {
+            Status::Ready => "",
+            Status::Permission => "SE NECESITA PERMISO PARA DISPOSITIVOS CERCANOS",
+            Status::Off => "ACTIVA BLUETOOTH EN ANDROID",
+            Status::Starting => "ACTIVANDO BLUETOOTH...",
+            Status::Unsupported => "BLUETOOTH NO DISPONIBLE",
         };
-        ready
+        status == Status::Ready
     }
     fn mask(&self) -> u8 {
         self.connected_players
@@ -229,7 +252,7 @@ impl Game {
         } else if l.start.contains(x, y) {
             if m.is_host {
                 m.listen();
-            } else if m.radio.as_ref().is_some_and(|r| r.device().is_some()) || m.refresh() {
+            } else if m.refresh() {
                 m.join();
             }
             self.play_sfx(crate::audio::SoundEffect::UiConfirm);
@@ -351,6 +374,12 @@ impl Game {
             self.step(dt);
         }
         if !self.multiplayer.waiting {
+            if self.multiplayer.radio_retry > 0. {
+                self.multiplayer.radio_retry -= dt;
+                if self.multiplayer.radio_retry <= 0. {
+                    self.multiplayer.check_permission(false);
+                }
+            }
             return;
         }
         // Limitar el trabajo por fotograma aunque un compañero envíe datos continuamente.
@@ -448,6 +477,22 @@ mod tests {
     use super::*;
     use crate::audio::AudioEngine;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn bluetooth_prompts_only_follow_a_user_request() {
+        let connect = next_dialog(Status::Permission, true, None);
+        assert_eq!(connect, Some(Dialog::Connect));
+        let enable = next_dialog(Status::Off, false, connect);
+        assert_eq!(enable, Some(Dialog::Enable));
+        assert_eq!(next_dialog(Status::Off, true, None), enable);
+        assert_eq!(next_dialog(Status::Permission, false, connect), None);
+        assert_eq!(next_dialog(Status::Off, false, enable), None);
+        assert_eq!(next_dialog(Status::Off, false, None), None);
+        for status in [Status::Ready, Status::Starting, Status::Unsupported] {
+            assert_eq!(next_dialog(status, true, None), None);
+            assert_eq!(next_dialog(status, false, connect), None);
+        }
+    }
 
     #[test]
     fn lobby_can_select_any_pilot_before_permission_or_pairing() {

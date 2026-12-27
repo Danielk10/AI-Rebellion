@@ -1,16 +1,16 @@
 # IA Rebellion 🚀⚡
 
-[![Platform](https://img.shields.io/badge/Platform-Android%20%28ARM64%29-green.svg)](https://android.com)
+[![Platform](https://img.shields.io/badge/Platform-Android%207–17%20%7C%204%20ABI-green.svg)](https://android.com)
 [![Engine](https://img.shields.io/badge/Engine-100%25%20Pure%20Rust-orange.svg)](https://www.rust-lang.org/)
 [![Architecture](https://img.shields.io/badge/Architecture-android.app.NativeActivity-blue.svg)](https://developer.android.com/ndk)
 [![Page Alignment](https://img.shields.io/badge/Memory-16%20KB%20Page%20Aligned-purple.svg)](https://developer.android.com/guide/practices/page-sizes)
 [![Framerate](https://img.shields.io/badge/Performance-60%20FPS%20Target-brightgreen.svg)](https://github.com/Danielk10/AI-Rebellion)
-[![Audio Engine](https://img.shields.io/badge/Audio-2A03%2B%20AAudio%20%2811.6ms%29-red.svg)](https://developer.android.com/ndk/guides/audio/aaudio/aaudio)
+[![Audio Engine](https://img.shields.io/badge/Audio-2A03%2B%20AAudio%20%2F%20AudioTrack-red.svg)](https://developer.android.com/ndk/guides/audio/aaudio/aaudio)
 [![Campaign](https://img.shields.io/badge/Campaign-8%20Stages%20%7C%208%20Multi--Part%20Bosses-cyan.svg)](https://github.com/Danielk10/AI-Rebellion)
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Prelanzamiento Android ARM64 v1.0.0-rc4](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc4) · [Plan, pruebas y relevo](PLAN.md)
+[Descargar APK universal de Android · v1.0.0-rc5](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc5/IA-Rebellion-v1.0.0-rc5-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc5) · [Plan, pruebas y relevo](PLAN.md)
 
 ## Campaña
 
@@ -32,7 +32,7 @@ Capturas del APK de producción `v1.0.0-rc4`: menú real en emulador Android y e
 
 ## 🎨 Motor Gráfico Vectorial Moderno (High-Fidelity Software Rasterizer)
 
-Optimizado en software para ARM64 Cortex-A53 con renderizado directo a `ANativeWindow`:
+El motor en Rust dibuja directamente sobre `ANativeWindow`.
 1. **Suavizado Subpixel (Signed Distance Fields - SDF):** Cobertura geométrica continua en círculos (`draw_aa_circle`) y cápsulas articuladas (`draw_aa_capsule`), sin bordes dentados.
 2. **Iluminación Volumétrica Cuadrática Ultra-Rápida:** Atenuación $(1 - d^2/r^2)^2$ sin `sqrt()` en el bucle interno de píxeles para *bloom* aditivo fluido a 60 FPS.
 3. **Exosuit con Cinemática 3D (`commando.rs`):** Giro corporal continuo (`facing_scale`), inclinación de vuelo (`flight_pitch`), postura de contra-empuje (*backpedaling* estilo *Final Mission*), retroceso reactivo del fusil y plumas de plasma con *shock diamonds*.
@@ -54,13 +54,13 @@ Las fuerzas de NYX-OVERMIND abarcan **17 arquetipos enemigos** (`EnemyType`) ada
 
 ---
 
-## 🔊 Motor de Audio Nativo AAudio + Sintetizador Híbrido 2A03+ Natsume
+## 🔊 Audio estéreo en Android
 
-Pipeline de audio 100% nativo en Rust (`audio.rs`), sin dependencias externas ni capas Java:
+El mezclador de Rust usa AAudio desde Android 8. En Android 7 y 7.1 entrega el mismo sonido PCM a AudioTrack mediante JNI.
 * **Sintetizador Híbrido 2A03+ (5 Canales + Eco Estéreo):** Pulse 1 lead PolyBLEP con vibrato y barrido de *duty-cycle*, Pulse 2 armónico + eco estéreo automático de 3 pasos, bajo híbrido (onda triangular 2A03 cuantizada de 16 pasos + sierra PolyBLEP filtrada LPF), arpegiador *gated* estéreo y batería completa con `NesLfsr` de 15 bits (ruido blanco y metálico).
 * **16 Pistas Musicales (`MusicTrack`):** Título, Prólogo, Fanfarria de Fase, **8 temas únicos de planeta** (`Stage(1..=8)`), Jefe, Jefe Final (NYX-Overmind), Fase Completada, Game Over y Epílogo de Victoria.
 * **25 Efectos de Sonido (`SoundEffect`):** Paneo estéreo posicional (`-0.9..=0.9`), integración estricta de fase y hasta 12 voces simultáneas.
-* **Calidad y Resiliencia Hardware:** Silencio completo al pausar, bloqueador DC, limitador suave $x / \sqrt{1 + x^2}$, enlace dinámico directo `dlopen("libaaudio.so")` (~11.6 ms de latencia) y **recuperación automática del stream** al conectar o desconectar auriculares/Bluetooth.
+* **Calidad y Resiliencia Hardware:** Silencio completo al pausar, bloqueador DC, limitador suave $x / \sqrt{1 + x^2}$, enlace dinámico directo `dlopen("libaaudio.so")` (bloques de 512 muestras por canal) y **recuperación automática del stream** al conectar o desconectar auriculares/Bluetooth.
 
 ---
 
@@ -121,67 +121,40 @@ En solitario puedes elegir libremente. En cooperativo la plaza determina el oper
 
 ### Cómo jugar por Bluetooth
 
-1. Instala la misma versión en dos, tres o cuatro móviles Android ARM64. Vincula cada invitado con el anfitrión en los ajustes de Bluetooth de Android.
-2. Entra en **Cooperativo**. Si Android pide acceso a dispositivos cercanos, permite el acceso para usar la sala.
-3. El anfitrión pulsa **Crear sala** y juega con P1.
-4. Cada invitado pulsa **Unirse** hasta ver el nombre del teléfono anfitrión. Elige una plaza distinta de P2 a P4 y pulsa **Conectar**.
-5. Cuando aparezcan los compañeros, P1 pulsa **Iniciar partida**. Cualquier piloto puede pausar. P1 reanuda o reintenta. Al salir un integrante se cierra la sesión y hay que crear otra sala.
+1. Instala la misma versión en dos, tres o cuatro dispositivos y vincula cada invitado con el anfitrión en los ajustes de Android.
+2. En **Multijugador**, P1 elige **Anfitrión** y pulsa **Abrir sala**. Cada invitado elige una plaza diferente de P2 a P4 y toca el nombre del teléfono para seleccionar a P1.
+3. En Android 12 o posterior acepta **Dispositivos cercanos** si se solicita. Si Bluetooth está apagado, Android pedirá confirmación para encenderlo. Puedes cancelar y volver a intentarlo desde la sala.
+4. Cuando Bluetooth esté listo, P1 pulsa **Abrir sala** y cada invitado pulsa **Conectar**. Al aparecer los pilotos, P1 pulsa **Iniciar**.
+5. Cualquier piloto puede pausar. P1 reanuda o reintenta. Si alguien abandona el grupo, crea otra sala.
 
-La versión RC2 incluye sockets RFCOMM y sincronización a 30 paquetes por segundo. Las pruebas automáticas simulan cuatro instancias del motor. La prueba simultánea en cuatro móviles sigue pendiente.
+El juego solo utiliza dispositivos ya vinculados. La campaña individual funciona sin Bluetooth. El cooperativo sincroniza 30 paquetes por segundo y usa el mismo campo de 960 × 540 para todos los pilotos.
 
----
+## Compatibilidad de Android
 
-## 🏛️ Especificaciones Técnicas
+El APK universal reúne las cuatro bibliotecas de Rust. Android elige la adecuada al instalarlo.
 
-* **Arquitectura 100% Nativa (`android.app.NativeActivity`):**
-  * Arranque directo en `ANativeActivity_onCreate` (22 módulos Rust en `app/src/main/rust/src/`).
-  * La simulación, el renderizado y el audio son nativos. El motor usa JNI para la pantalla inmersiva y Bluetooth. Los sockets tienen hilos independientes.
-  * **Alineación de 16 KB (`0x4000`) y PIC/PIE:** Cumple las exigencias de Android 15+ y Google Play (`Type: DYN`, `AArch64`, `LOAD` alineados a `0x4000`).
-* **Stack Verificado:**
-  * **Compile / Target SDK:** `37` | **Min SDK:** `23` (Android 6.0+)
-  * **Android Gradle Plugin (AGP):** `9.5.1` | **Gradle:** `9.9.1`
-  * **Android NDK:** `30.0.14904198` (`ndkVersion '30.0.14904198 rc1'`) | **Build-Tools:** `37.0.0` | **Java:** `11`
-  * **Rust:** `stable` Edition `2021` (única dependencia Cargo: `jni = "0.22"` sin features por defecto)
+| CPU | 32 bits | 64 bits |
+| --- | --- | --- |
+| ARM | `armeabi-v7a` | `arm64-v8a` |
+| Intel y compatibles | `x86` | `x86_64` |
 
----
+- **Android 7 a Android 17** (API 24–37). Compilación y objetivo en API 37. La aplicación está identificada como juego y solicita orientación horizontal fija.
+- La ventana mantiene la pantalla encendida en primer plano. Al perder el foco se suspenden el dibujo y el audio.
+- El motor adapta la imagen y el tacto al espacio útil, incluidos los recortes de cámara. En solitario usa entre 960 y 1440 píxeles virtuales de ancho por 540 de alto. El escalado independiente por eje puede cambiar las proporciones en tabletas, ventanas estrechas y pantallas ultrapanorámicas.
+- La actividad del sistema `android.app.NativeActivity` carga `libai_rebellion.so`. El motor controla la simulación, los gráficos, la entrada y la mezcla de audio desde Rust. Las cuatro bibliotecas tienen segmentos ELF alineados a 16 KB.
 
-## 🛠️ Flujo de Compilación y Ejecución
+## Compilar en Cloud Shell
 
-### 1. Compilación Cruzada Local en Cloud Shell `/tmp` (Flujo Principal Recomendado)
-Aísla Android SDK/NDK, Rustup/Cargo y Gradle en `/tmp` para proteger `$HOME` (~4.8 GB) y compila ARM64 en segundos:
+Con Linux x86_64 y JDK 21, el instalador prepara Android SDK, NDK r30 y Rust estable en `/tmp`. Gradle 9.9.4 y AGP 9.5.3 ejecutan la compilación de las cuatro ABI automáticamente. Consulta la [guía de instalación y firma](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md) para configurar la clave local de producción.
 
 ```bash
-# 1. Provisionar entorno en /tmp (idempotente tras cada reinicio de Cloud Shell)
 ./setup-dev-tmp.sh
 source /tmp/ai_rebellion_env.sh
-
-# 2. Ejecutar tests unitarios en host (x86_64 via .stubs/) y compilar ARM64 (16 KB + PIE)
 ./build_rust_local.sh --test
-
-# 3. Empaquetar APK Debug o Release (aislado en /tmp/ai_rebellion)
-./gradlew assembleDebug
-./gradlew assembleRelease
-```
-*Salida generada:* `/tmp/ai_rebellion/outputs/apk/debug/app-debug.apk` y `/tmp/ai_rebellion/outputs/apk/release/app-release.apk`.
-
-### 2. Alternativa / Fallback: Compilación Nativa en Termux vía ADB
-```bash
-adb-phone connect
-./compilar_en_termux.sh
+./gradlew assembleDebug assembleRelease lintRelease
+./build_rust_local.sh --verify-apk
 ```
 
-### 3. Instalación y Validación en Dispositivo Real (TECNO BF7)
-```bash
-adb -s localhost:5555 install -r /tmp/ai_rebellion/outputs/apk/debug/app-debug.apk
-adb -s localhost:5555 logcat -c
-adb -s localhost:5555 shell monkey -p com.diamon.iarebellion -c android.intent.category.LAUNCHER 1
-adb -s localhost:5555 logcat -v time -s AIRebellionNative:V AndroidRuntime:E
-```
+El APK firmado se guarda en `/tmp/ai_rebellion/outputs/apk/release/app-release.apk`. Para desarrollo sin firma de producción, ejecuta solo `./gradlew assembleDebug` y usa `/tmp/ai_rebellion/outputs/apk/debug/app-debug.apk`.
 
----
-
-## 📖 Documentación de Referencia
-
-* **[`GUIA_DESARROLLO_CLOUD_SHELL_TMP.md`](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md):** Guía completa del entorno aislado en `/tmp`, stack verificado, firma Release (`apksigner verify`), mapa de scripts, pruebas unitarias (`cargo test` + `.stubs/`) y troubleshooting.
-* **[`GUIA_DESARROLLO_RUST_ANDROID.md`](GUIA_DESARROLLO_RUST_ANDROID.md):** Especificación técnica exhaustiva de los 22 módulos Rust, 15 estados `GameState`, fórmulas táctiles, cámara lineal, jefes multi-parte, narrativa/retratos, sintetizador 2A03+ y protocolo multijugador.
-* **[`GEMINI.md`](GEMINI.md):** Directiva operativa estándar para agentes Antigravity / Gemini.
+Consulta la [guía del motor Rust](GUIA_DESARROLLO_RUST_ANDROID.md), el [plan de pruebas](PLAN.md) y las [instrucciones de mantenimiento](GEMINI.md).

@@ -1,7 +1,7 @@
 # Guía de Desarrollo, Compilación y Especificaciones Técnicas: AI Rebellion (Rust + Android)
 
 > **IA Rebellion: Final Mission Cyber Assault** es un arcade shmup espacial con arquitectura **100% nativa en Rust** (`android.app.NativeActivity`), inspirado en las mecánicas de combate, narrativa Famicom y satélites orbitales de **Final Mission / S.C.A.T.** (Natsume Japón, 1990) y el horror biomecánico de **Abadox** (1989).
-> Este documento reúne la especificación técnica completa del motor implementado: arquitectura de los **22 módulos Rust**, los **15 estados de `GameState`**, la máquina de estados táctil con exclusión mutua estricta, el rasterizador vectorial SDF y cámara lineal pura, la campaña de 8 fases y jefes multi-parte, el sistema compartido de interfaz/narrativa/retratos (`ui.rs`, `story.rs`, `portraits.rs`), el sintetizador híbrido 2A03+ sobre AAudio, el estado real del protocolo multijugador y los flujos de compilación ARM64 con alineación de 16 KB.
+> Este documento reúne la especificación técnica completa del motor implementado: arquitectura de los **24 módulos Rust**, los **15 estados de `GameState`**, la máquina de estados táctil con exclusión mutua estricta, el rasterizador vectorial SDF y cámara lineal pura, la campaña de 8 fases y jefes multi-parte, el sistema compartido de interfaz/narrativa/retratos (`ui.rs`, `story.rs`, `portraits.rs`), el sintetizador híbrido 2A03+ sobre AAudio y AudioTrack, el estado real del protocolo multijugador y los flujos de compilación universal con alineación de 16 KB.
 
 ![Captura de Gameplay en Dispositivo Real (TECNO BF7)](docs_gameplay_screenshot.png)
 
@@ -9,7 +9,7 @@
 
 ## 1. Arquitectura 100% Rust Nativo (`android.app.NativeActivity`)
 
-El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física a 60 FPS, rasterizado vectorial SDF, entrada multitáctil y síntesis de audio estéreo) directamente en código máquina ARM64 compilado con Rust, sin clases Java de aplicación (`java.srcDirs = []`) ni pausas de Garbage Collector:
+El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física a 60 FPS, rasterizado vectorial SDF, entrada multitáctil y síntesis de audio estéreo) directamente en código máquina ARM y x86 de 32 y 64 bits compilado con Rust, sin clases Java de aplicación (`java.srcDirs = []`) ni pausas de Garbage Collector:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -24,7 +24,7 @@ El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física 
                    │ Lectura Directa  │ Volcado Stride │ Streaming PCM
                    ▼                  │ ARGB -> RGBA   │ 44.1 kHz Stereo
  ┌────────────────────────────────────┴────────────────┴─────────────────┐
- │          MOTOR NATIVO EN RUST — 22 MÓDULOS (libai_rebellion.so)       │
+ │          MOTOR NATIVO EN RUST — 24 MÓDULOS (libai_rebellion.so)       │
  │                                                                       │
  │  Entrada C ABI y Ciclo de Vida:                                       │
  │  • lib.rs + native_activity.rs (ANativeActivity_onCreate, foco, BACK) │
@@ -43,12 +43,12 @@ El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física 
  └───────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1.1 Mapa Completo de los 22 Módulos Rust (`app/src/main/rust/src/`)
+### 1.1 Mapa Completo de los 24 Módulos Rust (`app/src/main/rust/src/`)
 
 | # | Módulo | Responsabilidad en el motor |
 | :-: | :--- | :--- |
-| **1** | `lib.rs` | Declara los 21 submódulos y re-exporta `ANativeActivity_onCreate`. |
-| **2** | `native_activity.rs` | Punto de entrada C ABI, `NativeEngine`, hilos `NativeRenderThread` y `NativeAudioThread`, `ANativeWindow` con corrección de stride, `AInputQueue` (táctil + `AKEYCODE_BACK`), protección de dimensiones físicas (`window_dims`/`virt_dims`), pausa por pérdida de foco y `apply_immersive_fullscreen()`. |
+| **1** | `lib.rs` | Declara los 23 submódulos y re-exporta `ANativeActivity_onCreate`. |
+| **2** | `native_activity.rs` | Punto de entrada C ABI, `NativeEngine`, hilos `NativeRenderThread` y `NativeAudioThread`, `ANativeWindow` con corrección de stride, `AInputQueue` (táctil + `AKEYCODE_BACK`), protección de dimensiones físicas (`Viewport`), pausa por pérdida de foco y `apply_immersive_fullscreen()`. |
 | **3** | `game.rs` | Bucle maestro de los 15 estados `GameState`, colisiones físicas/proyectiles, auto-aim satelital prioritario (`0.45x`), radio beats con *typewriter*, flujo de campaña/reintento, pausa y puente con audio/multijugador. |
 | **4** | `renderer.rs` | Rasterizador vectorial SDF por software, resolución virtual dinámica (`virt_w × 540`), 8 biomas + cámaras interiores, fuente bitmap 5×7 con español completo (`ÁÉÍÓÚÜÑ¡¿`), menús, HUD y sistema de partículas/estrellas. |
 | **5** | `portraits.rs` | Motor de arte vectorial recortado (`Clip` estricto sin heap): 10 retratos tácticos con animación de habla, 4 ilustraciones de prólogo, 3 del epílogo, mapa interactivo del Sistema Solar y caja de diálogo *typewriter*. |
@@ -69,38 +69,16 @@ El motor de AI Rebellion ejecuta todo el bucle en caliente (simulación física 
 | **20** | `menu.rs` | Portada, selección de operador y logros. |
 | **21** | `scenery.rs` | Transiciones, tormenta, invasión y ventanales de la cámara del jefe. |
 | **22** | `armor.rs` | Blindaje de cada jefe y guía de las salvas de fase. |
+| **23** | `interface.rs` | Paneles, sala, indicadores y escenas de la interfaz. |
+| **24** | `viewport.rs` | Tamaño útil, adaptación del búfer y coordenadas de entrada. |
 
-### 1.2 Pipeline Directo de Volcado a `ANativeWindow` con Corrección de Stride
-Rust interactúa directamente con el búfer de píxeles asignado por `SurfaceFlinger` en formato `WINDOW_FORMAT_RGBA_8888`. Para adaptarse a los requerimientos de alineación de GPU ARM64 ($stride \ge width$), cada fotograma se bloquea, permuta canales ARGB (`0xAARRGGBB`) a RGBA little-endian (`0xAABBGGRR`) y se publica sin copias intermedias:
+### 1.2 Copia al búfer de Android
 
-```rust
-let mut out_buffer: ANativeWindow_Buffer = std::mem::zeroed();
-let lock_res = ANativeWindow_lock(win, &mut out_buffer, std::ptr::null_mut());
-
-if lock_res == 0 && !out_buffer.bits.is_null() && out_buffer.stride >= out_buffer.width {
-    let stride = out_buffer.stride as usize;
-    let copy_w = (out_buffer.width as usize).min(game.width);
-    let copy_h = (out_buffer.height as usize).min(game.height);
-    let dst_ptr = out_buffer.bits as *mut u32;
-
-    for y in 0..copy_h {
-        let src_offset = y * game.width;
-        let dst_row = dst_ptr.add(y * stride);
-        for x in 0..copy_w {
-            let argb = pixel_buffer[src_offset + x];
-            let rgba = (argb & 0xFF00FF00)
-                | ((argb & 0x00FF0000) >> 16)
-                | ((argb & 0x000000FF) << 16);
-            *dst_row.add(x) = rgba;
-        }
-    }
-    ANativeWindow_unlockAndPost(win);
-}
-```
+`NativeEngine` protege la superficie y su `Viewport` con el mismo bloqueo. Cada `ANativeWindow_lock` exitoso tiene su correspondiente `ANativeWindow_unlockAndPost`, incluso si cambia el formato. Se comprueban puntero, dimensiones, formato de 32 bits y `stride` antes de escribir. `Viewport::blit` intercambia rojo y azul para convertir ARGB a RGBA en memoria little-endian. Omite los píxeles de relleno al final de cada fila y ajusta ambos ejes si el búfer cambia de tamaño.
 
 ### 1.3 Bombeo No Bloqueante de `AInputQueue` (Táctil + Botón Atrás)
 En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloqueante respetando `AInputQueue_preDispatchEvent` (si devuelve `!= 0`, el sistema ya despachó el evento y no se llama a `finishEvent`):
-- **`AINPUT_EVENT_TYPE_MOTION`:** Escala cada puntero con `(virt_w / phys_w, virt_h / phys_h)` y despacha `DOWN`/`POINTER_DOWN`, `MOVE`, `UP`/`POINTER_UP` y `CANCEL` (`touch_controls.reset()`).
+- **`AINPUT_EVENT_TYPE_MOTION`:** Resta los márgenes seguros y escala cada puntero con `(virt_w / ancho_útil, virt_h / alto_útil)` y despacha `DOWN`/`POINTER_DOWN`, `MOVE`, `UP`/`POINTER_UP` y `CANCEL` (`touch_controls.reset()`).
 - **`AINPUT_EVENT_TYPE_KEY` (`AKEYCODE_BACK`):** Invoca `game.on_back_pressed()` en flanco de bajada (`repeat_count == 0`): pausa/reanuda en partida (`InGame`/`BossIntro`/`BossBattle` $\leftrightarrow$ `Paused`), vuelve desde submenús/prólogo/game over/victoria, avanza `StageIntro`/`StageClear` y retorna `false` únicamente en `TitleMenu` para permitir que Android cierre la actividad. Teclas de volumen y hardware del sistema retornan `0` para que Android las procese normalmente.
 
 ### 1.4 Pantalla Completa Inmersiva, Cutout, Protección de Dimensiones Físicas y Foco
@@ -120,19 +98,17 @@ En cada iteración de `render_loop`, `AInputQueue` se drena de forma no bloquean
        </style>
    </resources>
    ```
-   El uso explícito de `windowTranslucentStatus=false` y `windowTranslucentNavigation=false` junto con barras `@android:color/transparent` y `shortEdges` evita sombreados traslúcidos del sistema y garantiza cobertura completa sobre el *notch* desde Android 9 (API 28) hasta Android 17 (API 37).
+   Desde API 28 el motor obtiene los márgenes del recorte con `WindowInsets.getDisplayCutout()`. Mantiene la imagen y los botones dentro del área útil.
 
 2. **`apply_immersive_fullscreen()` (NDK + JNI puntual solo en ciclo de vida):**
    Invocado únicamente en `ANativeActivity_onCreate`, `on_resume` y `on_window_focus_changed(has_focus != 0)` (nunca en el hilo de renderizado ni por fotograma):
    - Aplica las banderas NDK vía `ANativeActivity_setWindowFlags`: `AWINDOW_FLAG_FULLSCREEN | AWINDOW_FLAG_KEEP_SCREEN_ON | AWINDOW_FLAG_LAYOUT_IN_SCREEN | AWINDOW_FLAG_LAYOUT_NO_LIMITS | AWINDOW_FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS`.
-   - Usa `jni = "0.22"` (`default-features = false`, punteros crudos `JNINativeInterface_`) en el hilo de UI para llamar a `DecorView.setSystemUiVisibility(5894)` (`IMMERSIVE_STICKY`, compatibilidad API 23+).
+   - Usa `jni = "0.22.5"` (`default-features = false`, punteros crudos `JNINativeInterface_`) en el hilo de UI para llamar a `DecorView.setSystemUiVisibility(5894)` (`IMMERSIVE_STICKY`, compatibilidad API 24+).
    - En **Android 11+ (`sdk_version >= 30`, hasta API 37)** ejecuta además `Window.setDecorFitsSystemWindows(false)`, `WindowInsetsController.hide(7)` (`systemBars()`) y `setSystemBarsBehavior(2)` (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`), limpiando cualquier excepción JNI y todas las referencias locales.
 
-3. **Protección de dimensiones físicas en `on_native_window_resized`:**
-   `NativeEngine` mantiene separadas las dimensiones físicas reales (`window_dims`) y la geometría virtual aplicada mediante `ANativeWindow_setBuffersGeometry` (`virt_dims`). Al configurar el buffer virtual `(virt_w, virt_h)`, Android dispara un eco de `on_native_window_resized` reportando `(virt_w, virt_h)` en `ANativeWindow_getWidth/getHeight`, mientras que `AMotionEvent` continúa llegando en píxeles físicos reales. `set_window()` y `resize_window()` detectan `applied_virt == Some((w, h))` e ignoran ese eco, preservando el escalado táctil 1:1 exacto.
+3. **Dimensiones físicas y foco.** El motor consulta la vista raíz al crear la ventana, al recibir cambios de superficie o contenido y al recuperar el foco. Así distingue el tamaño físico del virtual ya fijado con `ANativeWindow_setBuffersGeometry`. Si la vista aún no tiene tamaño, usa las dimensiones iniciales de la superficie. Se reinician los gestos al suspenderse o cambiar de resolución virtual.
 
-4. **Pausa térmica por pérdida de foco (`has_focus` + `sync_audio_pause()`):**
-   Cuando el usuario abre el panel de notificaciones, el selector de apps o un diálogo del sistema (`on_window_focus_changed(0)`), `sync_audio_pause()` silencia/pausa el stream AAudio (`is_paused || !has_focus`) y `render_loop` entra en reposo térmico de `33 ms` evitando rasterizar y postear fotogramas inútiles a SurfaceFlinger (en `onPause`/`onStop` el reposo es de `50 ms`, y sin ventana activa de `100 ms`).
+4. **Política de Android.** El manifiesto declara `appCategory="game"`, `isGame="true"` para Android 7, `screenOrientation="landscape"` y `hasCode="false"`. El sistema carga la actividad nativa. Se mantiene la entrega de teclas Atrás a la cola nativa con `enableOnBackInvokedCallback="false"`. `FLAG_KEEP_SCREEN_ON` mantiene encendida la pantalla mientras la ventana está visible. El motor suspende audio y dibujo al perder el foco. La entrada sigue drenándose para responder a Android durante los diálogos.
 
 ### 1.5 Los 15 Estados Reales de `GameState` (`game.rs`)
 
@@ -267,9 +243,7 @@ $$(x_{sat,k}, y_{sat,k}) = (P_x + \cos\theta_{orb,k} \cdot 46.0,\; P_y + \sin\th
 ## 3. Renderizado Vectorial SDF, Cámara Lineal y Entidades
 
 ### 3.1 Resolución Virtual Dinámica, Paleta y Tipografía Española
-- **Resolución virtual dinámica:** La altura interna es fija en $virt\_h = 540\text{ px}$ y el ancho se adapta en tiempo real a la relación de aspecto física del dispositivo:
-  $$aspect = \frac{W_{phys}}{H_{phys}}, \qquad virt\_w = \max\big(960,\; \text{round}(540 \times aspect)\big)$$
-  En pantallas 16:9 el buffer es $960 \times 540$; en dispositivos panorámicos como el TECNO BF7 ($1612 \times 720$) se expande a $1209 \times 540$ sin franjas negras ni estiramiento geométrico.
+- El área útil descuenta los márgenes de cámara. Para un jugador, `ancho = clamp(round(540 × ancho_útil / alto_útil), 960, 1440)` y `alto = 540`. Por ejemplo, 1612 × 720 útiles producen 1209 × 540. En cooperativo el campo común permanece en 960 × 540. El escalado por eje llena el área disponible y puede deformar la imagen en proporciones extremas. Las pruebas de `viewport.rs` incluyen tableta 4:3, ventana cuadrada, 16:10, teléfono 16:9, formatos panorámicos, recorte de cámara, relleno de fila y cambio de altura del búfer.
 - **Primitivas Vectoriales SDF:** Círculos anti-aliased (`draw_aa_circle`), cápsulas articuladas (`draw_aa_capsule`), luces puntuales volumétricas cuadráticas sin `sqrt()` en el bucle interno (`draw_volumetric_light`, atenuación $(1 - d^2/r^2)^2 \cdot I$), mezcla aditiva (*bloom*) y plumas de plasma de doble capa con *shock diamonds* (`draw_plasma_plume`).
 - **Fuente Bitmap 5×7 con soporte completo español:** `draw_simple_text` / `draw_text_centered` / `draw_text_right` renderizan el set alfanumérico, signos tácticos y diacríticos completos del español (`ÁÉÍÓÚÜÑ¡¿`) en menús, briefings, radio y banners.
 - **Paleta NES + Estética Moderna:** Conserva la armonía cromática de 14 colores inspirada en *Final Mission* para la Fase 1 (Ruined NYC: `#000000`, `#44009B`, `#7F00EF`, `#183C5C`, `#737373`, `#BBBBBB`, `#FBFBFB`, `#C74C0C`, `#A30000`, `#181C26`, `#877000`, `#FBD7A7`, `#2038EB`, `#FF4500`), ampliada con atmósferas propias para los otros 7 planetas.
@@ -425,7 +399,11 @@ Inspirado en el chip Ricoh 2A03 de Famicom y las composiciones de Natsume (*Fina
 
 ---
 
+En API 24 y 25, donde AAudio todavía no existe, el hilo de audio usa `android.media.AudioTrack` mediante JNI, con salida PCM de 16 bits estéreo a 44,1 kHz. El arreglo de muestras se reutiliza, se completan escrituras parciales y se libera la pista al cerrar. También se usa esta ruta si AAudio no se puede cargar.
+
 ## 7. Cooperativo Bluetooth
+
+Bluetooth es opcional. Hasta API 30 se declara `BLUETOOTH` y desde API 31 se solicita `BLUETOOTH_CONNECT`. El motor consulta `BluetoothManager.getAdapter()` y distingue adaptador ausente, permiso pendiente, apagado, arranque y disponibilidad. Al tocar **Abrir sala** o **Conectar**, el hilo principal procesa la petición. Si el usuario concede Dispositivos cercanos y el adaptador está apagado, se lanza [ACTION_REQUEST_ENABLE](https://developer.android.com/develop/connectivity/bluetooth/setup). Al volver con el foco se comprueba el estado sin repetir un diálogo rechazado. Durante el encendido se vuelve a consultar cada 400 ms. Una vez listo, vuelve a pulsar la acción elegida.
 
 La partida en estrella admite a P1 y tres invitados. Cada invitado se vincula a P1 en Android y usa un UUID RFCOMM distinto según la plaza. El permiso `BLUETOOTH_CONNECT` en Android 12 y posteriores se solicita desde el hilo principal. La lista muestra solo dispositivos ya vinculados. Los hilos de lectura y escritura de cada socket utilizan colas acotadas.
 
@@ -433,82 +411,16 @@ Cada paquete tiene 40 bytes. La cabecera contiene la marca X, la versión 2, el 
 
 La pérdida de enlace, la saturación de una cola de salida o un paquete de juego fuera de secuencia cierran la sesión. No hay reconexión en caliente. Las pruebas con canales en memoria cubren la sala, los cuatro jugadores, la pausa y el cierre. Consulta [PLAN.md](PLAN.md) para la cobertura de hardware.
 
-## 8. Procedimientos de Compilación y Despliegue
+## 8. Compilación y validación
 
-### 8.1 Flujo Principal Recomendado: Cross-Compilation Local en Cloud Shell (`/tmp`)
-El método más rápido y reproducible compila directamente `aarch64-linux-android` en segundos desde Cloud Shell manteniendo `$HOME` limpio. Consulta la guía dedicada [`GUIA_DESARROLLO_CLOUD_SHELL_TMP.md`](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md) para el detalle completo de variables, firma Release y troubleshooting.
+La [guía de Cloud Shell](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md) mantiene las versiones, las rutas de las cuatro ABI, la firma y los pasos para reproducir las pruebas con ADB. La receta desde la raíz es la siguiente.
 
 ```bash
-# 1. (Solo tras un reinicio de Cloud Shell) Provisionar SDK/NDK + Rust en /tmp
 ./setup-dev-tmp.sh
-
-# 2. Activar entorno aislado en /tmp
 source /tmp/ai_rebellion_env.sh
-
-# 3. Ejecutar las 5 suites unitarias en host (x86_64 via .stubs/) y compilar ARM64 (16 KB + PIE)
 ./build_rust_local.sh --test
-
-# 4. Empaquetar APK Debug o Release en /tmp/ai_rebellion/outputs/apk/
-./gradlew assembleDebug
-./gradlew assembleRelease
+./gradlew assembleRelease lintRelease
+./build_rust_local.sh --verify-apk
 ```
 
-Los flags de alineación de **16 KB (`0x4000`)** y PIC/PIE se fijan en [`app/src/main/rust/.cargo/config.toml`](app/src/main/rust/.cargo/config.toml):
-```toml
-[build]
-rustflags = [
-    "-C", "relocation-model=pic",
-    "-C", "link-arg=-Wl,-z,max-page-size=16384",
-    "-C", "link-arg=-Wl,-z,common-page-size=16384",
-    "-C", "link-arg=-landroid",
-    "-C", "link-arg=-llog"
-]
-```
-
-### 8.2 Alternativa / Fallback: Compilación Nativa en Termux vía ADB (`./compilar_en_termux.sh`)
-Si deseas compilar nativamente sobre los 4 núcleos ARM64 del teléfono físico en lugar de cruzar desde Cloud Shell, [`compilar_en_termux.sh`](compilar_en_termux.sh) utiliza **`adb shell run-as com.termux`** con `tar` y `exec-out` (sin depender de `rsync` ni `scp`):
-
-```bash
-# 1. Sincroniza app/src/main/rust hacia Termux vía tubería tar + adb shell run-as com.termux
-tar --exclude='target' -cz -C app/src/main rust \
-  | adb -s localhost:5555 shell "run-as com.termux sh -c 'tar -xz -C /data/data/com.termux/files/home/AI-Rebellion/app/src/main'"
-
-# 2. Compila nativamente con 4 núcleos Cortex-A53 (CARGO_BUILD_JOBS=4 cargo build --release)
-# 3. Extrae libai_rebellion.so con adb exec-out
-adb -s localhost:5555 exec-out \
-  "run-as com.termux cat /data/data/com.termux/files/home/AI-Rebellion/app/src/main/rust/target/release/libai_rebellion.so" \
-  > app/src/main/jniLibs/arm64-v8a/libai_rebellion.so
-
-# 4. Verifica cabeceras ELF (DYN y segmentos LOAD en 0x4000)
-readelf -l app/src/main/jniLibs/arm64-v8a/libai_rebellion.so | grep -E "LOAD|Align"
-readelf -h app/src/main/jniLibs/arm64-v8a/libai_rebellion.so | grep "Type:"
-```
-
-### 8.3 Despliegue y Validación en Dispositivo Físico
-
-```bash
-# 1. Verificar o conectar al túnel ADB
-adb-phone status
-adb-phone connect
-
-# 2. Instalar el APK compilado en /tmp
-adb -s localhost:5555 install -r /tmp/ai_rebellion/outputs/apk/debug/app-debug.apk
-
-# 3. Lanzar la actividad nativa e inspeccionar Logcat
-adb -s localhost:5555 logcat -c
-adb -s localhost:5555 shell monkey -p com.diamon.iarebellion -c android.intent.category.LAUNCHER 1
-adb -s localhost:5555 logcat -v time -s AIRebellionNative:V AndroidRuntime:E
-
-# 4. Captura visual (siempre en /tmp para proteger $HOME)
-adb-phone screenshot /tmp/captura_gameplay.png
-```
-
----
-
-## 9. Certificación de Rendimiento y Directiva para Agentes
-
-* **Dispositivo de Prueba:** TECNO BF7 / SPARK Go 2023 (Android 12, 4 núcleos ARM64 Cortex-A53, pantalla `1612×720` con cutout).
-* **Stack Verificado:** AGP `9.5.1`, Gradle `9.9.1`, `compileSdk`/`targetSdk` `37`, `minSdk` `23`, Build-Tools `37.0.0`, NDK `30.0.14904198`, Java `11`, Rust `stable` Edition `2021`.
-* **Binario:** `libai_rebellion.so` (`AArch64`, `Type: DYN`, todos los segmentos `LOAD` en `Align 0x4000`).
-* El motor tiene un objetivo de 60 FPS. La RC2 requiere mediciones sostenidas de rendimiento y latencia en hardware.
-* **Directiva Operativa:** Los agentes Antigravity / Gemini deben seguir el flujo documentado en [`GEMINI.md`](GEMINI.md) y [`GUIA_DESARROLLO_CLOUD_SHELL_TMP.md`](GUIA_DESARROLLO_CLOUD_SHELL_TMP.md), respetando siempre la arquitectura `NativeActivity` y la alineación de 16 KB.
+Consulta [PLAN.md](PLAN.md) para conocer los resultados en dispositivos y los pendientes de la versión actual.

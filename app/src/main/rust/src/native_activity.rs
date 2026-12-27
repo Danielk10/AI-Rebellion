@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use crate::bluetooth::{Permission, Radio};
 use crate::campaign::Profile;
 use crate::game::Game;
+use crate::viewport::Viewport;
 use std::path::PathBuf;
 
 // ==============================================================================
@@ -132,7 +133,7 @@ pub enum AInputEvent {}
 // ==============================================================================
 // Android NDK C ABI: Enlaces a libandroid.so y liblog.so
 // ==============================================================================
-#[link(name = "log")]
+#[cfg_attr(target_os = "android", link(name = "log"))]
 extern "C" {
     pub fn __android_log_print(prio: c_int, tag: *const c_char, fmt: *const c_char, ...) -> c_int;
 }
@@ -143,7 +144,7 @@ pub const AWINDOW_FLAG_LAYOUT_IN_SCREEN: u32 = 0x00000100;
 pub const AWINDOW_FLAG_LAYOUT_NO_LIMITS: u32 = 0x00000200;
 pub const AWINDOW_FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS: u32 = 0x80000000;
 
-#[link(name = "android")]
+#[cfg_attr(target_os = "android", link(name = "android"))]
 extern "C" {
     pub fn ANativeActivity_setWindowFlags(
         activity: *mut ANativeActivity,
@@ -237,12 +238,52 @@ impl<T> Clone for SendPtr<T> {
 unsafe impl<T> Send for SendPtr<T> {}
 unsafe impl<T> Sync for SendPtr<T> {}
 
-#[inline]
-fn compute_virtual_dims(phys_w: f32, phys_h: f32) -> (usize, usize) {
-    let aspect = phys_w.max(1.0) / phys_h.max(1.0);
-    let virt_h = VIRTUAL_HEIGHT;
-    let virt_w = ((virt_h as f32 * aspect).round() as usize).max(VIRTUAL_WIDTH);
-    (virt_w, virt_h)
+type Surface = (SendPtr<ANativeWindow>, Viewport);
+
+/// El DecorView mide la ventana física incluso cuando ANativeWindow ya
+/// informa el tamaño del búfer virtual. Leer solamente desde callbacks de UI.
+unsafe fn physical_viewport(activity: *mut ANativeActivity) -> Option<Viewport> {
+    use jni::{errors::Result, jni_sig, jni_str, objects::JObject, JavaVM};
+    let vm = JavaVM::from_raw((*activity).vm.cast());
+    vm.attach_current_thread(|env| -> Result<Option<Viewport>> {
+        let a = JObject::from_raw(env, (*activity).clazz.cast());
+        macro_rules! get {
+            ($obj:expr, $name:literal, $sig:literal) => {
+                env.call_method(&$obj, jni_str!($name), jni_sig!($sig), &[])?
+            };
+        }
+        let window = get!(a, "getWindow", "()Landroid/view/Window;").l()?;
+        let decor = get!(window, "getDecorView", "()Landroid/view/View;").l()?;
+        let w = get!(decor, "getWidth", "()I").i()?;
+        let h = get!(decor, "getHeight", "()I").i()?;
+        if w <= 0 || h <= 0 {
+            return Ok(None);
+        }
+        let mut margins = [0; 4];
+        if (*activity).sdk_version >= 28 {
+            let insets = get!(
+                decor,
+                "getRootWindowInsets",
+                "()Landroid/view/WindowInsets;"
+            )
+            .l()?;
+            if !insets.is_null() {
+                let cutout =
+                    get!(insets, "getDisplayCutout", "()Landroid/view/DisplayCutout;").l()?;
+                if !cutout.is_null() {
+                    margins = [
+                        get!(cutout, "getSafeInsetLeft", "()I").i()?,
+                        get!(cutout, "getSafeInsetTop", "()I").i()?,
+                        get!(cutout, "getSafeInsetRight", "()I").i()?,
+                        get!(cutout, "getSafeInsetBottom", "()I").i()?,
+                    ];
+                }
+            }
+        }
+        Ok(Some(Viewport::new(w, h, margins)))
+    })
+    .ok()
+    .flatten()
 }
 
 // ==============================================================================
@@ -253,12 +294,7 @@ pub struct NativeEngine {
     pub has_focus: Arc<AtomicBool>,
     pub is_paused: Arc<AtomicBool>,
     pub audio_paused: Arc<AtomicBool>,
-    pub window: Arc<Mutex<Option<SendPtr<ANativeWindow>>>>,
-    /// Dimensiones físicas reales de la pantalla para escalar `AMotionEvent`.
-    pub window_dims: Arc<Mutex<(f32, f32)>>,
-    /// Geometría virtual aplicada al buffer mediante `ANativeWindow_setBuffersGeometry`,
-    /// usada para detectar ecos de `on_native_window_resized` y no corromper `window_dims`.
-    pub virt_dims: Arc<Mutex<Option<(i32, i32)>>>,
+    window: Arc<Mutex<Option<Surface>>>,
     pub input_queue: Arc<Mutex<Option<SendPtr<AInputQueue>>>>,
     _permission: Option<Box<Permission>>,
     thread_handle: Mutex<Option<JoinHandle<()>>>,
@@ -269,15 +305,17 @@ unsafe impl Send for NativeEngine {}
 unsafe impl Sync for NativeEngine {}
 
 impl NativeEngine {
-    fn new(save_dir: Option<PathBuf>, bluetooth: Option<(Radio, Box<Permission>)>) -> Self {
+    fn new(
+        vm: jni::JavaVM,
+        save_dir: Option<PathBuf>,
+        bluetooth: Option<(Radio, Box<Permission>)>,
+    ) -> Self {
         let (radio, permission) = bluetooth.unzip();
         let running = Arc::new(AtomicBool::new(true));
         let has_focus = Arc::new(AtomicBool::new(true));
         let is_paused = Arc::new(AtomicBool::new(false));
         let audio_paused = Arc::new(AtomicBool::new(false));
         let window = Arc::new(Mutex::new(None));
-        let window_dims = Arc::new(Mutex::new((VIRTUAL_WIDTH as f32, VIRTUAL_HEIGHT as f32)));
-        let virt_dims = Arc::new(Mutex::new(None));
         let input_queue = Arc::new(Mutex::new(None));
 
         let audio_engine = Arc::new(Mutex::new(crate::audio::AudioEngine::new()));
@@ -286,7 +324,6 @@ impl NativeEngine {
         let t_focus = Arc::clone(&has_focus);
         let t_paused = Arc::clone(&is_paused);
         let t_window = Arc::clone(&window);
-        let t_dims = Arc::clone(&window_dims);
         let t_input = Arc::clone(&input_queue);
         let t_audio = Arc::clone(&audio_engine);
 
@@ -294,8 +331,7 @@ impl NativeEngine {
             .name("NativeRenderThread".to_string())
             .spawn(move || {
                 render_loop(
-                    t_running, t_focus, t_paused, t_window, t_dims, t_input, t_audio, save_dir,
-                    radio,
+                    t_running, t_focus, t_paused, t_window, t_input, t_audio, save_dir, radio,
                 );
             })
             .ok();
@@ -307,7 +343,7 @@ impl NativeEngine {
         let audio_thread_handle = thread::Builder::new()
             .name("NativeAudioThread".to_string())
             .spawn(move || {
-                crate::audio::native_playback_loop(a_running, a_audio_paused, a_audio);
+                crate::audio::native_playback_loop(vm, a_running, a_audio_paused, a_audio);
             })
             .ok();
 
@@ -317,8 +353,6 @@ impl NativeEngine {
             is_paused,
             audio_paused,
             window,
-            window_dims,
-            virt_dims,
             input_queue,
             _permission: permission,
             thread_handle: Mutex::new(thread_handle),
@@ -334,110 +368,54 @@ impl NativeEngine {
         self.audio_paused.store(should_pause, Ordering::SeqCst);
     }
 
-    pub fn set_window(&self, window: *mut ANativeWindow) {
-        if window.is_null() {
+    // Mantener juntos el puntero adquirido y su transformación. El render
+    // nunca debe escribir en una superficie que se esté reconfigurando.
+    unsafe fn update_window(&self, activity: *mut ANativeActivity, window: *mut ANativeWindow) {
+        let physical = physical_viewport(activity);
+        let Ok(mut slot) = self.window.lock() else {
             return;
-        }
-        unsafe {
-            let raw_w = ANativeWindow_getWidth(window);
-            let raw_h = ANativeWindow_getHeight(window);
-            let applied_virt = self.virt_dims.lock().ok().and_then(|g| *g);
-
-            // Solo actualizar window_dims con dimensiones físicas reales (nunca con el eco
-            // del buffer virtual ya configurado por ANativeWindow_setBuffersGeometry).
-            if raw_w > 0 && raw_h > 0 && applied_virt != Some((raw_w, raw_h)) {
-                if let Ok(mut dims) = self.window_dims.lock() {
-                    *dims = (raw_w as f32, raw_h as f32);
-                }
-            }
-
-            let (phys_w, phys_h) = self
-                .window_dims
-                .lock()
-                .ok()
-                .map(|d| *d)
-                .unwrap_or((VIRTUAL_WIDTH as f32, VIRTUAL_HEIGHT as f32));
-
-            // Calcular resolución virtual proporcional al aspect ratio real del dispositivo
-            // para cubrir el 100% de la pantalla sin franjas negras laterales ni superiores
-            let (virt_w, virt_h) = compute_virtual_dims(phys_w, phys_h);
-            if let Ok(mut vd) = self.virt_dims.lock() {
-                *vd = Some((virt_w as i32, virt_h as i32));
-            }
-
-            ANativeWindow_setBuffersGeometry(
-                window,
-                virt_w as i32,
-                virt_h as i32,
-                WINDOW_FORMAT_RGBA_8888,
-            );
-        }
-
-        if let Ok(mut win_lock) = self.window.lock() {
-            if let Some(old_win) = *win_lock {
-                if old_win.0 == window {
-                    return;
-                }
-                unsafe {
-                    ANativeWindow_release(old_win.0);
-                }
-            }
-            unsafe {
-                ANativeWindow_acquire(window);
-            }
-            *win_lock = Some(SendPtr(window));
-        }
-    }
-
-    pub fn resize_window(&self, window: *mut ANativeWindow) {
-        if window.is_null() {
-            return;
-        }
-        unsafe {
+        };
+        let previous = *slot;
+        let window = if window.is_null() {
+            let Some((ptr, _)) = previous else { return };
+            ptr.0
+        } else {
+            window
+        };
+        let same = previous.is_some_and(|(ptr, _)| ptr.0 == window);
+        let viewport = physical.unwrap_or_else(|| {
             let w = ANativeWindow_getWidth(window);
             let h = ANativeWindow_getHeight(window);
-            if w <= 0 || h <= 0 {
-                return;
+            if let Some((_, last)) = previous {
+                if same && (last.buffer_size() == (w, h) || w <= 0 || h <= 0) {
+                    return last;
+                }
             }
-
-            // Tras ANativeWindow_setBuffersGeometry(window, virt_w, virt_h, ...), Android dispara
-            // onNativeWindowResized reportando (virt_w, virt_h) en getWidth/getHeight mientras que
-            // AMotionEvent sigue llegando en píxeles físicos reales. Ignoramos ese eco para
-            // preservar siempre el escalado táctil 1:1 exacto.
-            let applied_virt = self.virt_dims.lock().ok().and_then(|g| *g);
-            if applied_virt == Some((w, h)) {
-                return;
-            }
-
-            let phys_w = w as f32;
-            let phys_h = h as f32;
-            if let Ok(mut dims) = self.window_dims.lock() {
-                *dims = (phys_w, phys_h);
-            }
-
-            let (virt_w, virt_h) = compute_virtual_dims(phys_w, phys_h);
-            if let Ok(mut vd) = self.virt_dims.lock() {
-                *vd = Some((virt_w as i32, virt_h as i32));
-            }
-
-            ANativeWindow_setBuffersGeometry(
-                window,
-                virt_w as i32,
-                virt_h as i32,
-                WINDOW_FORMAT_RGBA_8888,
-            );
+            Viewport::new(w, h, [0; 4])
+        });
+        if same && previous.is_some_and(|(_, last)| last == viewport) {
+            return;
         }
+        if !same {
+            ANativeWindow_acquire(window);
+            if let Some((old, _)) = previous {
+                ANativeWindow_release(old.0);
+            }
+        }
+        let (w, h) = viewport.buffer_size();
+        if ANativeWindow_setBuffersGeometry(window, w, h, WINDOW_FORMAT_RGBA_8888) != 0 {
+            ANativeWindow_setBuffersGeometry(window, 0, 0, WINDOW_FORMAT_RGBA_8888);
+        }
+        log_info!("Ventana {:?}, búfer {}x{}", viewport, w, h);
+        *slot = Some((SendPtr(window), viewport));
     }
 
     pub fn destroy_window(&self, window: *mut ANativeWindow) {
         // Al bloquear self.window garantizamos que el hilo de render no esté activo en lockCanvas
         if let Ok(mut win_lock) = self.window.lock() {
-            if let Some(curr_win) = *win_lock {
+            if let Some((curr_win, _)) = *win_lock {
                 if curr_win.0 == window || window.is_null() {
                     *win_lock = None;
-                    if let Ok(mut vd) = self.virt_dims.lock() {
-                        *vd = None;
-                    }
                     unsafe {
                         ANativeWindow_release(curr_win.0);
                     }
@@ -467,7 +445,7 @@ impl NativeEngine {
 
         // Desvincular ventana y cola de entrada
         if let Ok(mut win_lock) = self.window.lock() {
-            if let Some(win) = win_lock.take() {
+            if let Some((win, _)) = win_lock.take() {
                 unsafe {
                     ANativeWindow_release(win.0);
                 }
@@ -500,8 +478,7 @@ fn render_loop(
     running: Arc<AtomicBool>,
     has_focus: Arc<AtomicBool>,
     is_paused: Arc<AtomicBool>,
-    window_arc: Arc<Mutex<Option<SendPtr<ANativeWindow>>>>,
-    dims_arc: Arc<Mutex<(f32, f32)>>,
+    window_arc: Arc<Mutex<Option<Surface>>>,
     input_arc: Arc<Mutex<Option<SendPtr<AInputQueue>>>>,
     audio_engine: Arc<Mutex<crate::audio::AudioEngine>>,
     save_dir: Option<PathBuf>,
@@ -531,6 +508,10 @@ fn render_loop(
             || is_paused.load(Ordering::SeqCst)
             || !has_focus.load(Ordering::SeqCst);
         if suspended {
+            if !was_suspended {
+                game.touch_controls.reset();
+                back_down_consumed = false;
+            }
             if game.multiplayer.playing {
                 // Enviar la pausa antes de dormir y drenar los paquetes para que el
                 // otro extremo no desconecte al abrirse el panel de notificaciones.
@@ -552,18 +533,15 @@ fn render_loop(
 
         // 2. Procesar eventos táctiles y de teclado (Botón/gesto Atrás) de AInputQueue sin bloqueo
         {
-            let (win_w, win_h) = dims_arc
-                .lock()
-                .ok()
-                .map(|dims| *dims)
-                .unwrap_or((VIRTUAL_WIDTH as f32, VIRTUAL_HEIGHT as f32));
-
-            // Adaptar resolución interna del juego al aspecto físico del dispositivo (100% de pantalla)
-            let (target_virt_w, target_virt_h) = compute_virtual_dims(win_w, win_h);
+            let viewport = active_window
+                .map(|(_, v)| v)
+                .unwrap_or_else(|| Viewport::new(960, 540, [0; 4]));
+            let (target_virt_w, target_virt_h) = viewport.game_size();
 
             if !game.multiplayer.playing
                 && (game.width != target_virt_w || game.height != target_virt_h)
             {
+                game.touch_controls.reset();
                 game.resize(target_virt_w, target_virt_h);
             }
 
@@ -586,9 +564,7 @@ fn render_loop(
                                 let handled = if suspended {
                                     i32::from(event_type == AINPUT_EVENT_TYPE_MOTION)
                                 } else if event_type == AINPUT_EVENT_TYPE_MOTION {
-                                    let gw = game.width;
-                                    let gh = game.height;
-                                    handle_input_event(event, &mut game, win_w, win_h, gw, gh);
+                                    handle_input_event(event, &mut game, viewport);
                                     1
                                 } else if event_type == AINPUT_EVENT_TYPE_KEY {
                                     let keycode = AKeyEvent_getKeyCode(event);
@@ -643,7 +619,7 @@ fn render_loop(
             last_frame_instant = frame_start;
             continue;
         }
-        let Some(window) = active_window else {
+        let Some((window, viewport)) = active_window else {
             continue;
         };
         let win = window.0;
@@ -678,43 +654,37 @@ fn render_loop(
 
         // 5. Bloquear ANativeWindow y copiar directamente los píxeles respetando el stride
         if let Ok(win_lock) = window_arc.lock() {
-            if let Some(curr_win) = *win_lock {
-                if curr_win.0 == win {
+            if let Some((curr_win, current)) = *win_lock {
+                if curr_win.0 == win && current == viewport {
                     unsafe {
                         let mut out_buffer: ANativeWindow_Buffer = std::mem::zeroed();
                         let lock_res =
                             ANativeWindow_lock(win, &mut out_buffer, std::ptr::null_mut());
-                        if lock_res == 0
-                            && !out_buffer.bits.is_null()
-                            && out_buffer.width > 0
-                            && out_buffer.height > 0
-                            && out_buffer.stride >= out_buffer.width
-                        {
-                            let stride = out_buffer.stride as usize;
-                            let copy_w = out_buffer.width as usize;
-                            let copy_h = (out_buffer.height as usize).min(game.height);
-                            let dst_ptr = out_buffer.bits as *mut u32;
-
-                            // Copia de píxeles respetando el stride de hardware:
-                            // ARGB (0xAARRGGBB) se convierte a RGBA_8888 (0xAABBGGRR en little-endian)
-                            // mediante permutación de canales R y B en tiempo de volcado.
-                            for y in 0..copy_h {
-                                let src_offset = y * game.width;
-                                let dst_row = dst_ptr.add(y * stride);
-                                for x in 0..copy_w {
-                                    let sx = if copy_w == game.width {
-                                        x
-                                    } else {
-                                        x * game.width / copy_w
-                                    };
-                                    let argb = pixel_buffer[src_offset + sx];
-                                    let rgba = (argb & 0xFF00FF00)
-                                        | ((argb & 0x00FF0000) >> 16)
-                                        | ((argb & 0x000000FF) << 16);
-                                    *dst_row.add(x) = rgba;
-                                }
+                        if lock_res == 0 {
+                            if !out_buffer.bits.is_null()
+                                && matches!(
+                                    out_buffer.format,
+                                    WINDOW_FORMAT_RGBA_8888 | WINDOW_FORMAT_RGBX_8888
+                                )
+                                && out_buffer.width > 0
+                                && out_buffer.height > 0
+                                && out_buffer.stride >= out_buffer.width
+                            {
+                                let stride = out_buffer.stride as usize;
+                                // ANativeWindow garantiza height filas de stride píxeles.
+                                let dst = std::slice::from_raw_parts_mut(
+                                    out_buffer.bits.cast::<u32>(),
+                                    stride * out_buffer.height as usize,
+                                );
+                                viewport.blit(
+                                    &pixel_buffer,
+                                    game.width,
+                                    dst,
+                                    out_buffer.width as usize,
+                                    stride,
+                                );
                             }
-
+                            // Cada lock correcto necesita su unlock, incluso al cambiar de formato.
                             ANativeWindow_unlockAndPost(win);
                         }
                     }
@@ -735,29 +705,11 @@ fn render_loop(
 // ==============================================================================
 // Procesamiento de Eventos Táctiles Nativos (AInputQueue -> touch_controls)
 // ==============================================================================
-unsafe fn handle_input_event(
-    event: *mut AInputEvent,
-    game: &mut Game,
-    win_w: f32,
-    win_h: f32,
-    virt_w: usize,
-    virt_h: usize,
-) {
+unsafe fn handle_input_event(event: *mut AInputEvent, game: &mut Game, viewport: Viewport) {
     let action_full = AMotionEvent_getAction(event);
     let action = action_full & AMOTION_EVENT_ACTION_MASK;
     let pointer_index = ((action_full & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)
         >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT) as usize;
-
-    let scale_x = if win_w > 0.0 {
-        (virt_w as f32) / win_w
-    } else {
-        1.0
-    };
-    let scale_y = if win_h > 0.0 {
-        (virt_h as f32) / win_h
-    } else {
-        1.0
-    };
 
     match action {
         AMOTION_EVENT_ACTION_DOWN | AMOTION_EVENT_ACTION_POINTER_DOWN => {
@@ -766,8 +718,7 @@ unsafe fn handle_input_event(
                 let pointer_id = AMotionEvent_getPointerId(event, pointer_index);
                 let raw_x = AMotionEvent_getX(event, pointer_index);
                 let raw_y = AMotionEvent_getY(event, pointer_index);
-                let x = (raw_x * scale_x).clamp(0.0, virt_w as f32);
-                let y = (raw_y * scale_y).clamp(0.0, virt_h as f32);
+                let (x, y) = viewport.touch(raw_x, raw_y, game.width, game.height);
 
                 game.on_touch_down(pointer_id, x, y);
             }
@@ -779,8 +730,7 @@ unsafe fn handle_input_event(
                 let pointer_id = AMotionEvent_getPointerId(event, i);
                 let raw_x = AMotionEvent_getX(event, i);
                 let raw_y = AMotionEvent_getY(event, i);
-                let x = (raw_x * scale_x).clamp(0.0, virt_w as f32);
-                let y = (raw_y * scale_y).clamp(0.0, virt_h as f32);
+                let (x, y) = viewport.touch(raw_x, raw_y, game.width, game.height);
 
                 game.on_touch_move(pointer_id, x, y);
             }
@@ -792,8 +742,7 @@ unsafe fn handle_input_event(
                 let pointer_id = AMotionEvent_getPointerId(event, pointer_index);
                 let raw_x = AMotionEvent_getX(event, pointer_index);
                 let raw_y = AMotionEvent_getY(event, pointer_index);
-                let x = (raw_x * scale_x).clamp(0.0, virt_w as f32);
-                let y = (raw_y * scale_y).clamp(0.0, virt_h as f32);
+                let (x, y) = viewport.touch(raw_x, raw_y, game.width, game.height);
 
                 game.on_touch_up(pointer_id, x, y);
             }
@@ -819,7 +768,7 @@ unsafe fn get_engine<'a>(activity: *mut ANativeActivity) -> Option<&'a NativeEng
 }
 
 /// Configuración de Pantalla Completa Inmersiva y Ocultación de Botones Virtuales
-/// Con soporte y protección desde Android API 23 (Android 6.0) hasta API 37 (Android 17)
+/// Con soporte y protección desde Android API 24 (Android 7.0) hasta API 37 (Android 17)
 pub unsafe fn apply_immersive_fullscreen(activity: *mut ANativeActivity) {
     if activity.is_null() {
         return;
@@ -1058,6 +1007,9 @@ unsafe extern "C" fn on_window_focus_changed(activity: *mut ANativeActivity, has
         apply_immersive_fullscreen(activity);
     }
     if let Some(engine) = get_engine(activity) {
+        if has_focus != 0 {
+            engine.update_window(activity, std::ptr::null_mut());
+        }
         engine.has_focus.store(has_focus != 0, Ordering::SeqCst);
         engine.sync_audio_pause();
     }
@@ -1069,7 +1021,7 @@ unsafe extern "C" fn on_native_window_created(
 ) {
     log_info!("ANativeActivity::onNativeWindowCreated({:p})", window);
     if let Some(engine) = get_engine(activity) {
-        engine.set_window(window);
+        engine.update_window(activity, window);
     }
 }
 
@@ -1079,7 +1031,7 @@ unsafe extern "C" fn on_native_window_resized(
 ) {
     log_info!("ANativeActivity::onNativeWindowResized({:p})", window);
     if let Some(engine) = get_engine(activity) {
-        engine.resize_window(window);
+        engine.update_window(activity, window);
     }
 }
 
@@ -1120,7 +1072,10 @@ unsafe extern "C" fn on_input_queue_destroyed(
     }
 }
 
-unsafe extern "C" fn on_content_rect_changed(_activity: *mut ANativeActivity, _rect: *const ARect) {
+unsafe extern "C" fn on_content_rect_changed(activity: *mut ANativeActivity, _rect: *const ARect) {
+    if let Some(engine) = get_engine(activity) {
+        engine.update_window(activity, std::ptr::null_mut());
+    }
 }
 
 unsafe extern "C" fn on_configuration_changed(_activity: *mut ANativeActivity) {
@@ -1147,7 +1102,7 @@ pub unsafe extern "C" fn ANativeActivity_onCreate(
         return;
     }
 
-    // Configurar pantalla completa inmersiva y ocultación de botones virtuales (API 23..37)
+    // Configurar pantalla completa inmersiva y ocultación de botones virtuales (API 24..37)
     apply_immersive_fullscreen(activity);
 
     let callbacks = &mut *(*activity).callbacks;
@@ -1177,7 +1132,11 @@ pub unsafe extern "C" fn ANativeActivity_onCreate(
             .ok()
             .map(PathBuf::from)
     };
-    let engine = NativeEngine::new(save_dir, Radio::init(activity));
+    let engine = NativeEngine::new(
+        jni::JavaVM::from_raw((*activity).vm.cast()),
+        save_dir,
+        Radio::init(activity),
+    );
     (*activity).instance = Box::into_raw(Box::new(engine)) as *mut c_void;
 
     log_info!("✅ ANativeActivity_onCreate configurado con éxito. Motor nativo listo.");

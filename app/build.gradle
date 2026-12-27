@@ -14,18 +14,18 @@ android {
     // Redirigir la carpeta build a /tmp/ai_rebellion
     project.layout.buildDirectory.set(file("/tmp/ai_rebellion"))
 
-    namespace 'com.diamon.iarebellion'
-    compileSdk 37
+    namespace = 'com.diamon.iarebellion'
+    compileSdk = 37
 
     defaultConfig {
-        applicationId "com.diamon.iarebellion"
-        minSdk 23
-        targetSdk 37
-        versionCode 4
-        versionName "1.0.0-rc4"
+        applicationId = "com.diamon.iarebellion"
+        minSdk = 24
+        targetSdk = 37
+        versionCode = 5
+        versionName = "1.0.0-rc5"
 
         ndk {
-            abiFilters "arm64-v8a"
+            abiFilters "arm64-v8a", "armeabi-v7a", "x86", "x86_64"
         }
     }
 
@@ -48,79 +48,36 @@ android {
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
-            minifyEnabled false
+            signingConfig = signingConfigs.release
+            minifyEnabled = false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_11
-        targetCompatibility JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
-    buildToolsVersion '37.0.0'
-    ndkVersion '30.0.14904198 rc1'
+    buildToolsVersion = '37.0.0'
+    ndkVersion = '30.0.16248370'
 
     sourceSets {
         main {
             java.srcDirs = []
-            jniLibs.srcDirs = ['src/main/jniLibs']
+            jniLibs.srcDirs = [project.layout.buildDirectory.dir('generated/rustJni')]
             // El motor sintetiza el audio y dibuja en Rust. No empaquetar prototipos antiguos.
             assets.srcDirs = []
         }
     }
-
-    packaging {
-        jniLibs {
-            pickFirsts += ['**/libai_rebellion.so']
-        }
-    }
-
-    buildFeatures {
-        resValues true
-    }
 }
 
-// Tarea para compilar el motor nativo Rust con Cargo (solo si no fue precompilado en Termux)
-tasks.register('buildRust', Exec) {
-    description = "Compila el motor nativo en Rust con soporte PIE y páginas de 16 KB"
-    workingDir "${projectDir}/src/main/rust"
-    environment 'CARGO_BUILD_JOBS', '2'
-    commandLine 'cargo', 'build', '--release'
-    ignoreExitValue = true
-    onlyIf {
-        !file("${projectDir}/src/main/jniLibs/arm64-v8a/libai_rebellion.so").exists()
-    }
-
-    doLast {
-        def jniArm64Dir = file("${projectDir}/src/main/jniLibs/arm64-v8a")
-        jniArm64Dir.mkdirs()
-
-        def candidateFiles = [
-            file("${projectDir}/src/main/rust/target/aarch64-linux-android/release/libai_rebellion.so"),
-            file("${projectDir}/src/main/rust/target/release/libai_rebellion.so")
-        ]
-
-        for (candidate in candidateFiles) {
-            if (candidate.exists()) {
-                copy {
-                    from candidate
-                    into jniArm64Dir
-                }
-                println "-> Copiado ${candidate} a ${jniArm64Dir}"
-                break
-            }
-        }
-    }
+// Ejecutar siempre el control de las cuatro ABI. Cargo conserva los objetos en /tmp.
+def buildRust = tasks.register('buildRust', Exec) {
+    description = "Compila y verifica las cuatro bibliotecas Rust para Android"
+    workingDir rootProject.projectDir
+    commandLine './build_rust_local.sh'
 }
-
-// Vincula la compilación de Rust antes del empaquetado de librerías JNI
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
-    dependsOn 'buildRust'
-}
-
-dependencies {
-    // Arquitectura 100% nativa (android.app.NativeActivity)
-    // Sin dependencias pesadas de Java / AndroidX
+tasks.named('preBuild') {
+    dependsOn buildRust
 }

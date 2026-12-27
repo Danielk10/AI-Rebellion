@@ -19,3 +19,7 @@ target/
 app/src/main/rust/target/
 *.apk
 keystore.properties
+
+/app/src/main/jniLibs/
+*.jks
+*.keystore

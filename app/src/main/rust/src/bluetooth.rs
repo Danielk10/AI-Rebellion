@@ -29,7 +29,7 @@ macro_rules! call {
     }
 }
 
-#[link(name = "android")]
+#[cfg_attr(target_os = "android", link(name = "android"))]
 extern "C" {
     fn ALooper_forThread() -> *mut c_void;
     fn ALooper_addFd(
@@ -58,10 +58,28 @@ impl Drop for Permission {
 }
 unsafe extern "C" fn request(_fd: i32, _events: i32, user: *mut c_void) -> i32 {
     let state = &*(user as *const Permission);
-    if (&state.reader).read(&mut [0]).ok() != Some(1) {
+    let mut message = [0];
+    if (&state.reader).read(&mut message).ok() != Some(1) {
         return 0;
     }
     let _ = state.vm.attach_current_thread(|env| -> Result<()> {
+        if message[0] == Dialog::Enable as u8 {
+            let action = env.new_string("android.bluetooth.adapter.action.REQUEST_ENABLE")?;
+            let intent = env.new_object(
+                jni_str!("android/content/Intent"),
+                jni_sig!("(Ljava/lang/String;)V"),
+                &[JValue::Object(&action)],
+            )?;
+            call!(
+                env,
+                &*state.activity,
+                "startActivityForResult",
+                "(Landroid/content/Intent;I)V",
+                JValue::Object(&intent),
+                JValue::Int(95)
+            );
+            return Ok(());
+        }
         let permission = env.new_string("android.permission.BLUETOOTH_CONNECT")?;
         let names = env.new_object_array(1, jni_str!("java/lang/String"), &permission)?;
         call!(
@@ -86,7 +104,16 @@ pub struct Radio {
     index: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialog {
+    Connect,
+    Enable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
+    Unsupported,
+    Starting,
     Permission,
     Off,
     Ready,
@@ -135,10 +162,19 @@ impl Radio {
         ))
     }
 
-    pub fn refresh(&mut self, ask: bool) -> Result<Status> {
-        self.paired.clear();
+    pub fn prompt(&mut self, dialog: Dialog) -> bool {
+        self.writer.write_all(&[dialog as u8]).is_ok()
+    }
+
+    pub fn refresh(&mut self) -> Result<Status> {
+        let previous = std::mem::take(&mut self.paired);
+        let selected = previous.get(self.index);
         self.index = 0;
         self.vm.attach_current_thread(|env| -> Result<Status> {
+            let a = adapter(env, &self.activity)?;
+            if a.is_null() {
+                return Ok(Status::Unsupported);
+            }
             if self.api >= 31 {
                 let perm = env.new_string("android.permission.BLUETOOTH_CONNECT")?;
                 if call!(
@@ -151,21 +187,33 @@ impl Radio {
                 .i()?
                     != 0
                 {
-                    if ask {
-                        let _ = self.writer.write_all(&[1]);
-                    }
                     return Ok(Status::Permission);
                 }
             }
-            let a = adapter(env)?;
-            if a.is_null() || !call!(env, &a, "isEnabled", "()Z").z()? {
-                return Ok(Status::Off);
+            match call!(env, &a, "getState", "()I").i()? {
+                11 => return Ok(Status::Starting), // STATE_TURNING_ON
+                12 => {}                           // STATE_ON
+                _ => return Ok(Status::Off),
             }
             let set = call!(env, &a, "getBondedDevices", "()Ljava/util/Set;").l()?;
             let iter = call!(env, &set, "iterator", "()Ljava/util/Iterator;").l()?;
             while call!(env, &iter, "hasNext", "()Z").z()? {
                 env.with_local_frame(16, |env| -> Result<()> {
                     let dev = call!(env, &iter, "next", "()Ljava/lang/Object;").l()?;
+                    // El orden del Set puede cambiar al volver del diálogo.
+                    if let Some((_, old)) = selected {
+                        if call!(
+                            env,
+                            &dev,
+                            "equals",
+                            "(Ljava/lang/Object;)Z",
+                            JValue::Object(old)
+                        )
+                        .z()?
+                        {
+                            self.index = self.paired.len();
+                        }
+                    }
                     let name = call!(env, &dev, "getName", "()Ljava/lang/String;").l()?;
                     let label = if name.is_null() {
                         "DISPOSITIVO".into()
@@ -203,6 +251,7 @@ impl Radio {
         let (out, rx) = mpsc::sync_channel::<Frame>(60);
         let (tx, incoming) = mpsc::sync_channel::<Frame>(120);
         let thread_vm = vm.clone();
+        let activity = self.activity.clone();
         thread::spawn(move || {
             let _=thread_vm.attach_current_thread(|env|->Result<()>{
                 let text=env.new_string(format!("876f5ff0-f65e-409c-a6f7-a6a093fedb0{}",slot))?;
@@ -214,7 +263,7 @@ impl Radio {
                     call!(env,&sock,"connect","()V");
                     sock
                 } else {
-                    let a=adapter(env)?;
+                    let a=adapter(env, &activity)?;
                     let label=env.new_string(format!("IA Rebellion P{}",slot+1))?;
                     let listener=call!(env,a,"listenUsingRfcommWithServiceRecord","(Ljava/lang/String;Ljava/util/UUID;)Landroid/bluetooth/BluetoothServerSocket;",JValue::Object(&label),JValue::Object(&uuid)).l()?;
                     if !register(env,&handles,&listener)? {return Ok(());}
@@ -259,13 +308,25 @@ impl Radio {
     }
 }
 
-fn adapter<'a>(env: &mut Env<'a>) -> Result<JObject<'a>> {
-    env.call_static_method(
-        jni_str!("android/bluetooth/BluetoothAdapter"),
-        jni_str!("getDefaultAdapter"),
-        jni_sig!("()Landroid/bluetooth/BluetoothAdapter;"),
-        &[],
-    )?
+fn adapter<'a>(env: &mut Env<'a>, activity: &Object) -> Result<JObject<'a>> {
+    let service = env.new_string("bluetooth")?;
+    let manager = call!(
+        env,
+        activity,
+        "getSystemService",
+        "(Ljava/lang/String;)Ljava/lang/Object;",
+        JValue::Object(&service)
+    )
+    .l()?;
+    if manager.is_null() {
+        return Ok(manager);
+    }
+    call!(
+        env,
+        &manager,
+        "getAdapter",
+        "()Landroid/bluetooth/BluetoothAdapter;"
+    )
     .l()
 }
 fn register(env: &mut Env, sockets: &Sockets, obj: &JObject) -> Result<bool> {
