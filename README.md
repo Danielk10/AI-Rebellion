@@ -10,9 +10,9 @@
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Descargar APK universal de Android · v1.0.0-rc9](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc9/IA-Rebellion-v1.0.0-rc9-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc9) · [Plan, pruebas y relevo](PLAN.md)
+[Descargar APK universal de Android · v1.0.0-rc10](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc10/IA-Rebellion-v1.0.0-rc10-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc10) · [Plan y pruebas](PLAN.md)
 
-**RC10 en desarrollo** incorpora la misma historia en solitario y en equipo. El enlace de descarga de arriba corresponde a RC9. Para jugar juntos con las novedades, instala la misma compilación de RC10 en todos los dispositivos.
+**RC10** permite jugar la misma historia en solitario y en equipo, con guardados independientes. Para jugar por Bluetooth, instala RC10 en todos los dispositivos. Esta versión cambia el protocolo de conexión.
 
 ## Campaña
 

@@ -1074,7 +1074,7 @@ mod tests {
         g.update(0.3);
         assert_eq!(g.multiplayer.device(), "NUEVO");
         {
-            let mut st = radio.state.lock().unwrap();
+            let st = radio.state.lock().unwrap();
             assert_eq!(st.opens, [(1, false), (1, false)]);
             let mut accepted = packet(LOBBY, 3, 0);
             accepted[8] = 1;

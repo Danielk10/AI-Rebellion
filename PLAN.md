@@ -2,7 +2,7 @@
 
 **27 de diciembre de 2026 · IA Rebellion v1.0.0-rc10 · código 10**
 
-El APK de producción local es `/tmp/IA-Rebellion-v1.0.0-rc10-universal.apk`. La versión publicada anterior es [RC9](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc9). Su [registro de desarrollo](https://github.com/Danielk10/AI-Rebellion/blob/v1.0.0-rc9/PLAN.md) conserva las pruebas y los cambios de RC6 a RC9.
+El [prelanzamiento de RC10](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc10) incluye el [APK universal firmado para pruebas](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc10/IA-Rebellion-v1.0.0-rc10-universal.apk) para Android 7 a 17. El [registro de RC9](https://github.com/Danielk10/AI-Rebellion/blob/v1.0.0-rc9/PLAN.md) conserva las pruebas y los cambios de RC6 a RC9.
 
 ## Cambios de RC10
 
@@ -23,7 +23,7 @@ El APK de producción local es `/tmp/IA-Rebellion-v1.0.0-rc10-universal.apk`. La
 | Android | `clean assembleRelease assembleDebug lintRelease` completado. Lint sin errores y cuatro avisos del manifiesto por tres atributos de versiones posteriores a API 24 y la orientación horizontal fija. |
 | APK | Paquete `com.diamon.iarebellion`, API 24–37, firma v2 igual a RC9, sin depuración, `zipalign` correcto y segmentos ELF de 16 KB en arm64-v8a, armeabi-v7a, x86 y x86_64. |
 
-SHA-256 del APK de producción `97edb50efeacf512085371fc1a5201b255b8633099ed396ce69e665fb776ea7a`.
+Compara la huella SHA-256 del APK descargado con la que figura en las [notas de RC10](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc10). El APK registra la revisión de Git en `META-INF/version-control-info.textproto`.
 
 SHA-256 del certificado de RC9 y RC10 `dece53319f01d955381e6914a8ccf2db1824b633c3c0eb250bb67610f310254b`.
 
