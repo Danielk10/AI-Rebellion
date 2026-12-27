@@ -71,6 +71,7 @@ impl Satellite {
 
 #[derive(Clone, Debug)]
 pub struct Player {
+    pub render_from: (f32, f32),
     pub id: u8,
     pub x: f32,
     pub y: f32,
@@ -109,6 +110,7 @@ pub struct Player {
 impl Player {
     pub fn new(id: u8, start_x: f32, start_y: f32) -> Self {
         let mut p = Self {
+            render_from: (start_x, start_y),
             id,
             x: start_x,
             y: start_y,
@@ -195,6 +197,7 @@ impl Player {
         self.is_backpedaling = false;
         self.measured_vx = 0.0;
         self.measured_vy = 0.0;
+        self.render_from = (self.x, self.y);
         self.prev_x = self.x;
         self.prev_y = self.y;
     }

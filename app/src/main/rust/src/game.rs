@@ -35,6 +35,7 @@ pub enum GameState {
 }
 
 pub struct Game {
+    pub splash: Option<crate::splash::Splash>,
     pub state: GameState,
     pub state_timer: f32,
     pub width: usize,
@@ -99,6 +100,7 @@ impl Game {
         let players = vec![p1];
 
         Self {
+            splash: None,
             state: GameState::TitleMenu,
             state_timer: 0.0,
             width: w,
@@ -253,7 +255,7 @@ impl Game {
         self.renderer.turn_hint = self.level_manager.turn_hint;
     }
 
-    fn start_prologue(&mut self) {
+    pub(crate) fn start_prologue(&mut self) {
         self.touch_controls.reset();
         self.prev_satellite_lock = false;
         self.radio_beat = None;
@@ -267,7 +269,7 @@ impl Game {
         self.set_track(MusicTrack::PrologueTheme);
     }
 
-    fn advance_prologue_slide(&mut self) {
+    pub(crate) fn advance_prologue_slide(&mut self) {
         if self.prologue_slide + 1 < story::PROLOGUE_SLIDES.len() {
             self.prologue_slide += 1;
             self.prologue_timer = 0.0;
@@ -446,7 +448,7 @@ impl Game {
 
     /// Reinicia completamente una nueva campaña desde el Nivel 1 respetando el loadout de cada operador
     pub fn start_new_campaign(&mut self) {
-        self.begin_campaign(None);
+        self.begin_campaign(None, None);
     }
 
     pub fn load_profile(&mut self, profile: Profile) {
@@ -467,7 +469,18 @@ impl Game {
     }
 
     fn checkpoint(&mut self, stage: u8) {
-        if self.solo() {
+        if self.multiplayer.playing {
+            if self.multiplayer.is_host {
+                self.profile.team_guests = self.multiplayer.guests;
+                self.profile.team = Some(crate::campaign::TeamCheckpoint::new(
+                    stage,
+                    self.total_score,
+                    self.rescues,
+                    &self.players,
+                    self.multiplayer.connected_players,
+                ));
+            }
+        } else if self.solo() {
             let p = &self.players[self.multiplayer.local_player_id as usize];
             self.profile.checkpoint = Some(Checkpoint::at_start(
                 stage,
@@ -478,7 +491,11 @@ impl Game {
         }
     }
 
-    fn begin_campaign(&mut self, resume: Option<Checkpoint>) {
+    pub(crate) fn begin_campaign(
+        &mut self,
+        resume: Option<Checkpoint>,
+        team: Option<crate::campaign::TeamCheckpoint>,
+    ) {
         let h_f = self.height as f32;
         self.total_score = resume.map_or(0, |c| c.score);
         self.rescues = resume.map_or(0, |c| c.rescues);
@@ -527,7 +544,16 @@ impl Game {
             p.lives = c.lives as i32;
             p.score = c.score;
         }
-        self.start_game(resume.map_or(1, |c| c.stage));
+        if let Some(c) = team {
+            self.total_score = c.score;
+            self.rescues = c.rescues;
+            for player in &mut self.players {
+                c.restore(player);
+            }
+            self.start_game(c.stage);
+        } else {
+            self.start_game(resume.map_or(1, |c| c.stage));
+        }
     }
 
     /// Continúa la campaña desde la fase actual tras un Game Over restaurando al operador local
@@ -586,6 +612,7 @@ impl Game {
     pub fn on_back_pressed(&mut self) -> bool {
         if self.multiplayer.playing {
             match self.state {
+                GameState::Prologue => self.return_to_title_menu(),
                 GameState::Paused => self.multiplayer.resume(),
                 GameState::InGame | GameState::BossIntro | GameState::BossBattle => {
                     self.multiplayer.pause()
@@ -653,12 +680,26 @@ impl Game {
 
     /// El dedo presiona la pantalla.
     pub fn on_touch_down(&mut self, id: i32, x: f32, y: f32) {
+        if self.splash.is_some() {
+            return;
+        }
         let on_pause = ui::pause_touch(self.renderer.safe_area()).contains(x, y);
         let w_f = self.width as f32;
         let h_f = self.height as f32;
 
         if self.multiplayer.playing {
             match self.state {
+                GameState::Prologue => {
+                    let layout = ui::PrologueLayout::new(w_f, h_f);
+                    let skip = layout.skip_btn.expanded(8.).contains(x, y);
+                    if skip
+                        || layout.next_btn.expanded(8.).contains(x, y)
+                        || self.prologue_timer >= 0.4
+                    {
+                        self.multiplayer.advance_story(skip);
+                    }
+                    return;
+                }
                 GameState::InGame | GameState::BossIntro | GameState::BossBattle => {
                     if on_pause {
                         self.multiplayer.pause();
@@ -703,7 +744,7 @@ impl Game {
                 } else if layout.resume.contains(x, y) {
                     if let Some(c) = self.profile.checkpoint {
                         self.play_sfx(SoundEffect::UiConfirm);
-                        self.begin_campaign(Some(c));
+                        self.begin_campaign(Some(c), None);
                     }
                 } else if layout.awards.contains(x, y) {
                     self.state = GameState::Awards;
@@ -776,6 +817,9 @@ impl Game {
                         self.profile.sfx = !engine.sfx_enabled;
                         engine.set_sfx_enabled(self.profile.sfx);
                     }
+                    self.play_sfx(SoundEffect::UiMove);
+                } else if layout.fps.contains(x, y) {
+                    self.profile.fps = crate::timing::next(self.profile.fps);
                     self.play_sfx(SoundEffect::UiMove);
                 } else if layout.back.contains(x, y) {
                     self.play_sfx(SoundEffect::UiBack);
@@ -987,6 +1031,42 @@ impl Game {
             .iter()
             .position(|p| p.active)
             .unwrap_or(self.multiplayer.local_player_id as usize)
+    }
+
+    pub(crate) fn capture_positions(&mut self) {
+        for p in &mut self.players {
+            p.render_from = (p.x, p.y);
+        }
+        for b in &mut self.bullets {
+            b.render_from = (b.x, b.y);
+        }
+        for e in &mut self.enemies {
+            e.render_from = (e.x, e.y);
+        }
+    }
+
+    pub fn advance_frame(&mut self, clock: &mut crate::timing::Clock, dt: f32) {
+        if let Some(splash) = &mut self.splash {
+            if splash.advance(dt) {
+                self.splash = None;
+                self.set_track(MusicTrack::TitleTheme);
+            }
+            return;
+        }
+        let steps = clock.steps(dt);
+        if self.multiplayer.playing || self.state == GameState::MultiplayerMenu {
+            self.update(dt);
+            self.renderer.motion = (self.multiplayer.presentation_time * 30.).clamp(0., 1.);
+        } else {
+            for _ in 0..steps {
+                self.capture_positions();
+                self.update(crate::timing::STEP);
+            }
+            self.renderer.motion = clock.fraction();
+        }
+        if !matches!(self.state, GameState::InGame | GameState::BossBattle) {
+            self.renderer.motion = 1.;
+        }
     }
 
     pub(crate) fn step(&mut self, dt: f32) {
@@ -1205,7 +1285,12 @@ impl Game {
 
                     self.profile.best = self.profile.best.max(self.total_score);
                     if stage >= 8 {
-                        if self.solo() {
+                        if self.multiplayer.playing {
+                            if self.multiplayer.is_host {
+                                self.profile.team = None;
+                                self.profile.team_guests = [0; 3];
+                            }
+                        } else if self.solo() {
                             self.profile.checkpoint = None;
                         }
                         self.state = GameState::Victory;
@@ -2620,7 +2705,12 @@ impl Game {
     }
 
     pub fn render(&mut self, buffer: &mut [u32]) {
+        if let Some(splash) = &self.splash {
+            splash.draw(&self.renderer, buffer);
+            return;
+        }
         self.renderer.team_host = self.multiplayer.playing.then_some(self.multiplayer.is_host);
+        self.renderer.roster = self.multiplayer.connected_players;
         self.renderer.mission = self.mission;
         self.renderer.rescues = self.rescues;
         match self.state {
@@ -2645,13 +2735,22 @@ impl Game {
                 );
             }
             GameState::MultiplayerMenu => {
-                self.renderer
-                    .render_multiplayer_menu(buffer, self.state_timer, &self.multiplayer);
+                self.renderer.render_multiplayer_menu(
+                    buffer,
+                    self.state_timer,
+                    &self.multiplayer,
+                    self.profile.team.map(|c| c.stage),
+                );
             }
             GameState::SettingsMenu => {
                 let (music_on, sfx_on) = self.get_audio_flags();
-                self.renderer
-                    .render_settings_menu(buffer, self.state_timer, music_on, sfx_on);
+                self.renderer.render_settings_menu(
+                    buffer,
+                    self.state_timer,
+                    music_on,
+                    sfx_on,
+                    self.profile.fps,
+                );
             }
             GameState::StageIntro => {
                 self.renderer.render_stage_intro_scene(
@@ -3358,6 +3457,15 @@ mod regression {
             g.multiplayer.reset();
             g.multiplayer.waiting = true;
             g.multiplayer.connected_players = [true, true, false, false];
+            g.multiplayer.status = "EQUIPO LISTO  //  EL ANFITRIÓN PUEDE INICIAR";
+            g.profile.team = Some(crate::campaign::TeamCheckpoint::new(
+                4,
+                500,
+                1,
+                &[],
+                [true; 4],
+            ));
+            g.multiplayer.continue_team = true;
             capture(&mut g, &format!("lobby_waiting_host-{size}"));
             g.multiplayer.is_host = false;
             g.multiplayer.local_player_id = 1;
@@ -3418,19 +3526,20 @@ mod regression {
             g.state_timer = 2.0;
             capture(&mut g, &format!("victory_credits-{size}"));
 
-            // La simulación en equipo siempre usa el mismo campo. Las bandas y
+            // La simulación en equipo siempre usa el mismo campo. La proyección y
             // la correspondencia con los toques se prueban en viewport.rs.
             if (width, height) != (960, 540) {
                 continue;
             }
             g.set_multiplayer(true, 0);
-            g.multiplayer.connected_players = [true, true, true, false];
+            g.multiplayer.connected_players = [true; 4];
+            g.multiplayer.playing = true;
             g.start_new_campaign();
             g.begin_stage_gameplay();
             g.players[0].invulnerable_timer = 500.0;
-            g.update(0.35);
+            g.step(0.35);
+            g.players[2].health /= 2.;
             capture(&mut g, "coop_ingame-960");
-            g.multiplayer.playing = true;
             g.multiplayer.is_host = false;
             g.multiplayer.local_player_id = 1;
             g.pause_game();

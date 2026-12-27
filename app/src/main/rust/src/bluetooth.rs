@@ -164,6 +164,7 @@ pub enum Dialog {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Unsupported,
+    Cancelled,
     Starting,
     Permission,
     Off,
@@ -178,6 +179,9 @@ pub trait LobbyRadio: Send {
     fn device(&self) -> Option<&str>;
     fn bonded(&self) -> bool {
         self.device().is_some()
+    }
+    fn has_new_bond(&self) -> bool {
+        false
     }
     fn begin(&mut self, _host: bool) {}
     fn stop(&mut self) {}
@@ -276,14 +280,24 @@ impl Radio {
     }
 }
 
+fn service_uuid<'a>(env: &mut Env<'a>, slot: usize) -> Result<JObject<'a>> {
+    let text = env.new_string(format!("876f5ff0-f65e-409c-a6f7-a6a093fedb0{slot}"))?;
+    env.call_static_method(
+        jni_str!("java/util/UUID"),
+        jni_str!("fromString"),
+        jni_sig!("(Ljava/lang/String;)Ljava/util/UUID;"),
+        &[JValue::Object(&text)],
+    )?
+    .l()
+}
+
 impl LobbyRadio for Radio {
     fn prompt(&mut self, dialog: Dialog) -> bool {
         self.writer.write_all(&[dialog as u8]).is_ok()
     }
 
     fn refresh(&mut self) -> Result<Status> {
-        let previous = std::mem::take(&mut self.paired);
-        let selected = previous.get(self.index).map(|(_, device, _)| device);
+        self.paired.clear();
         self.index = 0;
         let result = self.vm.attach_current_thread(|env| -> Result<Status> {
             let a = adapter(env, &self.activity)?;
@@ -326,20 +340,6 @@ impl LobbyRadio for Radio {
                     if dev.is_null() {
                         return Ok(());
                     }
-                    // El orden puede cambiar al descubrir o vincular dispositivos.
-                    if let Some(old) = selected {
-                        if call!(
-                            env,
-                            &dev,
-                            "equals",
-                            "(Ljava/lang/Object;)Z",
-                            JValue::Object(old)
-                        )
-                        .z()?
-                        {
-                            self.index = self.paired.len();
-                        }
-                    }
                     let bonded = call!(
                         env,
                         &self.bridge,
@@ -353,6 +353,10 @@ impl LobbyRadio for Radio {
                     Ok(())
                 })?;
             }
+            self.index = call!(env, &self.bridge, "selectedIndex", "()I").i()? as usize;
+            if call!(env, &self.bridge, "pairingCancelled", "()Z").z()? {
+                return Ok(Status::Cancelled);
+            }
             Ok(Status::Ready)
         });
         if result.is_err() {
@@ -362,7 +366,17 @@ impl LobbyRadio for Radio {
     }
 
     fn next(&mut self) {
-        self.index = (self.index + 1) % self.paired.len().max(1);
+        self.index = (self.index + 1) % (self.paired.len() + 1);
+        let _ = self.vm.attach_current_thread(|env| -> Result<()> {
+            call!(
+                env,
+                &self.bridge,
+                "selectDevice",
+                "(I)V",
+                JValue::Int(self.index as i32)
+            );
+            Ok(())
+        });
     }
 
     fn device(&self) -> Option<&str> {
@@ -371,6 +385,14 @@ impl LobbyRadio for Radio {
 
     fn bonded(&self) -> bool {
         self.paired.get(self.index).is_some_and(|p| p.2)
+    }
+
+    fn has_new_bond(&self) -> bool {
+        self.vm
+            .attach_current_thread(|env| -> Result<bool> {
+                call!(env, &self.bridge, "hasNewBond", "()Z").z()
+            })
+            .unwrap_or(false)
     }
 
     fn begin(&mut self, host: bool) {
@@ -429,16 +451,6 @@ impl LobbyRadio for Radio {
             .name(format!("RFCOMM P{}", slot + 1))
             .spawn(move || {
                 let outcome = thread_vm.attach_current_thread(|env| -> Result<()> {
-                    let text =
-                        env.new_string(format!("876f5ff0-f65e-409c-a6f7-a6a093fedb0{slot}"))?;
-                    let uuid = env
-                        .call_static_method(
-                            jni_str!("java/util/UUID"),
-                            jni_str!("fromString"),
-                            jni_sig!("(Ljava/lang/String;)Ljava/util/UUID;"),
-                            &[JValue::Object(&text)],
-                        )?
-                        .l()?;
                     let socket = if let Some(dev) = peer {
                         cancel_discovery(env, &activity);
                         let mut connected = None;
@@ -446,6 +458,10 @@ impl LobbyRadio for Radio {
                             if cancelled(&handles) {
                                 return Ok(());
                             }
+                            // El servidor deja de anunciar el canal cuando acepta una
+                            // conexión. Si la plaza preferida está ocupada, probar las otras.
+                            let channel = 1 + (slot - 1 + attempt) % 3;
+                            let uuid = service_uuid(env, channel)?;
                             let sock = match env.call_method(
                                 &dev,
                                 jni_str!("createRfcommSocketToServiceRecord"),
@@ -534,6 +550,7 @@ impl LobbyRadio for Radio {
                             }
                         }
                     } else {
+                        let uuid = service_uuid(env, slot)?;
                         let label = env.new_string(format!("IA Rebellion P{}", slot + 1))?;
                         let mut accepted = None;
                         for attempt in 0..LISTEN_ATTEMPTS {

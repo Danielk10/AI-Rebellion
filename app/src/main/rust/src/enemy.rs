@@ -127,6 +127,7 @@ impl Item {
 
 #[derive(Clone, Debug)]
 pub struct Enemy {
+    pub render_from: (f32, f32),
     pub tracking_id: u32,
     pub linked_by: Option<u8>,
     pub link_timer: f32,
@@ -358,6 +359,7 @@ impl Enemy {
             && anchor == EnemyAnchor::FreeFlying;
 
         Self {
+            render_from: (x, y),
             x,
             y,
             vx,

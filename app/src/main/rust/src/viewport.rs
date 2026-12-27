@@ -6,6 +6,7 @@ const MAX_WIDTH: usize = 1440;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Viewport {
+    pub max_hz: u8,
     width: usize,
     height: usize,
     // Márgenes físicos de la cámara para el HUD. El escenario usa toda la ventana.
@@ -24,6 +25,7 @@ impl Viewport {
             [0; 4]
         };
         Self {
+            max_hz: 60,
             width,
             height,
             insets,
@@ -49,12 +51,14 @@ impl Viewport {
     }
 
     // El redondeo a píxeles virtuales no debe añadir una franja al borde.
-    // En cooperativo o al alcanzar el límite del campo se centra sin deformar.
+    // El cooperativo proyecta el mismo campo completo sobre cada ventana.
+    // La entrada aplica la inversa por eje para que coincidan los controles.
     pub fn content_rect(self, gw: usize, gh: usize) -> Rect {
         let (w, h) = (self.width, self.height);
-        if (gw, gh) == self.game_size()
-            && w >= h
-            && w as f32 / h as f32 <= MAX_WIDTH as f32 / VIRTUAL_HEIGHT as f32
+        if (gw, gh) == (VIRTUAL_WIDTH, VIRTUAL_HEIGHT)
+            || (gw, gh) == self.game_size()
+                && w >= h
+                && w as f32 / h as f32 <= MAX_WIDTH as f32 / VIRTUAL_HEIGHT as f32
         {
             return Rect::new(0., 0., w as f32, h as f32);
         }
@@ -68,7 +72,7 @@ impl Viewport {
         )
     }
 
-    /// Los márgenes exteriores del campo cooperativo ya pueden cubrir la cámara.
+    /// Reservar el recorte físico para el HUD, sin descontarlo del escenario.
     pub fn safe_area(self, gw: usize, gh: usize) -> Rect {
         let [l, t, r, b] = self.insets;
         let (x, y) = self.touch(l as f32, t as f32, gw, gh);
@@ -94,8 +98,8 @@ impl Viewport {
         let (top, bottom) = (by(area.y), by(area.bottom()));
         let rgba =
             |argb: u32| (argb & 0xFF00FF00) | ((argb & 0xFF0000) >> 16) | ((argb & 0xFF) << 16);
-        // Solo en el espacio fuera del campo fijo, conservar el fondo estelar
-        // sin duplicar jugadores ni ampliar la zona que admite gestos.
+        // Solo en ventanas extremas fuera de los límites del modo individual
+        // completar el espacio libre con el fondo estelar.
         let stars = |line: &mut [u32], y: usize, offset: usize| {
             line.fill(rgba(0xff071222));
             for (i, strip) in line.chunks_mut(128).enumerate() {
@@ -152,7 +156,9 @@ mod tests {
             assert_eq!(v.buffer_size(), (gw as i32, gh as i32));
             for (gw, gh) in [(gw, gh), (960, 540)] {
                 let rect = v.content_rect(gw, gh);
-                assert!((rect.w / gw as f32 - rect.h / gh as f32).abs() < 0.0001);
+                if (gw, gh) != (960, 540) {
+                    assert!((rect.w / gw as f32 - rect.h / gh as f32).abs() < 0.0001);
+                }
                 assert!((rect.cx() - w as f32 / 2.).abs() < 0.001);
                 assert!((rect.cy() - h as f32 / 2.).abs() < 0.001);
                 let p = v.touch(rect.x + rect.w * 0.75, rect.y + rect.h * 0.25, gw, gh);
@@ -195,26 +201,34 @@ mod tests {
     }
 
     #[test]
-    fn cooperative_field_stays_centered_with_asymmetric_cutout() {
-        let v = Viewport::new(1280, 960, [40, 0, 0, 0]);
-        let area = v.content_rect(960, 540);
-        assert_eq!(area, Rect::new(0., 120., 1280., 720.));
-        assert!(area.contains(30., 480.));
-        assert!(!area.contains(640., 110.));
-        assert_eq!(v.touch(640., 480., 960, 540), (480., 270.));
-        assert_eq!(v.touch(640., 955., 960, 540), (480., 540.));
-        assert_eq!(v.safe_area(960, 540), Rect::new(30., 0., 930., 540.));
-        let mut dst = vec![99; 962 * 720];
-        v.blit(&vec![0xffffffff; 960 * 540], 960, &mut dst, 960, 962);
-        for (y, row) in dst.chunks_exact(962).enumerate() {
-            let inside = (90..630).contains(&y);
-            assert!(row[..960]
-                .iter()
-                .all(|&c| (c == 0xffffffff) == inside && c != 99 && c != 0xff000000));
-            assert_eq!(&row[960..], &[99, 99]);
+    fn shared_field_fills_every_screen_and_roundtrips_touches() {
+        for (w, h) in [
+            (1280, 960),
+            (1612, 720),
+            (2400, 1080),
+            (3840, 2160),
+            (960, 960),
+            (3840, 1080),
+        ] {
+            let v = Viewport::new(w, h, [40, 0, 0, 0]);
+            assert_eq!(
+                v.content_rect(960, 540),
+                Rect::new(0., 0., w as f32, h as f32)
+            );
+            let (bw, bh) = v.game_size();
+            let mut dst = vec![99; (bw + 2) * bh];
+            v.blit(&vec![0xffffffff; 960 * 540], 960, &mut dst, bw, bw + 2);
+            for row in dst.chunks_exact(bw + 2) {
+                assert!(row[..bw].iter().all(|&p| p == 0xffffffff));
+                assert_eq!(&row[bw..], &[99, 99]);
+            }
+            for (x, y) in [(0., 0.), (0.75, 0.25), (1., 1.)] {
+                assert_eq!(
+                    v.touch(w as f32 * x, h as f32 * y, 960, 540),
+                    (960. * x, 540. * y)
+                );
+            }
         }
-        let phone = Viewport::new(2400, 1080, [80, 0, 0, 0]);
-        assert_eq!(phone.safe_area(960, 540), Rect::new(0., 0., 960., 540.));
     }
 
     #[test]

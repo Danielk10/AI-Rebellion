@@ -9,3 +9,4 @@ crate-type = ["cdylib"]
 
 [dependencies]
 jni = { version = "0.22.5", default-features = false }
+png = "0.18"

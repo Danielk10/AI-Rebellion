@@ -23,4 +23,6 @@ mod bluetooth;
 mod interface;
 mod menu;
 mod scenery;
+mod splash;
+mod timing;
 mod viewport;

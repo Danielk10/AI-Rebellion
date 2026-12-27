@@ -22,7 +22,6 @@ use std::path::PathBuf;
 // ==============================================================================
 pub const VIRTUAL_WIDTH: usize = 960;
 pub const VIRTUAL_HEIGHT: usize = 540;
-pub const TARGET_FRAME_DURATION_NS: u64 = 16_666_667; // ~16.67 ms (60 FPS)
 
 // ==============================================================================
 // Android NDK C ABI: Constantes del Sistema
@@ -270,7 +269,21 @@ unsafe fn physical_viewport(activity: *mut ANativeActivity) -> Option<Viewport> 
                 }
             }
         }
-        Ok(Some(Viewport::new(w, h, margins)))
+        let mut viewport = Viewport::new(w, h, margins);
+        let display = get!(decor, "getDisplay", "()Landroid/view/Display;").l()?;
+        if !display.is_null() {
+            let current = get!(display, "getRefreshRate", "()F").f()?;
+            let values = get!(display, "getSupportedRefreshRates", "()[F").l()?;
+            let rates = env.cast_local::<jni::objects::JFloatArray>(values)?;
+            let mut hz = vec![0.; rates.len(env)?];
+            rates.get_region(env, 0, &mut hz)?;
+            viewport.max_hz = hz
+                .into_iter()
+                .fold(current, f32::max)
+                .round()
+                .clamp(15., 255.) as u8;
+        }
+        Ok(Some(viewport))
     })
     .ok()
     .flatten()
@@ -464,6 +477,34 @@ impl NativeEngine {
 // ==============================================================================
 // Bucle Principal de Renderizado y Entrada (Native Game Loop)
 // ==============================================================================
+// El símbolo solo existe desde API 30. En Android 7–10 sigue funcionando
+// el regulador por tiempo sin añadir una importación ELF obligatoria.
+#[cfg(target_os = "android")]
+unsafe fn request_frame_rate(window: *mut ANativeWindow, rate: u8) {
+    type SetRate = unsafe extern "C" fn(*mut ANativeWindow, f32, i8) -> i32;
+    #[link(name = "dl")]
+    extern "C" {
+        fn dlopen(path: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    static API: std::sync::OnceLock<Option<SetRate>> = std::sync::OnceLock::new();
+    let api = API.get_or_init(|| {
+        let handle = dlopen(c"libandroid.so".as_ptr(), 2);
+        if handle.is_null() {
+            return None;
+        }
+        let addr = dlsym(handle, c"ANativeWindow_setFrameRate".as_ptr());
+        if addr.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute::<*mut c_void, SetRate>(addr))
+        }
+    });
+    if let Some(set) = api {
+        set(window, rate as f32, 0);
+    }
+}
+
 fn render_loop(
     running: Arc<AtomicBool>,
     has_focus: Arc<AtomicBool>,
@@ -474,16 +515,28 @@ fn render_loop(
     save_dir: Option<PathBuf>,
     radio: Option<Radio>,
 ) {
-    log_info!("🎮 Bucle de renderizado nativo en Rust iniciado (60 FPS objetivo)");
+    log_info!("🎮 Bucle de renderizado nativo en Rust iniciado");
 
     let mut game = Game::new_with_audio(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, audio_engine);
     let mut saved = save_dir.as_deref().map(Profile::load).unwrap_or_default();
     game.load_profile(saved);
+    game.multiplayer.installation = save_dir
+        .as_deref()
+        .and_then(|dir| crate::campaign::installation_id(dir).ok())
+        .unwrap_or_default();
+    game.set_track(crate::audio::MusicTrack::Silent);
+    game.splash = crate::splash::Splash::load();
+    if game.splash.is_none() {
+        game.set_track(crate::audio::MusicTrack::TitleTheme);
+    }
     game.multiplayer.radio = radio.map(|r| Box::new(r) as Box<dyn LobbyRadio>);
     let mut retry_save = Instant::now();
     let mut pixel_buffer = vec![0u32; VIRTUAL_WIDTH * VIRTUAL_HEIGHT];
 
-    let target_frame_duration = Duration::from_nanos(TARGET_FRAME_DURATION_NS);
+    let mut clock = crate::timing::Clock::default();
+    let mut capacity = crate::timing::MAX;
+    #[cfg(target_os = "android")]
+    let mut requested = None;
     let mut last_frame_instant = Instant::now();
     let mut back_down_consumed = false;
     let mut was_suspended = false;
@@ -527,6 +580,8 @@ fn render_loop(
                 .map(|(_, v)| v)
                 .unwrap_or_else(|| Viewport::new(960, 540, [0; 4]));
             game.renderer.viewport = Some(viewport);
+            game.multiplayer.local_rate =
+                crate::timing::supported(game.profile.fps.min(viewport.max_hz).min(capacity));
             let (target_virt_w, target_virt_h) = viewport.game_size();
 
             if !game.multiplayer.playing
@@ -607,7 +662,12 @@ fn render_loop(
             } else {
                 33
             }));
-            last_frame_instant = frame_start;
+            clock = crate::timing::Clock::default();
+            last_frame_instant = Instant::now();
+            #[cfg(target_os = "android")]
+            {
+                requested = None;
+            }
             continue;
         }
         let Some((window, viewport)) = active_window else {
@@ -620,10 +680,17 @@ fn render_loop(
         let dt = now
             .duration_since(last_frame_instant)
             .as_secs_f32()
-            .clamp(0.0001, 0.1);
+            .clamp(0.0001, 0.25);
         last_frame_instant = now;
 
-        game.update(dt);
+        game.advance_frame(&mut clock, dt);
+        let preference = game.profile.fps.min(viewport.max_hz);
+        let fps = if game.multiplayer.playing {
+            game.multiplayer.common_rate.min(preference)
+        } else {
+            preference
+        };
+        let target_frame_duration = Duration::from_secs_f64(1. / fps.max(1) as f64);
         if game.profile != saved && now >= retry_save {
             if let Some(dir) = &save_dir {
                 match game.profile.save(dir) {
@@ -648,6 +715,11 @@ fn render_loop(
             if let Some((curr_win, current)) = *win_lock {
                 if curr_win.0 == win && current == viewport {
                     unsafe {
+                        #[cfg(target_os = "android")]
+                        if requested != Some((win, fps)) {
+                            request_frame_rate(win, fps);
+                            requested = Some((win, fps));
+                        }
                         let mut out_buffer: ANativeWindow_Buffer = std::mem::zeroed();
                         let lock_res =
                             ANativeWindow_lock(win, &mut out_buffer, std::ptr::null_mut());
@@ -683,8 +755,12 @@ fn render_loop(
             }
         }
 
-        // 6. Regular fotogramas a 60 FPS
+        // 6. Limitar únicamente la presentación. El tiempo de espera no
+        // representa carga del teléfono ni modifica los pasos de red.
         let elapsed = frame_start.elapsed();
+        if let Some(measured) = clock.sample(dt, elapsed.as_secs_f32()) {
+            capacity = measured;
+        }
         if elapsed < target_frame_duration {
             thread::sleep(target_frame_duration - elapsed);
         }
@@ -709,7 +785,7 @@ unsafe fn handle_input_event(event: *mut AInputEvent, game: &mut Game, viewport:
                 let pointer_id = AMotionEvent_getPointerId(event, pointer_index);
                 let raw_x = AMotionEvent_getX(event, pointer_index);
                 let raw_y = AMotionEvent_getY(event, pointer_index);
-                // Las bandas y los recortes no inician gestos. MOVE y UP se
+                // Los márgenes exteriores no inician gestos. MOVE y UP se
                 // siguen enviando al salir del área para poder soltar el dedo.
                 if !viewport
                     .content_rect(game.width, game.height)

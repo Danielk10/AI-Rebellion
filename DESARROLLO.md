@@ -72,7 +72,7 @@ Las opciones de [Cargo](app/src/main/rust/.cargo/config.toml) generan código in
 | 960 × 960 | 960 × 960 | La escena mantiene las proporciones en un plegable cuadrado. |
 | 3840 × 1080 | 1440 × 540 | El límite de anchura deja márgenes laterales. |
 
-Durante una partida cooperativa la simulación se fija en 960 × 540. La presentación se centra en cada pantalla y muestra estrellas en el espacio restante. Verifica que tocar el margen exterior no inicie un gesto y que soltar el dedo allí finalice el arrastre. El juego conserva los controles táctiles. En TV se comprueba la presentación visual. El mando a distancia y el control por gamepad quedan fuera de esta versión.
+En cooperativo conserva 960 × 540 para todos los dispositivos. Comprueba que la proyección ocupe la ventana completa y que se pueda arrastrar desde las dos esquinas y ambos bordes. Verifica el botón de pausa y los indicadores del equipo con un recorte a cada lado. El escalado de cada eje es independiente. En TV se comprueba la presentación visual con entrada táctil.
 
 Para ajustar los botones, cambia los rectángulos de [ui.rs](app/src/main/rust/src/ui.rs) que usan tanto el dibujo como la entrada. Los límites del piloto dependen de `LevelManager::get_player_bounds`. Las pruebas de cámara recorren los giros del escenario y la transición a la cámara del jefe.
 
@@ -121,6 +121,10 @@ Con varios dispositivos, añade `-s SERIAL` después de `adb`. Conserva la insta
 3. En Android 7 y 7.1 revisa la reproducción mediante AudioTrack. Desde Android 8 comprueba AAudio y la recuperación al cambiar de salida.
 4. Entra en Ajustes desde el menú principal y después desde Pausa. Compara los sonidos de entrada, Música y Volver con los efectos activados. Comprueba que la música del nivel sigue sonando durante la pausa y en Ajustes, que desactivar Música la silencia y que reactivarla la reanuda. Desactiva los efectos y verifica que los clics se silencian hasta reactivarlos. Al volver desde la pausa, el combate debe seguir detenido hasta reanudar. Prueba también la tecla Atrás de Android y la pérdida de foco.
 5. Con dos dispositivos vinculados, apaga Bluetooth y pulsa Abrir sala. En Android 12 o posterior concede Dispositivos cercanos. Acepta el encendido y comprueba que P1 llegue a Sala abierta con una sola pulsación. Repite cancelando el encendido o denegando el permiso. Verifica que la sala permanezca cerrada hasta reintentar. Prueba también el cambio a invitado durante la activación. Verifica conexión, pausa y salida. En equipos sin adaptador debe seguir funcionando la campaña.
+6. Borra la vinculación entre los dispositivos de prueba y deja otro teléfono vinculado. Verifica que solo el invitado inicie la solicitud, que el código coincida y que el nuevo P1 aparezca seleccionado aunque se reordene la lista. Repite cancelando el código y cambiando de dispositivo manualmente.
+7. Con RC10 en los cuatro dispositivos, pide P2 desde dos teléfonos. Comprueba la asignación de una plaza libre y que salir antes de iniciar deje sitio a otra persona. Verifica el prólogo y los botones de P1. Continúa el sector guardado con dos, tres y cuatro pilotos, sustituyendo al menos a uno. Comprueba el equipo inicial del recién llegado, las mejoras del que vuelve y la independencia de la campaña individual.
+8. Prueba 30, 60, 120 y el máximo de la pantalla en Ajustes. Comprueba que la preferencia persista al reiniciar y que una pantalla más rápida no acelere la historia. Combina límites de 45 y 120 en cooperativo y comprueba la recuperación cuando los dispositivos vuelvan a sostener un ritmo mayor. Compara posiciones tras una caída temporal de rendimiento.
+9. Actualiza una instalación de RC9 sin borrar datos. Verifica que se conserve el guardado individual, los logros y los ajustes de audio. Comprueba el orden de las dos presentaciones y la llegada al menú.
 
 ## Diagnóstico
 
@@ -130,12 +134,12 @@ Si falta un compilador, recarga el entorno y repite `./setup-dev-tmp.sh`. Si se 
 
 Cada entrega usa una versión nueva en [app/build.gradle](app/build.gradle). Aumenta `versionCode` y actualiza `versionName`. El título termina estrictamente en el número de RC. Incluye las novedades y limitaciones en las notas.
 
-| Campo | Ejemplo de RC8 |
+| Campo | Ejemplo de RC10 |
 | --- | --- |
-| Versión de la aplicación | `1.0.0-rc8` |
-| Etiqueta | `v1.0.0-rc8` |
-| Título | `IA Rebellion v1.0.0-rc8` |
-| Adjunto | `IA-Rebellion-v1.0.0-rc8-universal.apk` |
+| Versión de la aplicación | `1.0.0-rc10` |
+| Etiqueta | `v1.0.0-rc10` |
+| Título | `IA Rebellion v1.0.0-rc10` |
+| Adjunto | `IA-Rebellion-v1.0.0-rc10-universal.apk` |
 
 1. Comprueba las pruebas, la firma y las cuatro ABI. Registra la huella SHA-256 del APK y las pruebas pendientes en [PLAN.md](PLAN.md).
 2. Actualiza los enlaces del [README](README.md). Revisa el diff y el contenido preparado para el commit. Mantén los secretos y el APK fuera de Git.

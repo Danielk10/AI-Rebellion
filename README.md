@@ -4,7 +4,7 @@
 [![Engine](https://img.shields.io/badge/Engine-100%25%20Pure%20Rust-orange.svg)](https://www.rust-lang.org/)
 [![Architecture](https://img.shields.io/badge/Architecture-android.app.NativeActivity-blue.svg)](https://developer.android.com/ndk)
 [![Page Alignment](https://img.shields.io/badge/Memory-16%20KB%20Page%20Aligned-purple.svg)](https://developer.android.com/guide/practices/page-sizes)
-[![Framerate](https://img.shields.io/badge/Performance-60%20FPS%20Target-brightgreen.svg)](https://github.com/Danielk10/AI-Rebellion)
+[![Framerate](https://img.shields.io/badge/FPS-Configurables-brightgreen.svg)](https://github.com/Danielk10/AI-Rebellion)
 [![Audio Engine](https://img.shields.io/badge/Audio-2A03%2B%20AAudio%20%2F%20AudioTrack-red.svg)](https://developer.android.com/ndk/guides/audio/aaudio/aaudio)
 [![Campaign](https://img.shields.io/badge/Campaign-8%20Stages%20%7C%208%20Multi--Part%20Bosses-cyan.svg)](https://github.com/Danielk10/AI-Rebellion)
 
@@ -12,7 +12,11 @@ En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desvi
 
 [Descargar APK universal de Android · v1.0.0-rc9](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc9/IA-Rebellion-v1.0.0-rc9-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc9) · [Plan, pruebas y relevo](PLAN.md)
 
+**RC10 en desarrollo** incorpora la misma historia en solitario y en equipo. El enlace de descarga de arriba corresponde a RC9. Para jugar juntos con las novedades, instala la misma compilación de RC10 en todos los dispositivos.
+
 ## Campaña
+
+Al arrancar aparecen [Diamond Black presenta](docs/rc10/diamond-black.png) y [Powered by Rust](docs/rc10/rust.png). A continuación se abre la portada del escuadrón EXO.
 
 | Portada · Escuadrón EXO | Prólogo · Mara Vance y asteroides |
 | :---: | :---: |
@@ -25,7 +29,7 @@ En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desvi
 La portada animada de RC7 reúne a los cuatro pilotos. El prólogo, el combate y el jefe corresponden a RC4. Son fotogramas del motor Rust.
 
 * **Nueva partida** te permite elegir uno de los cuatro operadores. Puedes volver al menú sin perder el avance hasta que despegues.
-* **Continuar** recupera el comienzo del último sector alcanzado en solitario, con tu operador, armamento, vidas, bombas, puntos y rescates. El cooperativo mantiene este guardado separado.
+* **Continuar** recupera el comienzo del último sector alcanzado en solitario, con tu operador, armamento, vidas, bombas, puntos y rescates. En **Multijugador** hay otro guardado para la misma historia.
 * Hay **ocho misiones de rescate**. Consulta el objetivo y el contador en el HUD. Cada objetivo cumplido al vencer al jefe otorga 7500 puntos y los rescates cambian el epílogo.
 * **Logros** muestra ocho desafíos que se guardan en el teléfono. La integración con Play Juegos queda pendiente de los identificadores de la aplicación y de cada logro.
 * **Pausa** detiene el combate y los efectos de combate, pero mantiene la música del nivel o del jefe. Si desactivas **Música** en Ajustes, deja de sonar. Al reanudar se conserva el tiempo de la escena. Los ajustes de música y efectos persisten al cerrar la aplicación.
@@ -34,7 +38,7 @@ La portada animada de RC7 reúne a los cuatro pilotos. El prólogo, el combate y
 
 El motor en Rust dibuja directamente sobre `ANativeWindow`.
 1. **Suavizado Subpixel (Signed Distance Fields - SDF):** Cobertura geométrica continua en círculos (`draw_aa_circle`) y cápsulas articuladas (`draw_aa_capsule`), sin bordes dentados.
-2. **Iluminación Volumétrica Cuadrática Ultra-Rápida:** Atenuación $(1 - d^2/r^2)^2$ sin `sqrt()` en el bucle interno de píxeles para *bloom* aditivo fluido a 60 FPS.
+2. **Iluminación Volumétrica Cuadrática Ultra-Rápida:** Atenuación $(1 - d^2/r^2)^2$ sin `sqrt()` en el bucle interno de píxeles para el brillo aditivo.
 3. **Exosuit con Cinemática 3D (`commando.rs`):** Giro corporal continuo (`facing_scale`), inclinación de vuelo (`flight_pitch`), postura de contra-empuje (*backpedaling* estilo *Final Mission*), retroceso reactivo del fusil y plumas de plasma con *shock diamonds*.
 4. **Cámara lineal continua 2D y profundidad 2.5D:** Los giros cambian el eje de avance sobre la misma escena continua sin cortes ni cambios de decorado (en el Sector 1 se asciende junto a los rascacielos al cielo abierto sobre las azoteas y se desciende de regreso a la ciudad), cambiando únicamente al pasar de nivel o cruzar la compuerta de la cámara interior del jefe. Incluye derrumbes de edificios lejanos, fuego antiaéreo a distancia, enemigos hackeables que luchan como aliados temporales, parásitos adheribles y cuevas/brechas de enjambres IA.
 
@@ -56,7 +60,7 @@ Las fuerzas de NYX-OVERMIND abarcan **17 arquetipos enemigos** (`EnemyType`) ada
 
 ## 🔊 Audio estéreo en Android
 
-Con **Efectos** activados, los botones de [Ajustes](docs/rc7/ajustes.png) suenan igual desde el menú principal y desde **Pausa**. Durante la pausa sigue sonando la música del nivel y se detiene el combate; si desactivas **Música** en Ajustes, se silencia. Si desactivas los efectos, los botones quedan en silencio hasta que vuelvas a activarlos.
+Con **Efectos** activados, los botones de [Ajustes](docs/rc10/ajustes.png) suenan igual desde el menú principal y desde **Pausa**. Durante la pausa sigue sonando la música del nivel y se detiene el combate; si desactivas **Música** en Ajustes, se silencia. Si desactivas los efectos, los botones quedan en silencio hasta que vuelvas a activarlos.
 
 El mezclador de Rust usa AAudio desde Android 8. En Android 7 y 7.1 entrega el mismo sonido PCM a AudioTrack mediante JNI.
 * **Sintetizador Híbrido 2A03+ (5 Canales + Eco Estéreo):** Pulse 1 lead PolyBLEP con vibrato y barrido de *duty-cycle*, Pulse 2 armónico + eco estéreo automático de 3 pasos, bajo híbrido (onda triangular 2A03 cuantizada de 16 pasos + sierra PolyBLEP filtrada LPF), arpegiador *gated* estéreo y batería completa con `NesLfsr` de 15 bits (ruido blanco y metálico).
@@ -123,13 +127,27 @@ En solitario puedes elegir libremente. En cooperativo la plaza determina el oper
 
 ### Cómo jugar por Bluetooth
 
-1. Instala la misma versión en dos, tres o cuatro dispositivos.
-2. En **Multijugador**, P1 elige **Anfitrión** y pulsa **Abrir sala**. Cada invitado elige una plaza diferente de P2 a P4 y pulsa **Conectar**.
-3. Tanto al abrir sala como al unirse, Android solicita **Dispositivos cercanos** (API 31+) o **Ubicación** (API 24–30) y, si Bluetooth está apagado, el encendido.
-4. Al estar listo Bluetooth, la aplicación solicita visibilidad y busca dispositivos cercanos compatibles; cuando encuentra otro teléfono sin vincular, lanza el diálogo de vinculación del sistema con el código y la opción de sincronización. Si ya están vinculados manualmente en Android, también puedes elegir el teléfono de P1 y conectar directamente.
-5. Con los pilotos en línea, P1 pulsa **Iniciar**. Cualquier piloto puede pausar; P1 reanuda o reintenta. Si alguien abandona el grupo, crea otra sala.
+1. P1 entra en **Multijugador**, elige **Anfitrión** y pulsa **Abrir sala**. Acepta la visibilidad para que puedan encontrarlo.
+2. Cada invitado elige **Unirse**, toca su piloto preferido y pulsa **Conectar**. Si la plaza está ocupada, el juego prueba las demás. Caben cuatro personas contando a P1.
+3. Si Android lo pide, concede **Dispositivos cercanos** desde API 31 o **Ubicación** en API 24–30 y acepta encender Bluetooth.
+4. **El invitado inicia la vinculación**. Android muestra el código. Comprueba que coincida en ambos dispositivos antes de aceptarlo. El último teléfono vinculado queda seleccionado y el invitado se conecta automáticamente. Para cambiar de teléfono, toca el nombre antes de entrar. Si la búsqueda automática no encuentra la sala, elige el dispositivo de P1 por su nombre.
+5. Cuando haya de dos a cuatro pilotos en línea, P1 pulsa **Iniciar**. Todos ven el mismo prólogo en una partida nueva. P1 puede avanzar u omitir escenas del prólogo, reanudar y reintentar. Todos pueden pausar.
 
-La campaña individual funciona sin Bluetooth. El cooperativo sincroniza 30 paquetes por segundo y usa el mismo campo de 960 × 540 para todos los pilotos.
+### Continuar con otro equipo
+
+P1 abre la sala y toca **Nueva partida** para cambiar a **Continuar** y ver el sector guardado. Puede esperar a cualquier combinación de invitados antes de pulsar **Iniciar**. El equipo comparte sector, puntos y rescates. Quien vuelve desde la misma instalación del último guardado conserva sus mejoras aunque cambie de plaza. Las personas nuevas reciben el equipo inicial del piloto asignado y ganan mejoras al jugar.
+
+El progreso cooperativo queda en el dispositivo de P1 al comienzo de cada sector. El botón **Continuar** de la portada recupera exclusivamente la partida individual. Si alguien sale mientras se forma el grupo, su plaza vuelve a quedar libre. Para cambiar de grupo una vez iniciado el combate, vuelve a abrir la sala y elige **Continuar**.
+
+| Continuar desde la sala | Cuatro pilotos en combate |
+| :---: | :---: |
+| ![P1 elige el sector guardado](docs/rc10/sala.png) | ![Vida y energía de P1 a P4 en el borde superior](docs/rc10/equipo.png) |
+
+### Imagen y rendimiento
+
+En [Ajustes](docs/rc10/ajustes.png) toca **Límite de FPS** para recorrer 30, 45, 60, 90, 120, 144, 165, 240 o el máximo de la pantalla. El valor inicial es 60. El juego recuerda tu preferencia. El rendimiento real depende del teléfono. El grupo adopta el menor límite de sus integrantes y se ajusta durante la partida si cambia la carga. La simulación mantiene 60 pasos por segundo.
+
+En la barra superior, el verde indica vida y el azul indica energía. El contador dorado **EMP** muestra los pulsos que te quedan. En cooperativo busca **TÚ** junto a tu número de jugador.
 
 ## Compatibilidad de Android
 
@@ -148,7 +166,7 @@ El APK universal reúne las cuatro bibliotecas de Rust. Android elige la adecuad
 
 En los teléfonos con cámara frontal en un borde, la imagen vuelve a ocupar todo el ancho de la ventana como en RC4. La vida, los indicadores del equipo y la pausa se apartan de la cámara.
 
-En la campaña, una tableta 4:3 muestra más escenario en vertical. Los personajes, proyectiles y botones conservan sus proporciones. Los teléfonos panorámicos ganan espacio horizontal. En un televisor 16:9 se conserva el campo original, tanto en Full HD como en 4K.
+En solitario, una tableta 4:3 muestra más escenario en vertical. Los personajes, proyectiles y botones conservan sus proporciones. Los teléfonos panorámicos ganan espacio horizontal. En un televisor 16:9 se conserva el campo original, tanto en Full HD como en 4K.
 
 | TV 16:9 · 960 × 540 | Tableta 4:3 · 960 × 720 |
 | :---: | :---: |
@@ -156,7 +174,7 @@ En la campaña, una tableta 4:3 muestra más escenario en vertical. Los personaj
 
 Son fotogramas del motor Rust de RC6. Las dimensiones indican la resolución interna. La pantalla física puede tener más píxeles.
 
-En cooperativo todos ven el mismo campo de 960 × 540. Si la pantalla tiene otra proporción, se centra la partida y el espacio sobrante muestra un fondo de estrellas. Los gestos empiezan dentro del campo de juego. Los controles siguen siendo táctiles. La adaptación visual a TV no añade manejo con mando a distancia.
+En cooperativo todos ven el mismo campo de 960 × 540. El juego adapta los dos ejes a la ventana completa. En proporciones distintas de 16:9 la imagen puede ensancharse o alargarse. Los controles aplican la misma transformación, de modo que coinciden con lo que ves. En TV se requiere entrada táctil.
 
 ## Desarrollo
 

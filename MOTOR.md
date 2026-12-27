@@ -8,7 +8,7 @@ Esta referencia describe la actividad nativa, la simulación, la interfaz, el so
 
 ## 1. Arquitectura 100% Rust Nativo (`android.app.NativeActivity`)
 
-El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física a 60 FPS, rasterizado vectorial SDF, entrada multitáctil y síntesis de audio estéreo) directamente en código máquina ARM y x86 de 32 y 64 bits compilado con Rust, con `android.app.NativeActivity` como entrada al código Rust.
+El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física a 60 Hz, rasterizado vectorial SDF, entrada multitáctil y síntesis de audio estéreo) directamente en código máquina ARM y x86 de 32 y 64 bits compilado con Rust, con `android.app.NativeActivity` como entrada al código Rust.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -28,7 +28,7 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
  │  Entrada C ABI y Ciclo de Vida:                                       │
  │  • lib.rs + native_activity.rs (ANativeActivity_onCreate, foco, BACK) │
  │                                                                       │
- │  Simulación, Nivel, Entidades y Control (NativeRenderThread, 60 FPS): │
+ │  Simulación, Nivel, Entidades y Control (NativeRenderThread, 60 Hz ): │
  │  • game.rs (15 GameState) • touch.rs (Exclusión Mutua) • level.rs     │
  │  • player.rs • enemy.rs (17 tipos) • boss.rs (8 jefes) • bullet.rs    │
  │  • multiplayer.rs (paquetes de comandos a 30 Hz)    │
@@ -42,7 +42,7 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
  └───────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1.1 Mapa Completo de los 24 Módulos Rust (`app/src/main/rust/src/`)
+### 1.1 Mapa Completo de los 26 Módulos Rust (`app/src/main/rust/src/`)
 
 | # | Módulo | Responsabilidad en el motor |
 | :-: | :--- | :--- |
@@ -70,6 +70,16 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
 | **22** | `armor.rs` | Blindaje de cada jefe y guía de las salvas de fase. |
 | **23** | `interface.rs` | Paneles, sala, indicadores y escenas de la interfaz. |
 | **24** | `viewport.rs` | Tamaño útil, adaptación del búfer y coordenadas de entrada. |
+| **25** | `timing.rs` | Acumulador de pasos, selección de FPS y estimación de capacidad. |
+| **26** | `splash.rs` | Presentación de la marca y de Rust antes de la portada. |
+
+### Presentación y tiempo
+
+Los PNG de [Diamond Black](app/src/main/rust/art/diamondBlack.png) y [Rust](app/src/main/rust/art/rust-logo.png) se incluyen con `include_bytes!`. El primero procede de [Pez de Pecera](https://github.com/Danielk10/Pez-De-Pecera/blob/HEAD/assets/texturas/diamondBlack.png) y el segundo es el [logotipo de Rust](https://www.rust-lang.org/logos/rust-logo-512x512.png). Se decodifican al abrir la actividad. Las imágenes se liberan al llegar al menú.
+
+`Game::advance_frame` recibe el tiempo transcurrido según `Instant`. El reloj acumula pasos de 1/60 s, recupera hasta 250 ms sin dibujar los cuadros intermedios y se reinicia al suspender la actividad. En cooperativo el anfitrión distribuye los pasos por red. El dibujo interpola las posiciones de pilotos, enemigos y proyectiles entre actualizaciones. Los impactos se calculan en la simulación.
+
+`native_activity.rs` limita la presentación según la preferencia y las frecuencias de pantalla disponibles. Solicita la frecuencia a Android cuando existe `ANativeWindow_setFrameRate`. El dispositivo puede imponer otra. Cada 1,5 s se estima la capacidad según el tiempo de trabajo y espera de superficie, descontando la espera voluntaria. En cooperativo se comunica una frecuencia de la tabla `RATES`. El límite común se recalcula durante el combate y no modifica el ajuste guardado.
 
 ### 1.2 Copia al búfer de Android
 
@@ -248,7 +258,7 @@ $$(x_{sat,k}, y_{sat,k}) = (P_x + \cos\theta_{orb,k} \cdot 46.0,\; P_y + \sin\th
 - Si `r < 16/9`, la altura se aproxima a `960 / r` con un máximo de 960 y se mantienen 960 de ancho.
 - En cooperativo la simulación permanece en 960 × 540 aunque los dispositivos tengan proporciones diferentes.
 
-`content_rect` cubre toda la ventana en la campaña entre 1:1 y 8:3, incluido el redondeo a píxeles enteros. En cooperativo y fuera de esos límites, centra el campo con escala uniforme y dibuja estrellas en los márgenes. `safe_area` convierte el recorte de cámara a coordenadas virtuales para la vida, los indicadores de aliados y el botón de pausa. `blit` traduce ese rectángulo al búfer que devuelve Android y `touch` invierte la transformación. Un arrastre que sale del área continúa hasta soltar el dedo. Las bandas libres no inician gestos. Consulta la [matriz de pantallas](DESARROLLO.md#pantallas-y-controles) y las [capturas de RC6](README.md#pantallas-de-tableta-tv-y-teléfono).
+`content_rect` usa toda la ventana en solitario entre 1:1 y 8:3. En ventanas individuales extremas se centra la imagen y se dibujan estrellas fuera del campo. En cooperativo siempre se proyecta el campo completo sobre la ventana. `blit` convierte el campo al búfer real y `touch` invierte la escala de cada eje. `safe_area` traduce los márgenes de la cámara a coordenadas virtuales para el HUD y la pausa. Consulta la [matriz de pantallas](DESARROLLO.md#pantallas-y-controles).
 
 - **Primitivas Vectoriales SDF:** Círculos anti-aliased (`draw_aa_circle`), cápsulas articuladas (`draw_aa_capsule`), luces puntuales volumétricas cuadráticas sin `sqrt()` en el bucle interno (`draw_volumetric_light`, atenuación $(1 - d^2/r^2)^2 \cdot I$), mezcla aditiva (*bloom*) y plumas de plasma de doble capa con *shock diamonds* (`draw_plasma_plume`).
 - **Fuente Bitmap 5×7 con soporte completo español:** `draw_simple_text` / `draw_text_centered` / `draw_text_right` renderizan el set alfanumérico, signos tácticos y diacríticos completos del español (`ÁÉÍÓÚÜÑ¡¿`) en menús, briefings, radio y banners.
@@ -355,6 +365,7 @@ Tanto `renderer.rs` (dibujo) como `game.rs` (detección táctil) consultan exact
 - **4 Layouts de Menús:** `TitleLayout`, `MultiplayerLayout`, `SettingsLayout`, `PauseLayout`.
 - **5 Layouts Cinemáticos / Narrativos:** `PrologueLayout`, `StageIntroLayout`, `RadioCommsLayout`, `GameOverLayout` (`CONTINUAR FASE` + `MENÚ PRINCIPAL`) y `VictoryLayout` (soporta diapositivas del epílogo y vista de créditos).
 - El botón de pausa ocupa 50 × 34 desde `(safe.right() − 90, safe.y + 5)`. Su área de toque se amplía 10 unidades. La barra de vida del jefe empieza en `y = 80`, los avisos en 58 o 110 y la franja de radio en `alto − 94`.
+- La banda superior ocupa 52 unidades. Reparte el ancho disponible según las plazas conectadas. Cada piloto tiene vidas, barra de salud y barra de energía. El contador dorado de EMP y el arma corresponden al jugador local. El objetivo y su contador comparten el mismo alto incluso con cuatro pilotos.
 - La formación de la portada recorre `story::OPERATORS`. Los cuatro pilotos tienen mira y se escalonan frente a los tres invasores. En tabletas, la portada ancla el pie al borde inferior y reparte la altura extra entre título, drones y escuadrón. El informe de sector se centra verticalmente. La prueba `layouts_never_overlap_across_resolutions` revisa menús, cinemáticas y HUD en siete tamaños.
 
 ### 5.2 Narrativa en Español (`story.rs`)
@@ -410,7 +421,7 @@ En API 24 y 25, donde AAudio todavía no existe, el hilo de audio usa `android.m
 
 ## 7. Cooperativo Bluetooth
 
-Bluetooth es opcional. Hasta API 30 se declaran `BLUETOOTH`, `BLUETOOTH_ADMIN`, `ACCESS_FINE_LOCATION` y `ACCESS_COARSE_LOCATION` (`maxSdkVersion="30"`). Desde API 31 se solicitan `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT` y `BLUETOOTH_ADVERTISE`. [bluetooth.rs](app/src/main/rust/src/bluetooth.rs) consulta `BluetoothManager.getAdapter()` y distingue adaptador ausente, permiso pendiente, apagado, arranque y disponibilidad. El puente mínimo [BluetoothBridge.java](app/src/main/java/com/diamon/iarebellion/BluetoothBridge.java) recibe `ACTION_FOUND`, `ACTION_BOND_STATE_CHANGED`, `ACTION_DISCOVERY_FINISHED` y `ACTION_STATE_CHANGED`, solicita visibilidad (`ACTION_REQUEST_DISCOVERABLE`), filtra accesorios de audio/periféricos para no bloquear la búsqueda ni la vinculación y lanza `createBond()` para mostrar el diálogo del sistema.
+Bluetooth es opcional. Hasta API 30 se declaran `BLUETOOTH`, `BLUETOOTH_ADMIN`, `ACCESS_FINE_LOCATION` y `ACCESS_COARSE_LOCATION` (`maxSdkVersion="30"`). Desde API 31 se solicitan `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT` y `BLUETOOTH_ADVERTISE`. [bluetooth.rs](app/src/main/rust/src/bluetooth.rs) consulta `BluetoothManager.getAdapter()` y distingue adaptador ausente, permiso pendiente, apagado, arranque y disponibilidad. El puente mínimo [BluetoothBridge.java](app/src/main/java/com/diamon/iarebellion/BluetoothBridge.java) recibe `ACTION_FOUND`, `ACTION_UUID`, `ACTION_BOND_STATE_CHANGED`, `ACTION_DISCOVERY_FINISHED` y `ACTION_STATE_CHANGED`, solicita visibilidad (`ACTION_REQUEST_DISCOVERABLE`), filtra accesorios de audio/periféricos para no bloquear la búsqueda ni la vinculación y lanza `createBond()` para mostrar el diálogo del sistema.
 
 Al pulsar **Abrir sala** o **Conectar**, [multiplayer.rs](app/src/main/rust/src/multiplayer.rs) registra la intención en `intent` (`Open` o `Join`). Los diálogos de Android se solicitan en el hilo principal. Al recuperar el foco, la actividad vuelve a consultar el adaptador.
 
@@ -419,13 +430,23 @@ Al pulsar **Abrir sala** o **Conectar**, [multiplayer.rs](app/src/main/rust/src/
 | Permiso pendiente | Solicita Dispositivos cercanos (API 31+) o Ubicación (API 24–30) tras la pulsación. |
 | Apagado | Solicita [ACTION_REQUEST_ENABLE](https://developer.android.com/develop/connectivity/bluetooth/setup) tras la pulsación o después de conceder el permiso. |
 | Encendiéndose | Mantiene la solicitud y consulta el estado cada 400 ms. |
-| Listo | P1 inicia búsqueda/vinculación y abre los canales RFCOMM de P2, P3 y P4; la partida empieza cuando P1 pulsa Iniciar. El invitado conecta si ya hay un teléfono compatible vinculado o inicia búsqueda/vinculación y conecta automáticamente al completarse. |
+| Listo | P1 solicita visibilidad y escucha en tres canales RFCOMM. El invitado selecciona el destino e inicia la vinculación. Al confirmarla, el juego conecta y espera a que P1 pulse Iniciar. |
 | Cancelación, permiso denegado, salida o cambio de rol | Descarta la solicitud y detiene la búsqueda. Volver a la pantalla o activar la radio después no abre ni une una sala por sí solo. |
 
 La interfaz `LobbyRadio` permite probar el flujo con estados simulados y canales en memoria. La implementación de Android usa JNI y RFCOMM.
 
-La partida en estrella admite a P1 y tres invitados, usando un UUID RFCOMM distinto según la plaza. La lista prioriza teléfonos y filtra auriculares, altavoces y periféricos. El diálogo de vinculación del sistema se solicita desde `BluetoothBridge` y los sockets RFCOMM se abren en hilos dedicados con colas acotadas y reintentos limpios (además de pausas tras vinculación y fin de búsqueda para reducir interferencia con RFCOMM).
+En la búsqueda automática el invitado consulta los UUID de servicio mediante SDP antes de invocar `createBond()`. Solo inicia la vinculación si el dispositivo anuncia una plaza del juego o si el usuario lo eligió. El sistema muestra el código. La lista combina dispositivos descubiertos y vinculados por dirección, filtra accesorios y conserva la selección si Android cambia el orden. Un enlace nuevo puede reemplazar un destino pendiente hasta que llegue `LOBBY`. El selector manual sigue disponible durante la búsqueda y la conexión.
 
-Cada paquete tiene 40 bytes. La cabecera contiene la marca X, la versión 2, el tipo, la máscara de plazas y un contador de 32 bits en orden little endian. Los 32 bytes restantes admiten cuatro mandos de 8 bytes con coordenadas, ángulo, banderas y reserva. El anfitrión recibe `HELLO` y distribuye `LOBBY`. Recoge `INPUT` y transmite `TICK`, `PAUSE`, `RESUME` o `RETRY` a 30 Hz. Cada máquina simula dos pasos de 1/60 s por paquete con un área común de 960 × 540. En solitario el motor extiende el campo en horizontal o en vertical.
+P1 atiende tres servicios RFCOMM, uno por plaza. Si el canal solicitado está ocupado, el cliente prueba los demás. `LOBBY` confirma la plaza asignada a cada invitado y la composición del grupo. Si un invitado sale antes de iniciar, la sala vuelve a escuchar en esa plaza. Una vez iniciado el juego, una desconexión cierra la sesión. Para reagruparse se abre otra sala y se continúa el sector.
 
-La pérdida de enlace, la saturación de una cola de salida o un paquete de juego fuera de secuencia cierran la sesión. No hay reconexión en caliente. Las pruebas con canales en memoria cubren la sala, los cuatro jugadores, la pausa y el cierre. Consulta [PLAN.md](PLAN.md) para la cobertura de hardware.
+### Protocolo y campaña
+
+Los paquetes son de 40 bytes. La cabecera de ocho bytes lleva la marca X, versión 3, tipo, cuatro bits de frecuencia, cuatro bits de plazas y el contador de 32 bits en orden little endian. Los dispositivos deben usar el mismo protocolo.
+
+- `HELLO` comunica la preferencia de plaza, la frecuencia y el identificador aleatorio de instalación del invitado. P1 responde con `LOBBY`. El identificador sirve para recuperar equipo, nunca para reservar una plaza.
+- `START` lleva la composición final, los FPS comunes y 22 bytes de progreso de campaña, a cero para una partida nueva. P1 controla `NEXT` y `SKIP` en el mismo prólogo de la campaña individual.
+- `INPUT` comunica el mando local y su frecuencia. P1 distribuye `TICK`, `PAUSE`, `RESUME` o `RETRY` a 30 Hz. Hay cuatro mandos de ocho bytes con posición, ángulo y banderas. Cada paquete ordenado ejecuta dos pasos de 1/60 s en todos los teléfonos. Un salto en la secuencia, la pérdida de enlace o una cola de salida saturada terminan la partida.
+
+`campaign.rs` migra el perfil individual `EXO1` de 22 bytes a `EXO2` de 69 bytes. El archivo privado `campana.dat` contiene dos puntos de continuación, preferencias de audio y FPS, logros, récord, identificadores de los tres invitados del último guardado y una suma de comprobación. `piloto.dat` contiene el identificador local de ocho bytes. Borrar los datos del juego cambia esa identidad.
+
+Solo P1 escribe el progreso cooperativo al inicio de cada sector. Antes de distribuirlo, P1 asigna las mejoras a quienes regresan según el identificador del último guardado. Una plaza nueva o sin coincidencia recibe el equipamiento habitual del operador. Los demás dispositivos reciben el progreso ya asignado, sin los identificadores de otros invitados. La victoria borra únicamente la continuación de la modalidad completada.

@@ -108,7 +108,13 @@ impl Renderer {
         }
     }
 
-    pub fn render_multiplayer_menu(&self, b: &mut [u32], t: f32, m: &MultiplayerManager) {
+    pub fn render_multiplayer_menu(
+        &self,
+        b: &mut [u32],
+        t: f32,
+        m: &MultiplayerManager,
+        saved: Option<u8>,
+    ) {
         let l = ui::MultiplayerLayout::new(self.width as f32, self.height as f32);
         let panel = l.panel;
         self.draw_menu_backdrop(b, t, ui::CYAN);
@@ -181,13 +187,42 @@ impl Renderer {
             self.label(b, Rect::new(r.x, r.y + 106., r.w, 16.), tag, op.accent, 1);
         }
         let count = m.connected_players.iter().filter(|&&c| c).count();
-        if m.waiting {
-            self.label(b, l.device, &format!("{} / 4 PILOTOS", count), ui::TEXT, 2);
+        if m.waiting && m.is_host && saved.is_some() {
+            let stage = saved.unwrap_or(1);
+            let mode = if m.continue_team {
+                format!("CONTINUAR  //  SECTOR {stage:02}")
+            } else {
+                "NUEVA PARTIDA".to_owned()
+            };
+            self.draw_menu_button(
+                b,
+                l.device,
+                &format!("<  {mode}  >"),
+                Some(&format!(
+                    "{count} / 4 PILOTOS  //  TOCA PARA CAMBIAR DE CAMPAÑA"
+                )),
+                ui::CYAN,
+                ui::TEXT,
+                0.,
+            );
+        } else if m.waiting && (m.is_host || m.connected_players[0]) {
+            let peer = if m.is_host {
+                String::new()
+            } else {
+                format!("  //  P1 {}", m.device().to_uppercase())
+            };
+            self.label(
+                b,
+                l.device,
+                &format!("{} / 4 PILOTOS{}", count, peer),
+                ui::TEXT,
+                2,
+            );
         } else if m.is_host {
             self.label(
                 b,
                 l.device,
-                "ABRE LA SALA PARA BUSCAR Y VINCULAR TELÉFONOS",
+                "P1 ABRE LA SALA. EL INVITADO SOLICITA VINCULAR. AMBOS CONFIRMAN EL CÓDIGO",
                 ui::TEXT_DIM,
                 1,
             );
@@ -240,7 +275,7 @@ impl Renderer {
         );
     }
 
-    pub fn render_settings_menu(&self, b: &mut [u32], t: f32, music: bool, sfx: bool) {
+    pub fn render_settings_menu(&self, b: &mut [u32], t: f32, music: bool, sfx: bool, fps: u8) {
         let l = ui::SettingsLayout::new(self.width as f32, self.height as f32);
         self.draw_menu_backdrop(b, t, ui::CYAN);
         self.draw_menu_panel(b, l.panel, ui::CYAN);
@@ -268,6 +303,28 @@ impl Renderer {
                 1.,
             );
         }
+        self.plate(b, l.fps, 0xff223b56, 0xff101e33, 7);
+        self.draw_simple_text(
+            b,
+            "LÍMITE DE FPS",
+            l.fps.ix() + 18,
+            l.fps.text_y(2),
+            ui::TEXT,
+            2,
+        );
+        let label = if fps == crate::timing::MAX {
+            "MÁXIMO".to_owned()
+        } else {
+            fps.to_string()
+        };
+        self.draw_text_right(
+            b,
+            &format!("< {label} >"),
+            l.fps.right() as isize - 18,
+            l.fps.text_y(2),
+            ui::CYAN,
+            2,
+        );
         self.draw_menu_button(b, l.back, "VOLVER", None, ui::CYAN, ui::CYAN, 0.4);
     }
 
@@ -576,24 +633,56 @@ impl Renderer {
                 ui::TEXT,
             );
         }
-        let mut x = 42.max(safe.ix() + 8);
-        if let Some(p) = players.get(local).or_else(|| players.first()) {
-            self.draw_rect(b, x, 12, 14, 4, ui::GREEN);
-            self.draw_rect(b, x + 5, 7, 4, 14, ui::GREEN);
-            self.draw_simple_text(b, &format!("X{}", p.lives), x, 27, ui::TEXT, 1);
-            x += 23;
-            for (y, f, c) in [
+        let mut x = 14.max(safe.ix() + 10);
+        let team = self.team_host.is_some();
+        let count = if team {
+            self.roster.iter().filter(|&&v| v).count().max(1)
+        } else {
+            1
+        };
+        let available = pause.ix() - x - 138;
+        let cell = if team {
+            ((available - 305) / count as isize).clamp(52, 137)
+        } else {
+            184
+        };
+        for (slot, p) in players.iter().enumerate() {
+            if !(if team {
+                self.roster[slot]
+            } else {
+                slot == local
+            }) {
+                continue;
+            }
+            let accent = story::operator_profile(slot as u8).accent;
+            let bar_x = if team {
+                let name = format!("P{}  X{}", slot + 1, p.lives.max(0));
+                self.draw_simple_text(b, &name, x, 6, accent, 1);
+                if slot == local && cell >= 64 {
+                    self.draw_simple_text(b, "TÚ", x + cell - 24, 6, ui::TEXT, 1);
+                }
+                x
+            } else {
+                self.draw_rect(b, x, 13, 14, 4, ui::GREEN);
+                self.draw_rect(b, x + 5, 8, 4, 14, ui::GREEN);
+                self.draw_simple_text(b, &format!("X{}", p.lives.max(0)), x, 29, ui::TEXT, 1);
+                self.draw_simple_text(b, "VIDA", x + 23, 10, ui::GREEN, 1);
+                self.draw_simple_text(b, "ENERGÍA", x + 23, 28, ui::CYAN, 1);
+                x + 71
+            };
+            let bar_w = (x + cell - bar_x - 12).max(1) as usize;
+            for (y, level, color) in [
                 (
-                    10,
+                    if team { 19 } else { 10 },
                     p.health / p.max_health,
-                    if p.health < 0.25 * p.max_health {
+                    if p.health < p.max_health * 0.25 {
                         ui::RED
                     } else {
                         ui::GREEN
                     },
                 ),
                 (
-                    23,
+                    if team { 32 } else { 28 },
                     p.energy / p.max_energy,
                     if p.parasite_drain_timer > 0. {
                         ui::RED
@@ -602,15 +691,27 @@ impl Renderer {
                     },
                 ),
             ] {
-                self.draw_rect(b, x, y, 115, 7, 0xff213951);
-                self.draw_rect(b, x, y, (115. * f.clamp(0., 1.)) as usize, 7, c);
+                self.draw_rect(b, bar_x, y, bar_w, 7, 0xff213951);
+                if p.active {
+                    self.draw_rect(
+                        b,
+                        bar_x,
+                        y,
+                        (bar_w as f32 * level.clamp(0., 1.)) as usize,
+                        7,
+                        color,
+                    );
+                }
             }
-            x += 130;
-            self.draw_simple_text(b, "EMP", x, 9, ui::GOLD, 1);
-            for i in 0..p.bombs.min(6) {
-                self.draw_rect(b, x + 7 * i as isize, 22, 5, 8, ui::GOLD);
-            }
-            x += 48;
+            x += cell;
+        }
+        if let Some(p) = players.get(local).or_else(|| players.first()) {
+            // Carga EMP expresada como cantidad para distinguirla de las dos barras.
+            let emp = Rect::new(x as f32, 6., 52., 36.);
+            self.plate(b, emp, 0xff7b6227, 0xff2b2319, 5);
+            self.draw_text_centered(b, "EMP", emp.cx() as isize, 10, ui::GOLD, 1);
+            self.draw_text_centered(b, &p.bombs.to_string(), emp.cx() as isize, 22, ui::GOLD, 2);
+            x += 66;
             self.draw_simple_text(
                 b,
                 match p.weapon {
@@ -641,19 +742,37 @@ impl Renderer {
             x += 102;
         }
         let (action, n, goal) = self.mission.target(stage);
-        let mission = if n >= goal {
-            "RESCATE COMPLETO".to_owned()
-        } else {
-            format!("{}  {}/{}", action, n, goal)
-        };
         let right = pause.ix() - 138;
-        self.label(
-            b,
-            ui::Rect::new(x as f32, 0., (right - x).max(1) as f32, 52.),
-            &mission,
-            if n >= goal { ui::GREEN } else { ui::TEXT_DIM },
-            2,
-        );
+        let space = (right - x).max(1) as f32;
+        if n < goal && space < 185. {
+            self.label(
+                b,
+                Rect::new(x as f32, 3., space, 18.),
+                action,
+                ui::TEXT_DIM,
+                1,
+            );
+            self.label(
+                b,
+                Rect::new(x as f32, 20., space, 25.),
+                &format!("{n}/{goal}"),
+                ui::TEXT,
+                2,
+            );
+        } else {
+            let mission = if n >= goal {
+                "RESCATE COMPLETO".to_owned()
+            } else {
+                format!("{action}  {n}/{goal}")
+            };
+            self.label(
+                b,
+                Rect::new(x as f32, 0., space, 52.),
+                &mission,
+                if n >= goal { ui::GREEN } else { ui::TEXT_DIM },
+                2,
+            );
+        }
         self.draw_text_right(
             b,
             &format!("{:06}", score),
@@ -682,34 +801,6 @@ impl Renderer {
                     );
                 }
             }
-        }
-        // Barras compactas del escuadrón aliado, alineadas bajo el HUD y con
-        // pista opaca; en pozos estrechos se desplazan para no pisar el muro.
-        let ally_x = if self.shaft_blend > 0.01 && matches!(stage, 2 | 4) {
-            52isize
-        } else {
-            12isize
-        }
-        .max(safe.ix() + 8);
-        let mut row = 0isize;
-        for (slot, other) in players
-            .iter()
-            .enumerate()
-            .filter(|(i, p)| *i != local && p.active)
-        {
-            let y = 56 + row * 11;
-            self.draw_simple_text(b, &format!("P{}", slot + 1), ally_x, y, ui::TEXT, 1);
-            self.draw_rect(b, ally_x + 20, y, 60, 7, 0xff213951);
-            let frac = (other.health / other.max_health).clamp(0., 1.);
-            self.draw_rect(
-                b,
-                ally_x + 20,
-                y,
-                (60. * frac) as usize,
-                7,
-                if frac < 0.25 { ui::RED } else { ui::GREEN },
-            );
-            row += 1;
         }
     }
 }

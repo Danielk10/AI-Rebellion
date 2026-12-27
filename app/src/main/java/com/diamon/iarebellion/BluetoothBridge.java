@@ -15,6 +15,8 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelUuid;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.util.ArrayList;
@@ -23,14 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Puente Java mínimo para el cooperativo Bluetooth clásico.
- *
- * Android no permite implementar BroadcastReceiver directamente desde Rust o
- * C++, así que esta clase recibe los resultados de la búsqueda, solicita la
- * visibilidad del teléfono y lanza el diálogo de vinculación del sistema
- * (código y sincronización) en cuanto aparece un dispositivo cercano.
- */
+/** P1 publica la sala RFCOMM. Solo el invitado busca servicios e inicia la vinculación. */
 @SuppressLint("MissingPermission")
 public final class BluetoothBridge {
     private static final String TAG = "AIRebellionBT";
@@ -38,13 +33,19 @@ public final class BluetoothBridge {
     private static final int DISCOVERABLE_SECONDS = 300;
     private static final long PUMP_MS = 1500L;
     private static final long DISCOVERY_COOLDOWN_MS = 3000L;
-    private static final long BONDED_COOLDOWN_MS = 4000L;
+    private static final String SERVICE = "876f5ff0-f65e-409c-a6f7-a6a093fedb0";
+    private static final String LAST_HOST = "last_host";
 
     private final Object lock = new Object();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, BluetoothDevice> discovered =
             new LinkedHashMap<String, BluetoothDevice>();
-    private final Map<String, Boolean> bondRequested = new LinkedHashMap<String, Boolean>();
+    private final Map<String, Long> checked = new LinkedHashMap<>();
+    private boolean newBond;
+    private boolean hosting;
+    private String probing;
+    private String selected;
+    private boolean cancelled;
 
     private Activity activity;
     private Context appContext;
@@ -54,6 +55,18 @@ public final class BluetoothBridge {
     private boolean active;
     private boolean visibilityRequested;
     private String bondingAddress;
+
+    // Algunos adaptadores omiten el evento final al cerrar el diálogo.
+    private final Runnable checkBond = () -> {
+        BluetoothDevice target;
+        synchronized (lock) {
+            if (!active || hosting || bondingAddress == null) return;
+            target = discovered.get(bondingAddress);
+        }
+        if (target != null) {
+            onBondChanged(target, isBonded(target) ? BluetoothDevice.BOND_BONDED : BluetoothDevice.BOND_NONE);
+        }
+    };
 
     private final Runnable pump = new Runnable() {
         @Override
@@ -81,35 +94,26 @@ public final class BluetoothBridge {
                 schedulePump(PUMP_MS);
                 return;
             }
-            boolean visibilityLaunched = maybeRequestVisibility(adapter);
-            boolean bonding;
-            String currentBonding;
-            BluetoothDevice bondingDevice;
+            if (!hasWindowFocus()) {
+                schedulePump(700L);
+                return;
+            }
+            BluetoothDevice chosen;
             synchronized (lock) {
-                currentBonding = bondingAddress;
-                bondingDevice = currentBonding != null ? discovered.get(currentBonding) : null;
-            }
-            if (currentBonding != null && bondingDevice != null) {
-                try {
-                    int state = bondingDevice.getBondState();
-                    if (state != BluetoothDevice.BOND_BONDING) {
-                        synchronized (lock) {
-                            if (currentBonding.equals(bondingAddress)) {
-                                bondingAddress = null;
-                                currentBonding = null;
-                            }
-                        }
-                    }
-                } catch (Throwable error) {
-                    log("No se pudo verificar la vinculación activa: " + error);
+                if (!active || bondingAddress != null) return;
+                if (hosting) {
+                    maybeRequestVisibility(adapter);
+                    return;
                 }
+                probing = null;
+                chosen = discovered.get(selected);
             }
-            bonding = currentBonding != null;
-            if (!bonding && !visibilityLaunched && hasWindowFocus()) {
-                startDiscovery(adapter);
+            if (chosen != null) {
+                if (!isBonded(chosen)) requestBond(chosen, chosen.getAddress());
+                return;
             }
-            long next = bonding ? 1000L : (visibilityLaunched || !hasWindowFocus() ? 700L : PUMP_MS);
-            schedulePump(next);
+            startDiscovery(adapter);
+            schedulePump(PUMP_MS);
         }
     };
 
@@ -126,16 +130,19 @@ public final class BluetoothBridge {
                     if (device != null) {
                         onDeviceFound(device);
                     }
+                } else if (BluetoothDevice.ACTION_UUID.equals(action)) {
+                    BluetoothDevice device = deviceExtra(intent);
+                    if (device != null) onServices(device);
                 } else if (BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(action)) {
                     BluetoothDevice device = deviceExtra(intent);
                     if (device != null) {
-                        onBondChanged(device);
+                        onBondChanged(device, intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR));
                     }
                 } else if (BluetoothAdapter.ACTION_DISCOVERY_FINISHED.equals(action)) {
                     boolean running;
                     boolean bonding;
                     synchronized (lock) {
-                        running = active;
+                        running = active && !hosting && probing == null;
                         bonding = bondingAddress != null;
                     }
                     if (running && !bonding) {
@@ -177,6 +184,7 @@ public final class BluetoothBridge {
         }
         manager = (BluetoothManager) target.getSystemService(Context.BLUETOOTH_SERVICE);
         appContext = target.getApplicationContext();
+        selected = appContext.getSharedPreferences(TAG, Context.MODE_PRIVATE).getString(LAST_HOST, null);
         ensureReceiver();
     }
 
@@ -253,6 +261,7 @@ public final class BluetoothBridge {
         }
         IntentFilter filter = new IntentFilter();
         filter.addAction(BluetoothDevice.ACTION_FOUND);
+        filter.addAction(BluetoothDevice.ACTION_UUID);
         filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         filter.addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
         filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
@@ -279,8 +288,10 @@ public final class BluetoothBridge {
     public void startSession(boolean host) {
         synchronized (lock) {
             active = true;
-            discovered.clear();
-            bondRequested.clear();
+            hosting = host;
+            cancelled = false;
+            probing = null;
+            checked.clear();
             bondingAddress = null;
             visibilityRequested = false;
         }
@@ -291,10 +302,13 @@ public final class BluetoothBridge {
     public void stopSession() {
         synchronized (lock) {
             active = false;
+            probing = null;
             bondingAddress = null;
-            discovered.clear();
+            // El usuario puede cambiar de dispositivo después de una búsqueda.
+            // El caché se vacía al cerrar la actividad.
         }
         main.removeCallbacks(pump);
+        main.removeCallbacks(checkBond);
         final BluetoothAdapter adapter = getAdapter();
         main.post(new Runnable() {
             @Override
@@ -338,8 +352,43 @@ public final class BluetoothBridge {
         List<BluetoothDevice> devices = deviceList();
         synchronized (lock) {
             snapshot = devices;
+            if (selectedIndex() < snapshot.size()) newBond = false;
         }
         return devices.size();
+    }
+
+    // La selección se conserva por dirección, aunque Android reordene la lista.
+    // El índice tras el último elemento representa la búsqueda automática.
+    public int selectedIndex() {
+        synchronized (lock) {
+            for (int i = 0; i < snapshot.size(); ++i) {
+                if (snapshot.get(i).getAddress().equals(selected)) return i;
+            }
+            return snapshot.size();
+        }
+    }
+
+    public void selectDevice(int index) {
+        synchronized (lock) {
+            BluetoothDevice device = deviceAt(index);
+            selected = device == null ? null : device.getAddress();
+            newBond = false;
+            cancelled = false;
+        }
+    }
+
+    public boolean hasNewBond() {
+        synchronized (lock) {
+            return newBond;
+        }
+    }
+
+    public boolean pairingCancelled() {
+        synchronized (lock) {
+            boolean result = cancelled;
+            cancelled = false;
+            return result;
+        }
     }
 
     public BluetoothDevice deviceAt(int index) {
@@ -446,6 +495,8 @@ public final class BluetoothBridge {
                 others.add(device);
             }
         }
+        phones.sort((a, b) -> a.getAddress().compareTo(b.getAddress()));
+        others.sort((a, b) -> a.getAddress().compareTo(b.getAddress()));
         phones.addAll(others);
         return phones;
     }
@@ -498,7 +549,7 @@ public final class BluetoothBridge {
         }
         final Activity target;
         synchronized (lock) {
-            if (!active || visibilityRequested) {
+            if (!active || !hosting || visibilityRequested) {
                 return false;
             }
             target = activity;
@@ -521,7 +572,7 @@ public final class BluetoothBridge {
             log("No se pudo consultar la visibilidad Bluetooth: " + error);
         }
         synchronized (lock) {
-            if (!active || visibilityRequested) {
+            if (!active || !hosting || visibilityRequested) {
                 return false;
             }
             visibilityRequested = true;
@@ -544,7 +595,7 @@ public final class BluetoothBridge {
     private void startDiscovery(BluetoothAdapter adapter) {
         boolean running;
         synchronized (lock) {
-            running = active;
+            running = active && !hosting && probing == null && bondingAddress == null;
         }
         if (!running || adapter == null) {
             return;
@@ -568,96 +619,112 @@ public final class BluetoothBridge {
     }
 
     private void onDeviceFound(BluetoothDevice device) {
-        final String address;
-        final int state;
-        try {
-            address = device.getAddress();
-            state = device.getBondState();
-        } catch (Throwable error) {
-            log("No se pudo leer el dispositivo encontrado: " + error);
-            return;
-        }
-        if (!isCandidatePeer(device)) {
-            return;
-        }
+        if (!isCandidatePeer(device)) return;
+        String address = device.getAddress();
         synchronized (lock) {
-            if (!active) {
+            if (!active || hosting) return;
+            discovered.put(address, device);
+            if (probing != null || bondingAddress != null) return;
+            // La búsqueda puede empezar antes de que P1 publique los tres servicios.
+            long now = SystemClock.elapsedRealtime();
+            Long last = checked.get(address);
+            if (last != null && now - last < 15000L) return;
+            checked.put(address, now);
+            probing = address;
+        }
+        // No enviar códigos a cualquier teléfono cercano. Comprobar primero el
+        // servicio de P1. Si el fabricante filtra SDP queda el selector manual.
+        cancelDiscovery(getAdapter());
+        try {
+            if (device.fetchUuidsWithSdp()) {
+                schedulePump(5000L);
                 return;
             }
-            discovered.put(address, device);
+        } catch (SecurityException error) {
+            log("Permiso de búsqueda revocado");
         }
-        log("Dispositivo encontrado: " + address + " estado " + state);
-        if (state == BluetoothDevice.BOND_NONE) {
-            requestBond(device, address);
-        }
+        synchronized (lock) { probing = null; }
+        schedulePump(500L);
     }
 
-    private void requestBond(final BluetoothDevice device, final String address) {
-        int state;
-        try {
-            state = device.getBondState();
-        } catch (Throwable error) {
-            log("No se pudo leer el estado antes de vincular: " + error);
-            return;
-        }
-        if (state != BluetoothDevice.BOND_NONE) {
-            return;
-        }
+    private void onServices(BluetoothDevice device) {
+        String address = device.getAddress();
         synchronized (lock) {
-            if (!active || bondingAddress != null || bondRequested.containsKey(address)) {
-                return;
+            if (!active || hosting || !address.equals(probing)) return;
+            probing = null;
+        }
+        ParcelUuid[] services = device.getUuids();
+        if (services != null) {
+            for (ParcelUuid service : services) {
+                String uuid = service.toString();
+                if (uuid.equals(SERVICE + "1") || uuid.equals(SERVICE + "2")
+                        || uuid.equals(SERVICE + "3")) {
+                    synchronized (lock) {
+                        if (!active || hosting || bondingAddress != null) return;
+                        selected = address;
+                    }
+                    main.removeCallbacks(pump);
+                    if (!isBonded(device)) requestBond(device, address);
+                    return;
+                }
             }
+        }
+        schedulePump(500L);
+    }
+
+    private void requestBond(BluetoothDevice device, String address) {
+        synchronized (lock) {
+            if (!active || hosting || bondingAddress != null || !address.equals(selected)) return;
             bondingAddress = address;
-            bondRequested.put(address, Boolean.TRUE);
         }
         main.removeCallbacks(pump);
         cancelDiscovery(getAdapter());
-        boolean started = false;
         try {
-            started = device.createBond();
-        } catch (Throwable error) {
-            log("No se pudo lanzar la vinculación de " + address + ": " + error);
-        }
-        if (!started) {
-            log("El sistema rechazó la vinculación de " + address);
-            synchronized (lock) {
-                if (address.equals(bondingAddress)) {
-                    bondingAddress = null;
-                }
+            int state = device.getBondState();
+            if (state == BluetoothDevice.BOND_BONDED) {
+                onBondChanged(device, state);
+                return;
             }
-            schedulePump(700L);
-        } else {
-            log("Diálogo de vinculación solicitado para " + address);
-            schedulePump(1500L);
+            if (state == BluetoothDevice.BOND_BONDING || device.createBond()) {
+                main.removeCallbacks(checkBond);
+                main.postDelayed(checkBond, 45000L);
+                return;
+            }
+        } catch (SecurityException error) {
+            log("Permiso de vinculación revocado");
         }
+        onBondChanged(device, BluetoothDevice.BOND_NONE);
     }
 
-    private void onBondChanged(BluetoothDevice device) {
-        try {
-            String address = device.getAddress();
-            int state = device.getBondState();
-            synchronized (lock) {
-                if (!active) {
-                    return;
+    private void onBondChanged(BluetoothDevice device, int state) {
+        if (!isCandidatePeer(device)) return;
+        String address = device.getAddress();
+        synchronized (lock) {
+            if (hosting && active) return;
+            if (state == BluetoothDevice.BOND_NONE && address.equals(selected)) {
+                selected = null;
+                newBond = false;
+                if (address.equals(bondingAddress)) {
+                    bondingAddress = null;
+                    cancelled = true;
+                    active = false;
                 }
-                discovered.put(address, device);
-                if (state == BluetoothDevice.BOND_BONDED || state == BluetoothDevice.BOND_NONE) {
-                    if (address.equals(bondingAddress)) {
-                        bondingAddress = null;
-                    }
-                }
+                return;
             }
-            if (state == BluetoothDevice.BOND_BONDED) {
-                log("Vinculación completada: " + address);
-                // Deja tiempo a que el invitado abra RFCOMM antes de reanudar la búsqueda.
-                schedulePump(BONDED_COOLDOWN_MS);
-            } else if (state == BluetoothDevice.BOND_NONE) {
-                log("Vinculación cancelada o fallida: " + address);
-                schedulePump(900L);
-            }
-        } catch (Throwable error) {
-            log("No se pudo procesar el cambio de vinculación: " + error);
+            if (state != BluetoothDevice.BOND_BONDED || !isBonded(device)) return;
+            if (bondingAddress != null && !address.equals(bondingAddress)) return;
+            discovered.put(address, device);
+            newBond = !address.equals(selected) || bondingAddress != null;
+            selected = address;
+            probing = null;
+            bondingAddress = null;
+            cancelled = false;
+            appContext.getSharedPreferences(TAG, Context.MODE_PRIVATE)
+                    .edit().putString(LAST_HOST, address).apply();
         }
+        main.removeCallbacks(pump);
+        main.removeCallbacks(checkBond);
+        cancelDiscovery(getAdapter());
     }
 
     private static void log(String message) {

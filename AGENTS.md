@@ -18,9 +18,11 @@ git diff --check
 ```
 
 - Conserva Android API 24–37, las cuatro ABI y la alineación de 16 KB. Gradle ejecuta Cargo mediante `buildRust`.
-- En pantalla, usa `viewport.rs` para dibujo y tacto y `ui.rs` para las zonas de los botones. Comprueba 16:9, 20:9, 16:10, 4:3, recortes y cambios de ventana. El cooperativo mantiene 960 × 540 en todos los equipos.
-- Al cambiar Android, revisa foco, pausa, Atrás y audio. Prueba los sonidos de Ajustes desde el menú principal y desde Pausa, y comprueba que la música del nivel sigue en pausa y se silencia al desactivar Música.
-- Para Bluetooth comprueba que P1 abre sala con un solo toque tras conceder el permiso y encender el adaptador. Prueba también cancelación y reintento. Distingue las pruebas locales de las realizadas en dispositivos.
+- En pantalla, usa `viewport.rs` para dibujo y tacto y `ui.rs` para las zonas de los botones. Comprueba 16:9, 20:9, 16:10, 4:3, recortes y cambios de ventana. El cooperativo proyecta 960 × 540 sobre toda la ventana e invierte la escala por eje al leer los toques.
+- Al cambiar Android, revisa foco, pausa, Atrás y audio. Prueba los sonidos de Ajustes desde el menú principal y desde Pausa, y comprueba que la música del nivel sigue sonando durante la pausa y se silencia al desactivar Música.
+- Para Bluetooth comprueba que P1 abre sala con un solo toque tras conceder el permiso y encender el adaptador. Solo el invitado inicia la vinculación. Prueba cancelación, reintento, selección del último dispositivo y sustitución de un invitado antes de iniciar. Distingue las pruebas locales de las realizadas en dispositivos.
+- Conserva la misma historia y dos guardados independientes. Solo P1 escribe el cooperativo. Prueba con dos, tres y cuatro pilotos e invitados nuevos en plazas previamente ocupadas.
+- Mantén la simulación a 60 pasos por segundo y el envío de mandos a 30 Hz. Comprueba los límites de FPS y el ajuste al equipo más lento.
 
 ## Entregas
 

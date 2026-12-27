@@ -41,10 +41,12 @@ pub struct Star {
 
 #[derive(Clone, Debug)]
 pub struct Renderer {
+    pub motion: f32,
     pub viewport: Option<Viewport>,
     pub mission: crate::campaign::Mission,
     pub rescues: u8,
     pub team_host: Option<bool>,
+    pub roster: [bool; 4],
     pub stars: Vec<Star>,
     pub particles: Vec<Particle>,
     pub width: usize,
@@ -91,10 +93,12 @@ impl Renderer {
         let stars = Self::build_stars(w, h);
 
         Self {
+            motion: 1.,
             viewport: None,
             mission: Default::default(),
             rescues: 0,
             team_host: None,
+            roster: [false; 4],
             stars,
             particles: Vec::with_capacity(384),
             width: w,
@@ -261,7 +265,11 @@ impl Renderer {
         self.draw_menu_button(
             buffer,
             layout.skip_btn,
-            "OMITIR",
+            if self.team_host == Some(false) {
+                "P1 DIRIGE"
+            } else {
+                "OMITIR"
+            },
             None,
             ui::TEXT_DARK,
             ui::TEXT,
@@ -299,7 +307,9 @@ impl Renderer {
         self.draw_menu_button(
             buffer,
             next,
-            if idx + 1 == slides.len() {
+            if self.team_host == Some(false) {
+                "EN EQUIPO"
+            } else if idx + 1 == slides.len() {
                 "DESPEGAR"
             } else {
                 "SIGUIENTE"
@@ -997,6 +1007,9 @@ impl Renderer {
             if !b.active {
                 continue;
             }
+            let mut b = b.clone();
+            b.x += (b.render_from.0 - b.x) * (1. - self.motion);
+            b.y += (b.render_from.1 - b.y) * (1. - self.motion);
             let bx = b.x as isize;
             let by = b.y as isize;
             let r = (b.radius as usize).max(2);
@@ -1185,7 +1198,10 @@ impl Renderer {
             if !e.active {
                 continue;
             }
-            self.draw_enemy(buffer, e);
+            let mut e = e.clone();
+            e.x += (e.render_from.0 - e.x) * (1. - self.motion);
+            e.y += (e.render_from.1 - e.y) * (1. - self.motion);
+            self.draw_enemy(buffer, &e);
         }
 
         // 7. Jefe de fase (Boss)
@@ -1209,7 +1225,10 @@ impl Renderer {
             if !player.active {
                 continue;
             }
-            self.draw_modern_commando(buffer, player);
+            let mut player = player.clone();
+            player.x += (player.render_from.0 - player.x) * (1. - self.motion);
+            player.y += (player.render_from.1 - player.y) * (1. - self.motion);
+            self.draw_modern_commando(buffer, &player);
         }
 
         // 9.5 Compuerta blindada animada al cruzar el airlock (0 < chamber_blend < 1)

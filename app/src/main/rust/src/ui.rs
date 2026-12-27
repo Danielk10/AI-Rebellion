@@ -212,22 +212,25 @@ pub struct SettingsLayout {
     pub panel: Rect,
     pub music: Rect,
     pub sfx: Rect,
+    pub fps: Rect,
     pub back: Rect,
 }
 
 impl SettingsLayout {
     pub fn new(screen_w: f32, screen_h: f32) -> Self {
-        let panel = centered_panel(screen_w, screen_h, 470.0, 270.0);
+        let panel = centered_panel(screen_w, screen_h, 470.0, 332.0);
         let margin = 20.0;
         let btn_w = panel.w - margin * 2.0;
         let x = panel.x + margin;
         let music = Rect::new(x, panel.y + 72.0, btn_w, 50.0);
         let sfx = Rect::new(x, music.bottom() + 12.0, btn_w, 50.0);
-        let back = Rect::new(x, sfx.bottom() + 18.0, btn_w, 48.0);
+        let fps = Rect::new(x, sfx.bottom() + 12.0, btn_w, 50.0);
+        let back = Rect::new(x, fps.bottom() + 18.0, btn_w, 48.0);
         Self {
             panel,
             music,
             sfx,
+            fps,
             back,
         }
     }
@@ -652,7 +655,8 @@ mod tests {
             assert!(!overlaps(mp.hint, mp.back));
             let st = SettingsLayout::new(w, h);
             assert!(!overlaps(st.music, st.sfx));
-            assert!(!overlaps(st.sfx, st.back));
+            assert!(!overlaps(st.sfx, st.fps));
+            assert!(!overlaps(st.fps, st.back));
             assert_eq!(st.panel.bottom() - st.back.bottom(), st.back.x - st.panel.x);
             let pz = PauseLayout::new(w, h);
             assert!(!overlaps(pz.resume, pz.settings));

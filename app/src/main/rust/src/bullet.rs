@@ -27,6 +27,7 @@ pub enum BulletType {
 
 #[derive(Clone, Debug)]
 pub struct Bullet {
+    pub render_from: (f32, f32),
     /// El pulso de enlace depende de la puntería al disparar, no al impactar.
     pub link_shot: bool,
     pub target_id: Option<u32>,
@@ -70,6 +71,7 @@ impl Bullet {
             _ => 6.0,
         };
         Self {
+            render_from: (x, y),
             x,
             y,
             vx,

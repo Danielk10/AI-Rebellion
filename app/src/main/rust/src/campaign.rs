@@ -37,9 +37,124 @@ impl Checkpoint {
     }
 }
 
+/// Identificador local del juego. No depende del nombre, la dirección Bluetooth
+/// ni de la plaza elegida. El cero indica que no se pudo guardar la identidad.
+pub fn installation_id(dir: &Path) -> io::Result<u64> {
+    use std::io::Read;
+    let path = dir.join("piloto.dat");
+    if let Ok(bytes) = fs::read(&path) {
+        if let Ok(id) = <[u8; 8]>::try_from(bytes) {
+            return Ok(u64::from_le_bytes(id));
+        }
+    }
+    let mut bytes = [0; 8];
+    fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    fs::create_dir_all(dir)?;
+    fs::write(path, bytes)?;
+    Ok(u64::from_le_bytes(bytes))
+}
+
+/// Progreso de sala. El anfitrión distribuye únicamente el equipo de los presentes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TeamCheckpoint {
+    pub stage: u8,
+    pub score: u32,
+    pub rescues: u8,
+    gear: [[u8; 4]; 4],
+}
+
+const WEAPONS: [WeaponType; 4] = [
+    WeaponType::Vulcan,
+    WeaponType::Laser,
+    WeaponType::Spread,
+    WeaponType::Homing,
+];
+
+impl TeamCheckpoint {
+    pub fn new(stage: u8, score: u32, rescues: u8, players: &[Player], roster: [bool; 4]) -> Self {
+        let mut gear = [[0; 4]; 4];
+        for (i, p) in players.iter().enumerate().take(4) {
+            if roster[i] {
+                let c = Checkpoint::at_start(stage, p, score, rescues);
+                gear[i] = [c.lives, c.bombs, c.weapon as u8, c.power];
+            }
+        }
+        Self {
+            stage,
+            score,
+            rescues,
+            gear,
+        }
+    }
+
+    pub fn for_guests(mut self, previous: [u64; 3], current: [u64; 3]) -> Self {
+        let gear = self.gear;
+        for (index, id) in current.into_iter().enumerate() {
+            self.gear[index + 1] = if id == 0 {
+                [0; 4]
+            } else {
+                previous
+                    .iter()
+                    .position(|&old| old == id)
+                    .map_or([0; 4], |i| gear[i + 1])
+            };
+        }
+        self
+    }
+
+    pub fn restore(self, player: &mut Player) {
+        let [lives, bombs, weapon, power] = self.gear[player.id as usize];
+        if lives != 0 && player.active {
+            player.lives = lives as i32;
+            player.bombs = bombs;
+            player.weapon = WEAPONS[weapon as usize];
+            player.weapon_power = power;
+        }
+    }
+
+    // El disco y el paquete START comparten formato y validación.
+    pub fn encode(self) -> [u8; 22] {
+        let mut out = [0; 22];
+        out[0] = self.stage;
+        out[1] = self.rescues;
+        out[2..6].copy_from_slice(&self.score.to_le_bytes());
+        for (slot, gear) in out[6..].chunks_exact_mut(4).zip(self.gear) {
+            slot.copy_from_slice(&gear);
+        }
+        out
+    }
+
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        if data.len() != 22 || !(1..=8).contains(&data[0]) || data[1] >= data[0] {
+            return None;
+        }
+        let mut gear = [[0; 4]; 4];
+        for (slot, src) in gear.iter_mut().zip(data[6..].chunks_exact(4)) {
+            slot.copy_from_slice(src);
+            if *slot != [0; 4]
+                && (!(1..=9).contains(&slot[0])
+                    || !(1..=6).contains(&slot[1])
+                    || slot[2] >= WEAPONS.len() as u8
+                    || !(1..=3).contains(&slot[3]))
+            {
+                return None;
+            }
+        }
+        Some(Self {
+            stage: data[0],
+            rescues: data[1],
+            score: u32::from_le_bytes(data[2..6].try_into().ok()?),
+            gear,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
     pub checkpoint: Option<Checkpoint>,
+    pub team: Option<TeamCheckpoint>,
+    pub team_guests: [u64; 3],
+    pub fps: u8,
     pub best: u32,
     pub music: bool,
     pub sfx: bool,
@@ -50,6 +165,9 @@ impl Default for Profile {
     fn default() -> Self {
         Self {
             checkpoint: None,
+            team: None,
+            team_guests: [0; 3],
+            fps: 60,
             best: 0,
             music: true,
             sfx: true,
@@ -60,9 +178,9 @@ impl Default for Profile {
 
 impl Profile {
     // Cabecera versionada y campos explícitos, independientes del ABI y del tamaño de usize.
-    fn encode(self) -> [u8; 22] {
-        let mut data = [0; 22];
-        data[..4].copy_from_slice(b"EXO1");
+    fn encode(self) -> [u8; 69] {
+        let mut data = [0; 69];
+        data[..4].copy_from_slice(b"EXO2");
         data[4] = self.music as u8 | (self.sfx as u8) << 1;
         data[5] = self.awards;
         data[6..10].copy_from_slice(&self.best.to_le_bytes());
@@ -78,7 +196,14 @@ impl Profile {
             ]);
             data[17..21].copy_from_slice(&c.score.to_le_bytes());
         }
-        data[21] = Self::check(&data[..21]);
+        data[21] = self.fps;
+        if let Some(team) = self.team {
+            data[22..44].copy_from_slice(&team.encode());
+        }
+        for (dst, id) in data[44..68].chunks_exact_mut(8).zip(self.team_guests) {
+            dst.copy_from_slice(&id.to_le_bytes());
+        }
+        data[68] = Self::check(&data[..68]);
         data
     }
 
@@ -87,7 +212,23 @@ impl Profile {
     }
 
     fn decode(b: &[u8]) -> Option<Self> {
-        if b.len() != 22 || &b[..4] != b"EXO1" || b[4] > 3 || Self::check(&b[..21]) != b[21] {
+        let mut team_guests = [0; 3];
+        let (fps, team) = match b.len() {
+            22 if &b[..4] == b"EXO1" => (60, None),
+            69 if &b[..4] == b"EXO2" && crate::timing::CHOICES.contains(&b[21]) => {
+                let team = if b[22..44] == [0; 22] {
+                    None
+                } else {
+                    Some(TeamCheckpoint::decode(&b[22..44])?)
+                };
+                for (id, src) in team_guests.iter_mut().zip(b[44..68].chunks_exact(8)) {
+                    *id = u64::from_le_bytes(src.try_into().ok()?);
+                }
+                (b[21], team)
+            }
+            _ => return None,
+        };
+        if b[4] > 3 || Self::check(&b[..b.len() - 1]) != b[b.len() - 1] {
             return None;
         }
         let checkpoint = if b[10] == 0 {
@@ -102,13 +243,7 @@ impl Profile {
             {
                 return None;
             }
-            let weapon = *[
-                WeaponType::Vulcan,
-                WeaponType::Laser,
-                WeaponType::Spread,
-                WeaponType::Homing,
-            ]
-            .get(b[14] as usize)?;
+            let weapon = *WEAPONS.get(b[14] as usize)?;
             Some(Checkpoint {
                 stage: b[10],
                 operator: b[11],
@@ -122,6 +257,9 @@ impl Profile {
         };
         Some(Self {
             checkpoint,
+            team,
+            team_guests,
+            fps,
             music: b[4] & 1 != 0,
             sfx: b[4] & 2 != 0,
             awards: b[5],
@@ -204,12 +342,25 @@ mod tests {
         p.awards = 213;
         p.best = 789012;
         p.checkpoint = Some(Checkpoint::at_start(8, &Player::new(3, 0., 0.), 123456, 7));
+        let mut legacy = p.encode()[..22].to_vec();
+        legacy[..4].copy_from_slice(b"EXO1");
+        legacy[21] = Profile::check(&legacy[..21]);
+        assert_eq!(Profile::decode(&legacy), Some(p));
+        p.team = Some(TeamCheckpoint::new(
+            3,
+            1234,
+            1,
+            &[Player::new(0, 0., 0.)],
+            [true; 4],
+        ));
+        p.team_guests = [4321, 1234, 0];
+        p.fps = 120;
         let mut data = p.encode();
         assert_eq!(Profile::decode(&data), Some(p));
         assert!(Profile::decode(&data[..18]).is_none());
         data[11] = 12;
         assert!(Profile::decode(&data).is_none());
-        data[21] = Profile::check(&data[..21]);
+        data[68] = Profile::check(&data[..68]);
         assert!(Profile::decode(&data).is_none());
     }
 }
