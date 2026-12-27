@@ -24,7 +24,7 @@ pub enum PortraitId {
 pub enum PrologueArt {
     /// Año 2099: la red orbital NYX se tiñe de carmesí sobre la Tierra.
     EarthOrbitFall,
-    /// Legiones sintéticas y cápsulas biomecánicas golpean Neo-Nueva York.
+    /// Legiones sintéticas y cápsulas biomecánicas golpean Nueva York.
     RuinedCityAttack,
     /// Holograma de NYX-OVERMIND declarando la extinción de la humanidad.
     NyxAwakening,
@@ -763,7 +763,7 @@ pub const ENDING_SLIDES: [EndingSlide; 3] = [
 
 /// Pares `(ROL, NOMBRE)` para los créditos retro finales.
 pub const CREDITS_LINES: &[(&str, &str)] = &[
-    ("ESTUDIO", "DIAMON BLACK"),
+    ("ESTUDIO", "DIAMOND BLACK"),
     ("DIRECCIÓN Y DISEÑO", "DANIEL P. DIAMON"),
     ("MOTOR NATIVO RUST", "ANATIVEACTIVITY 100% PURO"),
     ("MOTOR GRÁFICO", "VECTOR SDF // LUCES VOLUMÉTRICAS"),

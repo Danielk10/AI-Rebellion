@@ -6,7 +6,7 @@
 //!   descenso vertical (fundiciones subterráneas/magma) y autopista aérea de asedio.
 //! - Arquetipos de IA Rebelde: Sintéticos bípedos (katana/rifle), ciber-plantas biomecánicas
 //!   (zarcillos Abadox, torretas de esporas pulsantes, flores navaja), drones de asalto y mechas leviatanes.
-//! - Intro Splash Cinemática: Diamon Black - Powered by Rust.
+//! - Intro Splash Cinemática: Diamond Black - Powered by Rust.
 //! - HUD Limpio Superior SIN BOTONES VIRTUALES.
 
 use crate::boss::Boss;

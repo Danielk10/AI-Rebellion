@@ -190,5 +190,6 @@ source /tmp/ai_rebellion_env.sh
 
 - [Desarrollo, pruebas, firma y publicación](DESARROLLO.md)
 - [Arquitectura y funcionamiento del motor Rust](MOTOR.md)
+- [Documento maestro de diseño y próximas versiones](GDD.md) · Contiene el desenlace de la campaña.
 - [Versión actual, verificaciones y pendientes](PLAN.md)
 - [Instrucciones para agentes](AGENTS.md)

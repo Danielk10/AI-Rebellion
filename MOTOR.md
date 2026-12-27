@@ -23,7 +23,7 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
                    │ Lectura Directa  │ Volcado Stride │ Streaming PCM
                    ▼                  │ ARGB -> RGBA   │ 44.1 kHz Stereo
  ┌────────────────────────────────────┴────────────────┴─────────────────┐
- │          MOTOR NATIVO EN RUST — 24 MÓDULOS (libai_rebellion.so)       │
+ │          MOTOR NATIVO EN RUST — 26 MÓDULOS (libai_rebellion.so)       │
  │                                                                       │
  │  Entrada C ABI y Ciclo de Vida:                                       │
  │  • lib.rs + native_activity.rs (ANativeActivity_onCreate, foco, BACK) │
@@ -46,7 +46,7 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
 
 | # | Módulo | Responsabilidad en el motor |
 | :-: | :--- | :--- |
-| **1** | `lib.rs` | Declara los 23 submódulos y re-exporta `ANativeActivity_onCreate`. |
+| **1** | `lib.rs` | Declara los 25 submódulos y reexporta `ANativeActivity_onCreate`. |
 | **2** | `native_activity.rs` | Punto de entrada C ABI, `NativeEngine`, hilos `NativeRenderThread` y `NativeAudioThread`, `ANativeWindow` con corrección de stride, `AInputQueue` (táctil + `AKEYCODE_BACK`), protección de dimensiones físicas (`Viewport`), pausa por pérdida de foco y `apply_immersive_fullscreen()`. |
 | **3** | `game.rs` | Bucle maestro de los 15 estados `GameState`, colisiones físicas/proyectiles, auto-aim satelital prioritario (`0.45x`), radio beats con *typewriter*, flujo de campaña/reintento, pausa y puente con audio/multijugador. |
 | **4** | `renderer.rs` | Rasterizador vectorial SDF por software, resolución virtual dinámica (`ancho × alto` según la ventana), 8 biomas + cámaras interiores, fuente bitmap 5×7 con español completo (`ÁÉÍÓÚÜÑ¡¿`), menús, HUD y sistema de partículas/estrellas. |
@@ -304,7 +304,7 @@ El eje de marcha cambia en el mismo paso de simulación que el hito de `phase_tr
 | **`Homing`** (`M`) | `0.35 s` | 2 misiles teledirigidos (`dmg 65`) | 2 misiles pesados rápidos (`dmg 95`) | 4 misiles en 2 pares escalonados (`dmg 120`) |
 
 **Loadouts de Operador (`player.rs::apply_operator_loadout` y `story.rs::OPERATORS`):**
-- **1P ARNOLD (`TITAN-01`, `#00E5FF`):** `Vulcan`, `110 HP` (+10 blindaje), vel. `460`, `3 PEM`.
+- **1P ARNOLD (`ATLAS`, `#00E5FF`):** `Vulcan`, `110 HP` (+10 blindaje), vel. `460`, `3 PEM`.
 - **2P SIGOURNEY (`VALKYRIE`, `#FFB703`):** `Laser` perforante, `100 HP`, vel. `460`, `3 PEM`.
 - **3P JAX (`PHANTOM`, `#00FF77`):** `Spread` en abanico, `100 HP`, vel. `490` (+30 agilidad), `3 PEM`.
 - **4P ORION (`SOLARIS`, `#FFD700`):** `Homing` teledirigido, `100 HP`, vel. `460`, `4 PEM` (+1 bomba).
@@ -339,7 +339,7 @@ Ciclo determinista de 8 suministros por fase: **`P` (`WeaponVulcan`) ➔ `L` (`W
 | **1** | `OP-01: CAÍDA DE NEO-NY`<br>*Nueva York en Ruinas (Tierra)* | **`TITAN-01 WARCRAWLER`**<br>*(Anclado a suelo)* | `1350` | `TORRETA FLAK` (`260 HP`), `MORTERO ASEDIO` (`260 HP`) |
 | **2** | `OP-02: CRISOL DE DRONES`<br>*Forja Subterránea Terrestre* | **`BLAZE-COLOSSUS`** | `1750` | `CRISOL SUPERIOR` (`330 HP`), `CRISOL INFERIOR` (`330 HP`) |
 | **3** | `OP-03: CAÑÓN DE ÓXIDO`<br>*Ciber-Fundición de Marte* | **`SENTINEL-V EXCAVATOR`** | `2150` | `LASER SUPERIOR` (`400 HP`), `LASER INFERIOR` (`400 HP`) |
-| **4** | `OP-04: ABISMO ABADOX`<br>*Red Subglacial de Europa* | **`GAIA-BIOCORE`** | `2600` | `SACO BIO SUP` (`480 HP`), `SACO BIO INF` (`480 HP`) |
+| **4** | `OP-04: FOSA DE EUROPA`<br>*Red Subglacial de Europa* | **`GAIA-BIOCORE`** | `2600` | `SACO BIO SUP` (`480 HP`), `SACO BIO INF` (`480 HP`) |
 | **5** | `OP-05: CORONA HEFESTO`<br>*Bastión Solar Hefesto (Sol)* | **`LUX-PHOTON ARCHON`** | `3050` | `PRISMA SOLAR A` (`550 HP`), `PRISMA SOLAR B` (`550 HP`) |
 | **6** | `OP-06: TORRE DE SATURNO`<br>*Aguja de Metano en Titán* | **`KRONOS-VOID STRIKER`** | `3500` | `TOBERA METANO A` (`620 HP`), `TOBERA METANO B` (`620 HP`) |
 | **7** | `OP-07: FLOTA NÉMESIS`<br>*Armada Nodriza Némesis* | **`NEBULA-DREADNOUGHT`** | `4100` | `BATERIA DORSAL` (`720 HP`), `BATERIA VENTRAL` (`720 HP`) |
@@ -370,12 +370,12 @@ Tanto `renderer.rs` (dibujo) como `game.rs` (detección táctil) consultan exact
 
 ### 5.2 Narrativa en Español (`story.rs`)
 Todos los textos y perfiles viven en constantes `'static` con **cero asignaciones en heap** durante la ejecución:
-- **Lore 2099:** La IA militar `NYX-01` toma la red de defensa orbital en siete segundos, fusiona metal y biomasa mutante en Europa y sella el Sistema Solar con ocho fortalezas; el **Proyecto FINAL MISSION** despliega a los 4 comandos del Escuadrón EXO.
+- En **2099**, NYX-OVERMIND toma el control de la defensa orbital en siete segundos y usa las voces de los desaparecidos para desviar al escuadrón EXO. El **Proyecto FINAL MISSION** recorre ocho sectores hasta el núcleo de NYX. El [documento maestro de diseño](GDD.md) recoge la ampliación propuesta de la historia.
 - **Estructuras completas:** `OPERATORS` (4 fichas con indicativo, especialidad y bio), `PROLOGUE_SLIDES` (4 actos), `STAGE_DOSSIERS` (8 dossiers con nombre en clave, jefe, clase de amenaza, coordenadas del mapa solar y 3 `DialogueBeat`: briefing, intro de jefe y cierre), `mid_stage_alert(1..=8)` (transmisiones tácticas en vuelo), `ENDING_SLIDES` (3 actos del epílogo) y `CREDITS_LINES` (créditos finales).
 
 ### 5.3 Motor Vectorial Recortado `Clip` (`portraits.rs`)
 `portraits.rs` implementa primitivas vectoriales recortadas estrictamente al rectángulo destino y a los límites del framebuffer (`Clip`), garantizando cero pánicos incluso con rectángulos degenerados o fuera de pantalla. Expone **5 métodos públicos inmutables en `impl Renderer`**:
-1. `draw_portrait`: 10 retratos vectoriales (`Arnold`, `Sigourney`, `Jax`, `Orion`, `CmdrVance`, `DrKros`, `NyxOvermind`, `BossAlert`) con visor, marco táctico y animación reactiva `speaking`.
+1. `draw_portrait` dibuja 10 retratos vectoriales (`Arnold`, `Sigourney`, `Jax`, `Orion`, `CmdrVance`, `DrKros`, `NyxOvermind`, `BossAlert`, `Mara`, `Eco`) y anima el habla mediante `speaking`.
 2. `draw_prologue_art`: 4 escenas panorámicas del prólogo (`EarthOrbitFall`, `RuinedCityAttack`, `NyxAwakening`, `ExoSquadLaunch`).
 3. `draw_ending_art`: 3 escenas panorámicas del epílogo (colapso de la singularidad, regreso del escuadrón, amanecer sobre la Tierra).
 4. `draw_solar_route_map`: mapa táctico de los 8 sectores con órbita, tramos completados animados con pulso, planeta activo resaltado en oro y etiquetas antisolapamiento.

@@ -2,6 +2,8 @@
 
 **27 de diciembre de 2026 · IA Rebellion v1.0.0-rc11 · código 11**
 
+Para las próximas versiones, consulta el [documento maestro de diseño y plan de implementación](GDD.md). Las verificaciones de esta página corresponden a RC11.
+
 El [prelanzamiento de RC11](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc11) incluye el [APK universal firmado para pruebas](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc11/IA-Rebellion-v1.0.0-rc11-universal.apk) para Android 7 a 17. El [registro de RC10](https://github.com/Danielk10/AI-Rebellion/blob/v1.0.0-rc10/PLAN.md) conserva las pruebas y los cambios de RC6 a RC10.
 
 ## Cambios de RC11
