@@ -617,6 +617,18 @@ const TRAIN_CALL: DialogueBeat = DialogueBeat {
     duration: 4.0,
 };
 
+pub const FACTORY_CALL: DialogueBeat = DialogueBeat {
+    speaker: OPERATORS[1].name,
+    role: "VALKYRIE // TÚNEL NORTE",
+    portrait: OPERATORS[1].portrait,
+    accent: OPERATORS[1].accent,
+    lines: &[
+        "POR AHÍ ENTRABAN LOS DRONES A REPARAR.",
+        "AHORA NYX LOS LANZA CONTRA EL TREN.",
+    ],
+    duration: 4.0,
+};
+
 pub fn opening_call(stage: u8) -> Option<DialogueBeat> {
     match stage {
         1 => Some(TRAIN_CALL),

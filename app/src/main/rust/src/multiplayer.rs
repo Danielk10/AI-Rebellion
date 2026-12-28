@@ -18,7 +18,9 @@ const RETRY: u8 = 7;
 const START: u8 = 8;
 const NEXT: u8 = 9;
 const SKIP: u8 = 10;
-const VERSION: u8 = 3;
+// La disposición de los mandos se conserva. La oleada de la fábrica cambia la simulación.
+const VERSION: u8 = 4;
+const VERSION_MISMATCH: &str = "VERSIÓN INCOMPATIBLE. USEN LA MISMA VERSIÓN DEL JUEGO";
 const PERIOD: f32 = 1. / 30.;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -702,11 +704,18 @@ impl Game {
                     Ok(f) => {
                         self.multiplayer.idle[i] = 0.;
                         if !self.receive(i, f) {
-                            if self.multiplayer.is_host && !self.multiplayer.playing {
+                            let keep_room = self.multiplayer.is_host && !self.multiplayer.playing;
+                            if keep_room {
                                 self.multiplayer.vacate(i);
+                            } else {
+                                self.end_link();
+                            }
+                            if f[0] == b'X' && f[1] != VERSION {
+                                self.multiplayer.status = VERSION_MISMATCH;
+                            }
+                            if keep_room {
                                 break;
                             }
-                            self.end_link();
                             return;
                         }
                     }
@@ -716,8 +725,9 @@ impl Game {
                             self.multiplayer.links[i] = None;
                             self.multiplayer.waiting = false;
                             self.multiplayer.idle[i] = 0.;
+                            // Un anfitrión anterior puede cerrar al recibir HELLO sin responder.
                             self.multiplayer.status =
-                                "NO SE PUDO CONECTAR. TOCA CONECTAR PARA REINTENTAR";
+                                "ENLACE CERRADO. VERIFICA LA VERSIÓN Y TOCA CONECTAR";
                             break;
                         }
                         if self.multiplayer.is_host && !self.multiplayer.playing {
@@ -866,6 +876,11 @@ mod tests {
                 device_name: None,
                 bonded_flag: false,
             }
+        }
+        fn take_peer(&self, slot: usize) -> Link {
+            let mut state = self.state.lock().unwrap();
+            let i = state.peers.iter().position(|p| p.0 == slot).unwrap();
+            state.peers.remove(i).1
         }
     }
     impl LobbyRadio for MockRadio {
@@ -1368,16 +1383,52 @@ mod tests {
     }
 
     #[test]
+    fn incompatible_hello_leaves_the_room_open_for_a_compatible_retry() {
+        let (mut host, radio, l) = lobby(Status::Ready);
+        host.lobby_touch(l.start.cx(), l.start.cy());
+        let staying = radio.take_peer(1);
+        let old = radio.take_peer(2);
+        assert!(staying.send(packet(HELLO, 2, 0)));
+        let mut hello = packet(HELLO, 4, 0);
+        assert_eq!(hello[1], 4);
+        hello[1] = 3;
+        assert!(old.send(hello));
+        host.update(PERIOD);
+        assert_eq!(host.multiplayer.status, VERSION_MISMATCH);
+        assert_eq!(host.multiplayer.mask(), 3);
+        assert!(host.multiplayer.waiting);
+        let retry = radio.take_peer(2);
+        assert!(retry.send(packet(HELLO, 4, 0)));
+        host.update(PERIOD);
+        assert_eq!(host.multiplayer.mask(), 7);
+        assert_ne!(host.multiplayer.status, VERSION_MISMATCH);
+    }
+
+    #[test]
+    fn incompatible_host_returns_guest_to_the_lobby_with_a_warning() {
+        let (mut guest, _, _) = lobby(Status::Ready);
+        guest.multiplayer.set_mode(false, 1);
+        guest.multiplayer.waiting = true;
+        let (host, link) = Link::pair();
+        guest.multiplayer.links[0] = Some(link);
+        let mut frame = packet(LOBBY, 3, 0);
+        frame[1] = 3;
+        frame[8] = 1;
+        assert!(host.send(frame));
+        guest.update(PERIOD);
+        assert_eq!(guest.state, GameState::MultiplayerMenu);
+        assert_eq!(guest.multiplayer.status, VERSION_MISMATCH);
+        assert!(!guest.multiplayer.waiting);
+        assert!(!guest.multiplayer.playing);
+        assert_eq!(guest.multiplayer.mask(), 2);
+    }
+
+    #[test]
     fn lobby_reopens_a_vacancy_without_kicking_the_others() {
         let (mut host, radio, l) = lobby(Status::Ready);
         host.lobby_touch(l.start.cx(), l.start.cy());
-        let take_peer = |slot| {
-            let mut state = radio.state.lock().unwrap();
-            let i = state.peers.iter().position(|p| p.0 == slot).unwrap();
-            state.peers.remove(i).1
-        };
-        let leaving = take_peer(1);
-        let staying = take_peer(3);
+        let leaving = radio.take_peer(1);
+        let staying = radio.take_peer(3);
         assert!(leaving.send(packet(HELLO, 2, 0)));
         assert!(staying.send(packet(HELLO, 8, 0)));
         host.update(PERIOD);
@@ -1385,7 +1436,7 @@ mod tests {
         drop(leaving);
         host.update(PERIOD);
         assert_eq!(host.multiplayer.mask(), 9);
-        let new_guest = take_peer(1);
+        let new_guest = radio.take_peer(1);
         assert!(new_guest.send(packet(HELLO, 2, 0)));
         host.update(PERIOD);
         assert_eq!(host.multiplayer.mask(), 11);
@@ -1478,6 +1529,61 @@ mod tests {
             c.update(PERIOD);
             assert_eq!(c.state, GameState::MultiplayerMenu);
             assert!(!c.multiplayer.playing);
+        }
+    }
+
+    #[test]
+    fn two_to_four_pilots_share_the_factory_drone_link() {
+        use crate::{enemy::EnemyType, level::FACTORY_WARNING_PROGRESS};
+        for count in 2..=4 {
+            let mask = (1 << count) - 1;
+            let mut games: Vec<_> = (0..count)
+                .map(|id| {
+                    let (w, h) = [(960, 540), (960, 720), (1200, 540), (960, 600)][id];
+                    let mut g =
+                        Game::new_with_audio(w, h, Arc::new(Mutex::new(AudioEngine::new())));
+                    g.set_multiplayer(id == 0, id as u8);
+                    g.multiplayer.roster(mask);
+                    g.begin_team(None);
+                    g.start_new_campaign();
+                    g.step(3.81);
+                    let lm = &mut g.level_manager;
+                    lm.stage_progress = FACTORY_WARNING_PROGRESS;
+                    lm.distance_traveled = lm.stage_progress * lm.config.stage_length;
+                    g
+                })
+                .collect();
+            for tick in 0..66 {
+                let mut frame = packet(TICK, mask, tick);
+                // P2 apunta el satélite derecho hacia abajo y dispara al abrirse el riel.
+                Command {
+                    x: 555,
+                    y: 180,
+                    angle: 15708,
+                    lock: true,
+                    right: true,
+                    moved: true,
+                    fire: tick >= 36,
+                    ..Command::default()
+                }
+                .write(&mut frame, 1);
+                assert!(games[0].simulate_packet(frame));
+                for g in &mut games[1..] {
+                    assert!(g.receive(0, frame));
+                }
+            }
+            let first = &games[0].enemies[0];
+            for g in &games {
+                assert_eq!(g.enemies.len(), 1);
+                let drone = &g.enemies[0];
+                assert_eq!(drone.enemy_type, EnemyType::PatrolDrone);
+                assert!(drone.is_allied());
+                assert_eq!(drone.allied_owner, 1);
+                assert_eq!(
+                    (drone.x, drone.y, drone.allied_timer),
+                    (first.x, first.y, first.allied_timer)
+                );
+            }
         }
     }
 

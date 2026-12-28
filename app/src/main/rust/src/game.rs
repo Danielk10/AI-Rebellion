@@ -1139,6 +1139,8 @@ impl Game {
                 let stage = self.level_manager.current_stage;
                 let call = if self.level_manager.event_mid_alert {
                     Some(story::mid_stage_alert(stage))
+                } else if self.level_manager.event_factory_call {
+                    Some(story::FACTORY_CALL)
                 } else if self.level_manager.event_opening_call {
                     story::opening_call(stage)
                 } else {
@@ -3909,6 +3911,7 @@ mod regression {
         let mut captured_turn = false;
         let mut captured_up = false;
         let mut captured_roof = false;
+        let mut captured_storm = false;
         let mut signal_on = false;
         let mut captured_down = false;
         let mut captured_return = false;
@@ -3994,6 +3997,15 @@ mod regression {
                 capture(&mut cam, "stage1_up");
                 captured_up = true;
             }
+            if !captured_storm
+                && cur_phase == StagePhase::HorizontalRight
+                && (0.46..0.56).contains(&stage_progress)
+                && cam.renderer.anim_time % 5.7 < 0.12
+                && cam.renderer.turn_hint == 0
+            {
+                capture(&mut cam, "tormenta");
+                captured_storm = true;
+            }
             if !captured_roof && cur_phase == StagePhase::HorizontalRight && stage_progress > 0.48 {
                 assert!(
                     scroll_y < -4100.0,
@@ -4038,11 +4050,89 @@ mod regression {
                 && captured_turn
                 && captured_up
                 && captured_roof
+                && captured_storm
                 && signal_on
                 && captured_down
                 && captured_return
                 && captured_chamber
         );
+    }
+
+    #[test]
+    fn factory_route_uses_the_flight_clock_and_freezes_on_pause() {
+        let mut g = new();
+        g.start_new_campaign();
+        g.begin_stage_gameplay();
+        g.players[0].invulnerable_timer = 500.;
+        let mut steps = 0;
+        let mut calls = 0;
+        let mut next = [
+            (0.230, "pct23"),
+            (0.238, "estacion"),
+            (0.250, "pct25"),
+            (0.293, "ascensor"),
+            (0.430, "pct43"),
+            (0.440, "pct44"),
+            (0.48, "azotea"),
+            (0.570, "pct57"),
+            (0.576, "cubierta"),
+            (0.59, "taller"),
+            (0.607, "lente"),
+            (0.618, "radio"),
+            (0.634, "cierre"),
+            (0.655, "aviso"),
+            (0.659, "sombra"),
+            (0.664, "salida"),
+            (0.672, "patrulla"),
+            (0.700, "pct70"),
+            (0.705, "descarte"),
+            (0.738, "conducto"),
+            (0.770, "pct77"),
+            (0.776, "muelle"),
+            (0.800, "pct80"),
+            (0.803, "compuerta"),
+            (0.97, "alarma"),
+        ]
+        .into_iter()
+        .peekable();
+        while g.state == GameState::InGame && steps < 9010 {
+            g.update(crate::timing::STEP);
+            steps += 1;
+            let p = g.level_manager.stage_progress;
+            if g.level_manager.event_factory_call {
+                calls += 1;
+                let beat = g.radio_beat.unwrap();
+                assert_eq!(beat.lines, story::FACTORY_CALL.lines);
+                assert_eq!(beat.portrait, story::PortraitId::Sigourney);
+            }
+            if next.peek().is_some_and(|(at, _)| p >= *at) {
+                let (_, name) = next.next().unwrap();
+                if name == "aviso" {
+                    assert!(g.radio_beat.is_none());
+                    g.pause_game();
+                    let paint = |game: &mut Game| {
+                        let mut frame = vec![0; game.width * game.height];
+                        game.sync_renderer_camera();
+                        game.renderer.render_stage_environment(&mut frame, 1);
+                        frame
+                    };
+                    let before = paint(&mut g);
+                    for _ in 0..90 {
+                        g.update(crate::timing::STEP);
+                    }
+                    assert_eq!(p, g.level_manager.stage_progress);
+                    assert!(paint(&mut g) == before);
+                    g.resume_game();
+                }
+                if std::env::var_os("EXO_CAPTURE").is_some() {
+                    capture(&mut g, name);
+                }
+            }
+        }
+        assert_eq!(g.state, GameState::BossIntro);
+        assert_eq!(calls, 1);
+        assert!(next.next().is_none());
+        assert!((8999..=9001).contains(&steps));
     }
 
     #[test]

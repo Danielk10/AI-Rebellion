@@ -23,7 +23,7 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
                    │ Lectura Directa  │ Volcado Stride │ Streaming PCM
                    ▼                  │ ARGB -> RGBA   │ 44.1 kHz Stereo
  ┌────────────────────────────────────┴────────────────┴─────────────────┐
- │          MOTOR NATIVO EN RUST — 26 MÓDULOS (libai_rebellion.so)       │
+ │          MOTOR NATIVO EN RUST — 27 MÓDULOS (libai_rebellion.so)       │
  │                                                                       │
  │  Entrada C ABI y Ciclo de Vida:                                       │
  │  • lib.rs + native_activity.rs (ANativeActivity_onCreate, foco, BACK) │
@@ -42,18 +42,18 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
  └───────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1.1 Mapa Completo de los 26 Módulos Rust (`app/src/main/rust/src/`)
+### 1.1 Mapa Completo de los 27 Módulos Rust (`app/src/main/rust/src/`)
 
 | # | Módulo | Responsabilidad en el motor |
 | :-: | :--- | :--- |
-| **1** | `lib.rs` | Declara los 25 submódulos y reexporta `ANativeActivity_onCreate`. |
+| **1** | `lib.rs` | Declara los 26 submódulos y reexporta `ANativeActivity_onCreate`. |
 | **2** | `native_activity.rs` | Punto de entrada C ABI, `NativeEngine`, hilos `NativeRenderThread` y `NativeAudioThread`, `ANativeWindow` con corrección de stride, `AInputQueue` (táctil + `AKEYCODE_BACK`), protección de dimensiones físicas (`Viewport`), pausa por pérdida de foco y `apply_immersive_fullscreen()`. |
 | **3** | `game.rs` | Bucle maestro de los 15 estados `GameState`, colisiones físicas/proyectiles, auto-aim satelital prioritario (`0.45x`), radio beats con *typewriter*, flujo de campaña/reintento, pausa y puente con audio/multijugador. |
 | **4** | `renderer.rs` | Rasterizador vectorial SDF por software, resolución virtual dinámica (`ancho × alto` según la ventana), 8 biomas + cámaras interiores, fuente bitmap 5×7 con español completo (`ÁÉÍÓÚÜÑ¡¿`), menús, HUD y sistema de partículas/estrellas. |
 | **5** | `portraits.rs` | Motor de arte vectorial recortado (`Clip` estricto sin heap): 10 retratos tácticos con animación de habla, 4 ilustraciones de prólogo, 3 del epílogo, mapa interactivo del Sistema Solar y caja de diálogo *typewriter*. |
 | **6** | `story.rs` | Narrativa `'static` en español (cero heap): lore del año 2099, 4 perfiles `OPERATORS`, 4 `PROLOGUE_SLIDES`, 8 `STAGE_DOSSIERS`, alertas `mid_stage_alert`, 3 `ENDING_SLIDES` y `CREDITS_LINES`. |
 | **7** | `ui.rs` | Fuente única de verdad geométrica (`Rect`): paleta táctica, 4 layouts de menús, 5 layouts cinemáticos y geometría del HUD (barra del jefe, avisos, banners y botón único de Pausa). |
-| **8** | `level.rs` | Cámara lineal pura estilo Final Mission (`turn_timer = 0.72s`), 4 `StagePhase`, 8 `ObstacleStyle`, transiciones suaves (`horiz_scroll_x`, `shaft_scroll_y`, `shaft_blend`, `chamber_blend`, `turn_hint`), pulsos `event_*`, cámara interior `inside_chamber`, `get_player_bounds` y oleadas por bioma. |
+| **8** | `level.rs` | Cámara lineal pura estilo Final Mission (`turn_timer = 0.72s`), 4 `StagePhase`, 8 `ObstacleStyle`, transiciones suaves (`horiz_scroll_x`, `shaft_scroll_y`, `shaft_blend`, `chamber_blend`, `turn_hint`), pulsos `event_*` (incluida la llamada de fábrica al 60 %), cámara interior `inside_chamber`, `get_player_bounds`, oleadas por bioma y lanzamiento de la patrulla al 66 % con aviso previo de 1,2 s. |
 | **9** | `player.rs` | Exosuit del jugador, 4 armas × 3 niveles (`WeaponType`), loadouts del Escuadrón EXO (`Arnold`, `Sigourney`, `Jax`, `Orion`), 2 satélites bivalvos (interpolación `16.0 * dt`), giro 3D `facing_scale`, `flight_pitch`, `is_backpedaling` y `recoil_anim`. |
 | **10** | `commando.rs` | Renderizado vectorial SDF del Exosuit con giro 3D continuo, toberas vectoriales con plumas de plasma, pose de contra-empuje, retroceso reactivo, 4 paletas de escuadrón y modo compacto `draw_modern_commando_opts`. |
 | **11** | `enemy.rs` | 17 `EnemyType`, 5 `EnemyAnchor`, 7 `ItemType` con magnetismo de cápsulas, escudo frontal bloqueador `is_hit_blocked_by_front_shield` (±70°), 3 variantes de `CyberFlyingFish` y explosión final de 4 esporas en `AbadoxOrbitalCell`. |
@@ -62,16 +62,17 @@ El motor de IA Rebellion ejecuta todo el bucle en caliente (simulación física 
 | **14** | `bullet.rs` | 4 `BulletOwner`, 10 `BulletType`, perforación láser `pierce_count`, ondulación sinusoidal `new_wavy`, guiado de `HomingMissile`/`EnemyHoming`/`GravityOrb` y culling acotado `update_bounded`. |
 | **15** | `audio.rs` | Sintetizador Híbrido 2A03+ estilo Natsume (5 canales + eco estéreo, 16 pistas `MusicTrack`, 25 `SoundEffect` paneados, música continua en pausa con efectos de interfaz, bloqueador DC, soft limiter `x / sqrt(1 + x^2)`) y carga dinámica `dlopen("libaaudio.so")` con recuperación de stream. |
 | **16** | `touch.rs` | Máquina de estados multitáctil pura sin botones de combate: dedo 1 arrastre 1:1 + auto-disparo; dedo 2 exclusión mutua estricta (satélites 360°, flick 180°, doble toque PEM); relevo automático y `reset()`. |
-| **17** | `multiplayer.rs` | Sala, validación de paquetes y simulación cooperativa sincronizada. |
+| **17** | `multiplayer.rs` | Sala, validación de paquetes (protocolo v4), rechazo de versiones incompatibles sin cerrar la sala del anfitrión y simulación cooperativa sincronizada a 30 Hz. |
 | **18** | `bluetooth.rs` | Permisos de Android, puente `BluetoothBridge.java`, búsqueda/vinculación y canales RFCOMM por JNI. |
 | **19** | `campaign.rs` | Perfil, guardado, objetivos y ocho logros locales. |
 | **20** | `menu.rs` | Portada, selección de operador y logros. |
-| **21** | `scenery.rs` | Transiciones, tormenta, invasión y ventanales de la cámara del jefe. |
-| **22** | `armor.rs` | Blindaje de cada jefe y guía de las salvas de fase. |
-| **23** | `interface.rs` | Paneles, sala, indicadores y escenas de la interfaz. |
-| **24** | `viewport.rs` | Tamaño útil, adaptación del búfer y coordenadas de entrada. |
-| **25** | `timing.rs` | Acumulador de pasos, selección de FPS y estimación de capacidad. |
-| **26** | `splash.rs` | Presentación de la marca y de Rust antes de la portada. |
+| **21** | `scenery.rs` | Transiciones, frente tormentoso de dos capas con perfil periódico precalculado (`STORM`), relámpagos en bordes cercanos suprimidos durante giros, compuerta y aviso de fábrica, invasión y ventanales de la cámara del jefe. |
+| **22** | `factory.rs` | Decorado de la fábrica de drones en OP-01: grúa amarilla, techo de cristal, vía de servicio, brazos de montaje, lanzadera, cinta de recuperación, muelle con indicador mecánico y lluvia. La carcasa amarilla de tres franjas recorre avenida, azotea y descenso; las colisiones y la patrulla de combate siguen en `level.rs`. |
+| **23** | `armor.rs` | Blindaje de cada jefe y guía de las salvas de fase. |
+| **24** | `interface.rs` | Paneles, sala, indicadores y escenas de la interfaz. |
+| **25** | `viewport.rs` | Tamaño útil, adaptación del búfer y coordenadas de entrada. |
+| **26** | `timing.rs` | Acumulador de pasos, selección de FPS y estimación de capacidad. |
+| **27** | `splash.rs` | Presentación de la marca y de Rust antes de la portada. |
 
 ### Presentación y tiempo
 
@@ -278,7 +279,7 @@ El eje de marcha cambia en el mismo paso de simulación que el hito de `phase_tr
   - `shaft_blend` (`0.0..1.0`): mezcla visual suave entre exterior horizontal y pozo vertical cerrado.
   - `chamber_blend` (`0.0..1.0`) e `inside_chamber`: transición con compuerta blindada animada al **80%** del nivel (`CHAMBER_ENTRY_PROGRESS = 0.80`) hacia la cámara interior de la fortaleza del jefe.
   - `turn_hint` (`0`: ninguno, `1`: ascenso, `-1`: descenso, `2`: salida a horizontal, `3`: brecha de compuerta interior).
-- **Pulsos de un fotograma (`event_*`):** `event_turn_warning`, `event_turn_start`, `event_airlock` y `event_mid_alert` (al 44% de progreso) sincronizan alertas sonoras (`PhaseWarning`, `ThrusterBurst`, `DialogueBlip`) y transmisiones de radio en `game.rs`.
+- **Pulsos de un fotograma (`event_*`):** `event_turn_warning`, `event_turn_start`, `event_airlock`, `event_mid_alert` (al 44% de progreso) y `event_factory_call` (al 60% de OP-01) sincronizan alertas sonoras (`PhaseWarning`, `ThrusterBurst`, `DialogueBlip`) y transmisiones de radio en `game.rs`.
 - **8 estilos de obstáculos destructibles/sólidos (`ObstacleStyle`):** `SteelGirder` (Fase 1), `SmeltingPress` (Fase 2), `MarsCanyonRock` (Fase 3), `CryoIcePillar` (Fase 4), `SolarShield` (Fase 5), `MethaneTank` (Fase 6), `ArmadaBulkhead` (Fase 7) y `QuantumMonolith` (Fase 8).
 
 ### 3.4 Los 17 Arquetipos Enemigos (`enemy.rs` / `enemy_render.rs`) y 10 Tipos de Proyectiles (`bullet.rs`)
@@ -311,6 +312,13 @@ El eje de marcha cambia en el mismo paso de simulación que el hito de `phase_tr
 
 **Progresión arcade de cápsulas (`level.rs::next_stage_item`) + magnetismo (`enemy.rs::Item::update`):**
 Ciclo determinista de 8 suministros por fase: **`P` (`WeaponVulcan`) ➔ `L` (`WeaponLaser`) ➔ `H` (`Shield`, +40 HP) ➔ `S` (`WeaponSpread`) ➔ `M` (`WeaponHoming`) ➔ `B` (`Bomb`, +1 PEM) ➔ `1UP` (`ExtraLife`) ➔ `H` (`Shield`)**. Las cápsulas siguen el scroll de cámara y se magnetizan hacia el jugador al entrar en un radio de `170 px` (`pull = 210 + (170 - dist) * 1.8`).
+
+### 3.6 Fábrica, tormenta y Nueva York (`factory.rs`, `scenery.rs`, `renderer.rs`)
+
+- **Cielo (`scenery.rs::storm_front`).** Dos capas de nube con perfiles asimétricos precalculados en `LazyLock` (periodo de 3072 columnas) se desplazan en coordenadas de mundo y se pliegan sobre las torres. El relámpago ilumina solo los bordes próximos del banco y se suprime durante giros, compuerta interior y el aviso de la fábrica. La prueba `storm_preserves_its_profile_across_a_strip_and_during_warnings` cubre 16:9, 20:9, 16:10 y 4:3, continuidad entre cuadros y pausa.
+- **Fachadas y estación (`renderer.rs`).** Cada columna de edificios usa una semilla estable para alternar ladrillo, vidrio y depósitos, con plantas a oscuras, neón anclado al mundo y brechas con fuego/humo. La estación de cobre muestra el reloj de las 03:24, el cartel «03:24 ANDÉN 01 SALIÓ 03:17», «EVACUACIÓN COMPLETA», la puerta abierta y el tren con los faros apagados; la pasarela de evacuación y el semáforo se mantienen visibles en panorámico.
+- **Fábrica (`factory.rs`).** La ruta decorativa dibuja grúa, techo acristalado, taller transversal, óptica, cierre, lanzadera, cinta de recuperación y muelle. La misma carcasa amarilla de tres franjas se ve en avenida, azotea y descenso como decorado sin colisión. `factory.rs` no crea entidades: la patrulla de combate sale de `level.rs` en `factory_exit(w, h)`.
+- **Tiempos (`level.rs`).** La radio de Sigourney entra al 60 %. El aviso visual y sonoro del riel empieza 1,2 s antes del 66 % (`FACTORY_WARNING_PROGRESS`). En ese punto `spawn_wave` sustituye una oleada por un `PatrolDrone` hackeable con salida vertical a `-95 px/s`; si la oleada sustituida correspondía a un transporte, se conserva su cápsula. El resto de oleadas, la línea cian de progreso, los giros, el 80 % y la duración de 9000 pasos no cambian. En pausa se congelan animaciones y fondo (prueba de captura idéntica).
 
 ---
 
@@ -370,10 +378,12 @@ Tanto `renderer.rs` (dibujo) como `game.rs` (detección táctil) consultan exact
 
 ### 5.2 Narrativa en Español (`story.rs`)
 Todos los textos y perfiles viven en constantes `'static` con **cero asignaciones en heap** durante la ejecución:
-- En **2099**, NYX-OVERMIND toma el control de la defensa orbital en siete segundos y usa las voces de los desaparecidos para desviar al escuadrón EXO. El **Proyecto FINAL MISSION** recorre ocho sectores hasta el núcleo de NYX. En RC12 el [prólogo](docs/rc12/prologo.png) enfrenta el registro automático con la evacuación que dirige Mara. El [documento maestro de diseño](GDD.md) describe las etapas restantes.
+- En **2099**, NYX-OVERMIND toma el control de la defensa orbital en siete segundos y usa las voces de los desaparecidos para desviar al escuadrón EXO. El **Proyecto FINAL MISSION** recorre ocho sectores hasta el núcleo de NYX. En RC12 el [prólogo](docs/rc12/prologo.png) enfrenta el registro automático con la evacuación que dirige Mara. En RC13 la [estación de cobre](docs/rc13/estacion.png) fija el reloj en las 03:24 frente a la salida de las 03:17 y la [tormenta](docs/rc13/tormenta.png) cubre las azoteas. El [documento maestro de diseño](GDD.md) describe las etapas restantes.
 - **Estructuras completas:** `OPERATORS` (4 fichas con indicativo, especialidad y bio), `PROLOGUE_SLIDES` (4 actos), `STAGE_DOSSIERS` (8 dossiers con nombre en clave, jefe, clase de amenaza, coordenadas del mapa solar y 3 `DialogueBeat`: briefing, intro de jefe y cierre), `mid_stage_alert(1..=8)` (transmisiones tácticas en vuelo), `ENDING_SLIDES` (3 actos del epílogo) y `CREDITS_LINES` (créditos finales).
 
 En RC12, `level.rs` emite los avisos de radio al cruzar los hitos. La luz del andén cambia dos veces con el avance de la cámara en OP-01. Al caer el jefe, `collapse_beat` selecciona la reacción de la tripulación con `Mission::done` después de las últimas colisiones o del PEM. Durante los 2,6 segundos de caída ya no cambian los contadores. Al terminar, el juego concede la puntuación una sola vez. El parte de `StageClear` mantiene la pista común de la siguiente operación y `draw_rescue_feed` ilustra el resultado de OP-01 y OP-02. OP-08 pasa directamente a `Victory`. El primer plano indica el estado local de los refugios y el último usa el total de la campaña con `homecoming`.
+
+En RC13, OP-01 añade `FACTORY_CALL` al 60 % con Sigourney como `VALKYRIE // TÚNEL NORTE`: «POR AHÍ ENTRABAN LOS DRONES A REPARAR. AHORA NYX LOS LANZA CONTRA EL TREN.». La frase se emite una sola vez, no se repite al pausar o reanudar y deja paso al aviso de la compuerta sin mezclarse con él.
 
 ### 5.3 Motor Vectorial Recortado `Clip` (`portraits.rs`)
 `portraits.rs` implementa primitivas vectoriales recortadas estrictamente al rectángulo destino y a los límites del framebuffer (`Clip`), garantizando cero pánicos incluso con rectángulos degenerados o fuera de pantalla. Expone **5 métodos públicos inmutables en `impl Renderer`**:
@@ -443,7 +453,7 @@ P1 atiende tres servicios RFCOMM, uno por plaza. Si el canal solicitado está oc
 
 ### Protocolo y campaña
 
-Los paquetes son de 40 bytes. La cabecera de ocho bytes lleva la marca X, versión 3, tipo, cuatro bits de frecuencia, cuatro bits de plazas y el contador de 32 bits en orden little endian. Los dispositivos deben usar el mismo protocolo.
+Los paquetes son de 40 bytes. La cabecera de ocho bytes lleva la marca X, versión 4, tipo, cuatro bits de frecuencia, cuatro bits de plazas y el contador de 32 bits en orden little endian. Los dispositivos deben usar el mismo protocolo. El cambio de la versión 3 a la 4 corresponde a la nueva oleada de la fábrica en OP-01: un `HELLO` incompatible libera la plaza provisional del anfitrión sin cerrar la sala y muestra «VERSIÓN INCOMPATIBLE. USEN LA MISMA VERSIÓN DEL JUEGO»; el invitado incompatible vuelve a la sala con el mismo aviso y puede reintentar con la versión correcta.
 
 - `HELLO` comunica la preferencia de plaza, la frecuencia y el identificador aleatorio de instalación del invitado. P1 responde con `LOBBY`. El identificador sirve para recuperar equipo, nunca para reservar una plaza.
 - `START` lleva la composición final, los FPS comunes y 22 bytes de progreso de campaña, a cero para una partida nueva. P1 arbitra `NEXT` y `SKIP` para todo el grupo. Durante el prólogo el invitado usa los bytes 8 y 9 de `INPUT` para indicar botón y acto. Su propio mando empieza a partir del byte 16. P1 descarta órdenes de actos anteriores y agrupa las pulsaciones simultáneas antes de difundir el paso de simulación.

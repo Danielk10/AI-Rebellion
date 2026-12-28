@@ -5,6 +5,7 @@ mod campaign;
 mod commando;
 mod enemy;
 mod enemy_render;
+mod factory;
 mod game;
 mod level;
 mod multiplayer;

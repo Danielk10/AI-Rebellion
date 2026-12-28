@@ -1,6 +1,61 @@
 //! Capas de fondo sin colisión. El desplazamiento es lineal continuo 2D sobre
 //! una misma escena, cambiando solo de nivel o al entrar en la cámara interior.
+use crate::level::{FACTORY_LAUNCH_PROGRESS, FACTORY_WARNING_PROGRESS};
 use crate::renderer::Renderer;
+use std::sync::LazyLock;
+
+// Perfil periódico en coordenadas del mundo. Cada escala encaja un número
+// entero de veces en la franja, incluso en la unión de sus dos extremos.
+struct CloudColumn {
+    base: f32,
+    depth: f32,
+    fold: f32,
+}
+
+static STORM: LazyLock<Vec<CloudColumn>> = LazyLock::new(|| {
+    const PERIOD: usize = 3072;
+    let mut profile: Vec<_> = (0..PERIOD)
+        .map(|x| {
+            let noise = |span: usize, seed: usize| {
+                let value = |i: usize| {
+                    let id = seed * PERIOD + i % (PERIOD / span);
+                    (Renderer::hash(id) & 1023) as f32 / 511.5 - 1.
+                };
+                let i = x / span;
+                let f = (x % span) as f32 / span as f32;
+                value(i) + (value(i + 1) - value(i)) * (f * f * (3. - 2. * f))
+            };
+            CloudColumn {
+                base: 29. * noise(192, 1)
+                    + 9. * noise(64, 2)
+                    + 3. * noise(24, 3)
+                    + 1.5 * noise(8, 4),
+                depth: 50. * noise(128, 5) + 16. * noise(48, 6),
+                fold: 0.48 + 0.26 * noise(96, 9) + 0.14 * noise(32, 10) + 0.08 * noise(8, 11),
+            }
+        })
+        .collect();
+    // Modelar los lóbulos al preparar el perfil. Se dibuja una sola silueta
+    // por capa para que no aparezcan discos superpuestos en las zonas densas.
+    let mut tops = vec![f32::INFINITY; PERIOD];
+    for i in (0..PERIOD).step_by(12) {
+        let seed = Renderer::hash(i + 53);
+        let center = i + seed % 12;
+        let radius = 12 + (seed / 12) % 36;
+        let summit = profile[center].base - profile[center].depth + (seed / 500 % 20) as f32;
+        for j in 0..=2 * radius {
+            let x = (center + PERIOD + j - radius) % PERIOD;
+            let u = j as f32 / radius as f32 - 1.;
+            let arc = radius as f32 * (1. - (1. - u * u).sqrt());
+            tops[x] = tops[x].min(summit + arc);
+        }
+    }
+    for (i, col) in profile.iter_mut().enumerate() {
+        let sides = tops[(i + PERIOD - 1) % PERIOD] + tops[(i + 1) % PERIOD];
+        col.depth = col.base - (sides + 2. * tops[i]) * 0.25;
+    }
+    profile
+});
 
 impl Renderer {
     pub(crate) fn render_route(&mut self, b: &mut [u32], stage: u8, chamber: bool) {
@@ -223,12 +278,108 @@ impl Renderer {
         }
     }
 
+    // La proyección y el viento cambian la muestra, nunca la forma del banco.
+    // La segunda capa pasa más cerca y se deshace en jirones sobre las torres.
+    pub(crate) fn storm_front(
+        &self,
+        b: &mut [u32],
+        sx: f32,
+        sy: f32,
+        t: f32,
+        moon_x: f32,
+        moon_y: f32,
+    ) {
+        let flash = self.lightning(b, t, sy);
+        for (offset, y, scale, depth, shade, silver) in [
+            (
+                sx * 0.042 + t * 0.9,
+                93. - sy * 0.011,
+                1.,
+                30.,
+                0xff10152d,
+                0xff2b3b60,
+            ),
+            (
+                sx * 0.078 + t * 2.2 + 1721.,
+                111. - sy * 0.018,
+                0.54,
+                7.,
+                0xff0a0f21,
+                0xff1f2c49,
+            ),
+        ] {
+            let profile = &*STORM;
+            let start = offset.round().rem_euclid(profile.len() as f32) as usize;
+            let face = Self::lerp_color(shade, silver, 0.22);
+            let edge: [u32; 12] = std::array::from_fn(|i| {
+                let v = i as f32 / 11.;
+                Self::lerp_color(silver, face, v * (2. - v))
+            });
+            for x in 0..self.width {
+                let col = &profile[(start + x) % profile.len()];
+                let height = (col.depth + depth) * scale;
+                if height <= 0. {
+                    continue;
+                }
+                let bottom = y + col.base;
+                let top = bottom - height;
+                // El claro se difumina alrededor de la luna y preserva el disco.
+                let dx = x as f32 - moon_x;
+                let dy = (top - moon_y).max(moon_y - bottom).max(0.);
+                let light = ((dx * dx + dy * dy - 38. * 38.) / (85. * 85.)).clamp(0., 1.);
+                let opacity = light * (height / 12.).min(1.);
+                let glow = flash.map_or(0., |(strike, power)| {
+                    let d = (x as f32 - strike) / 132.;
+                    (1. - d * d).max(0.) * power
+                });
+                let crease = (top + height * col.fold) as usize;
+                let first = top.max(0.) as usize;
+                let end = (bottom.ceil() as usize).min(self.height);
+                let mut i = x + first * self.width;
+                for row in first..end {
+                    let up = row - first;
+                    let color = if up < edge.len() {
+                        if glow > 0. {
+                            let strength = glow * (1. - up as f32 / edge.len() as f32);
+                            Self::lerp_color(edge[up], 0xff8399db, strength)
+                        } else {
+                            edge[up]
+                        }
+                    } else if row < crease {
+                        face
+                    } else {
+                        shade
+                    };
+                    let cover = if up == 0 {
+                        row as f32 + 1. - top.max(0.)
+                    } else if row + 1 == end {
+                        bottom - row as f32
+                    } else {
+                        1.
+                    };
+                    let alpha = opacity * cover;
+                    b[i] = if alpha >= 1. {
+                        color
+                    } else {
+                        Self::blend_alpha(b[i], color, alpha)
+                    };
+                    i += self.width;
+                }
+            }
+        }
+    }
+
     // Adaptación del doble pulso de 240 ms de Level.java en 5dbe90b.
     // El trazado se mantiene entre pulsos para evitar ruido o parpadeo de toda la pantalla.
-    pub(crate) fn lightning(&self, b: &mut [u32], t: f32, sx: f32) {
+    fn lightning(&self, b: &mut [u32], t: f32, sy: f32) -> Option<(f32, f32)> {
         let elapsed = t % 5.7;
-        if elapsed >= 0.24 {
-            return;
+        if elapsed >= 0.24
+            || self.turn_hint != 0
+            || self.chamber_blend > 0.
+            || (FACTORY_WARNING_PROGRESS..FACTORY_LAUNCH_PROGRESS + 0.01)
+                .contains(&self.stage_progress)
+        {
+            return None;
         }
         let power = if elapsed < 0.08 || (0.13..0.19).contains(&elapsed) {
             1.
@@ -236,15 +387,16 @@ impl Renderer {
             0.28
         };
         let seed = (t / 5.7) as usize * 193;
-        let mut x = 86. + (Self::hash(seed) % (self.width - 172)) as f32 - (sx * 0.14) % 36.;
-        let mut y = 48.;
-        self.draw_volumetric_light(b, x, y, 144., 0xff647aff, power * 0.48);
+        let strike = 86. + (Self::hash(seed) % self.width.saturating_sub(172).max(1)) as f32;
+        let mut x = strike;
+        let mut y = 60. - sy * 0.011;
+        self.draw_volumetric_light(b, x, y, 105., 0xff647aff, power * 0.24);
         for i in 1..=11 {
             let a = Self::hash(seed + i);
             let nx = x + ((a % 37) as f32 - 18.);
             let ny = y + 14. + (a / 71 % 12) as f32;
             self.draw_aa_capsule(b, x, y, nx, ny, 4.5 * power, 0x554878ff);
-            self.draw_aa_capsule(b, x, y, nx, ny, 1.4 * power, 0xffdffaff);
+            self.draw_aa_capsule(b, x, y, nx, ny, 1.2 * power, 0xb4c2ddff);
             if i % 3 == 0 {
                 let sign = if i == 6 { -1. } else { 1. };
                 self.draw_aa_capsule(b, x, y, x + sign * 30., y + 17., 0.8 * power, 0xff93beff);
@@ -261,7 +413,8 @@ impl Renderer {
             x = nx;
             y = ny;
         }
-        self.draw_volumetric_light(b, x, y, 58., 0xff9dbeff, power * 0.6);
+        self.draw_volumetric_light(b, x, y, 43., 0xff9dbeff, power * 0.32);
+        Some((strike, power))
     }
 
     /// Eventos ambientales y combates a distancia (bajo contraste, detrás de la acción)
@@ -1087,5 +1240,45 @@ impl Renderer {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn storm_preserves_its_profile_across_a_strip_and_during_warnings() {
+    const SKY: u32 = 0xff040916;
+    for (w, h) in [(960, 540), (1200, 540), (960, 600), (960, 720)] {
+        let mut renderer = Renderer::new(w, h);
+        let draw = |dt: f32| {
+            // Dos cuadros a 30 FPS, cruzando la antigua costura de 76 unidades.
+            let sx = 7599.9 + dt * 160.;
+            let mut frame = vec![SKY; w * h];
+            renderer.storm_front(&mut frame, sx, -4320., 72.4 + dt, w as f32 - 174., 139.);
+            frame
+        };
+        let before = draw(0.);
+        assert_eq!(before, draw(0.));
+        let after = draw(1. / 30.);
+        assert_ne!(before, after);
+        for (y, (a, b)) in before
+            .chunks_exact(w)
+            .zip(after.chunks_exact(w))
+            .enumerate()
+        {
+            // Ambos bancos se desplazan aquí un píxel. El claro lunar sigue a la luna.
+            assert_eq!(&a[1..=w / 2], &b[..w / 2]);
+            if (119..=159).contains(&y) {
+                assert!(b[w - 194..=w - 154].iter().all(|&pixel| pixel == SKY));
+            }
+        }
+        let mut flash = vec![SKY; w * h];
+        renderer.turn_hint = 1;
+        assert!(renderer.lightning(&mut flash, 11.45, -4320.).is_none());
+        renderer.turn_hint = 0;
+        renderer.stage_progress = FACTORY_WARNING_PROGRESS;
+        assert!(renderer.lightning(&mut flash, 11.45, -4320.).is_none());
+        assert!(flash.iter().all(|&pixel| pixel == SKY));
+        renderer.stage_progress = 0.48;
+        assert!(renderer.lightning(&mut flash, 11.45, -4320.).is_some());
+        assert!(flash.iter().any(|&pixel| pixel != SKY));
     }
 }

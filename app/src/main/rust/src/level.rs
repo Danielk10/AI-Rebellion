@@ -12,6 +12,17 @@ const CHAMBER_WARN_PROGRESS: f32 = 0.788;
 const CHAMBER_ENTRY_PROGRESS: f32 = 0.80;
 pub(crate) const MID_ALERT_PROGRESS: f32 = 0.44;
 const BOSS_WARNING_PROGRESS: f32 = 0.965;
+const STAGE1_SCROLL_SPEED: f32 = 160.0;
+const STAGE1_LENGTH: f32 = 24000.0;
+const FACTORY_CALL_PROGRESS: f32 = 0.60;
+pub(crate) const FACTORY_LAUNCH_PROGRESS: f32 = 0.66;
+pub(crate) const FACTORY_WARNING_SECONDS: f32 = 1.2;
+pub(crate) const FACTORY_WARNING_PROGRESS: f32 =
+    FACTORY_LAUNCH_PROGRESS - FACTORY_WARNING_SECONDS * STAGE1_SCROLL_SPEED / STAGE1_LENGTH;
+
+pub(crate) fn factory_exit(width: f32, height: f32) -> (f32, f32) {
+    (0.61 * width, height + 20.0)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StagePhase {
@@ -118,6 +129,7 @@ pub struct LevelManager {
     pub event_turn_start: bool,
     pub event_airlock: bool,
     pub event_opening_call: bool,
+    pub event_factory_call: bool,
     pub event_mid_alert: bool,
 
     // --- Estado interno de emisión única por nivel ---
@@ -170,6 +182,7 @@ impl LevelManager {
             event_turn_start: false,
             event_airlock: false,
             event_opening_call: false,
+            event_factory_call: false,
             event_mid_alert: false,
             mid_alert_sent: false,
             airlock_sent: false,
@@ -218,6 +231,7 @@ impl LevelManager {
         self.event_turn_start = false;
         self.event_airlock = false;
         self.event_opening_call = false;
+        self.event_factory_call = false;
         self.event_mid_alert = false;
 
         self.mid_alert_sent = false;
@@ -249,7 +263,7 @@ impl LevelManager {
     fn get_config(stage: u8) -> StageConfig {
         let dossier = story::stage_dossier(stage);
         let (scroll_speed, stage_length, bg_color) = match dossier.stage_num {
-            1 => (160.0, 24000.0, 0xFF000000),
+            1 => (STAGE1_SCROLL_SPEED, STAGE1_LENGTH, 0xFF000000),
             2 => (175.0, 24500.0, 0xFF140D07),
             3 => (185.0, 25000.0, 0xFF1A0802),
             4 => (180.0, 25500.0, 0xFF03141C),
@@ -341,16 +355,20 @@ impl LevelManager {
         self.event_turn_start = false;
         self.event_airlock = false;
         self.event_opening_call = false;
+        self.event_factory_call = false;
         self.event_mid_alert = false;
 
         let prev_phase = self.current_phase;
+        let prev_progress = self.stage_progress;
         if !self.boss_spawned {
-            let prev_progress = self.stage_progress;
             self.distance_traveled = (self.distance_traveled + self.config.scroll_speed * dt)
                 .min(self.config.stage_length);
             self.stage_progress = self.distance_traveled / self.config.stage_length;
             // Seis segundos de vuelo en Nueva York. No repetir al pausar o redibujar.
             self.event_opening_call = prev_progress < 0.04 && self.stage_progress >= 0.04;
+            self.event_factory_call = self.current_stage == 1
+                && prev_progress < FACTORY_CALL_PROGRESS
+                && self.stage_progress >= FACTORY_CALL_PROGRESS;
         }
         let (x, y) = self.route_position(self.distance_traveled);
         self.camera_delta = (x - self.scroll_x, y - self.scroll_y);
@@ -535,13 +553,22 @@ impl LevelManager {
         // 7. Oleadas periódicas de enemigos, cuevas de enjambre y obstáculos distribuidos
         if !self.boss_spawned && self.stage_progress < 0.975 {
             self.spawn_timer -= dt;
-            if self.spawn_timer <= 0.0 {
-                if enemies.iter().filter(|e| e.active).count() >= 15 {
+            // Reservar la siguiente formación durante el aviso del riel. La salida
+            // depende del avance de la cámara, incluso si se aplazó una oleada.
+            let factory = self.current_stage == 1 && self.current_phase == StagePhase::DescendDown;
+            let warning = factory
+                && (FACTORY_WARNING_PROGRESS..FACTORY_LAUNCH_PROGRESS)
+                    .contains(&self.stage_progress);
+            let launch = factory
+                && prev_progress < FACTORY_LAUNCH_PROGRESS
+                && self.stage_progress >= FACTORY_LAUNCH_PROGRESS;
+            if launch || (!warning && self.spawn_timer <= 0.0) {
+                if !launch && enemies.iter().filter(|e| e.active).count() >= 15 {
                     self.spawn_timer = 0.42;
                 } else {
                     self.spawn_timer = self.calculate_spawn_timer()
                         * [1.05, 0.92, 1.15, 0.88, 1.24][self.wave_index % 5];
-                    self.spawn_wave(screen_w, screen_h, enemies);
+                    self.spawn_wave(screen_w, screen_h, enemies, launch);
                 }
             }
 
@@ -798,7 +825,25 @@ impl LevelManager {
         }
     }
 
-    fn spawn_wave(&mut self, screen_w: f32, screen_h: f32, enemies: &mut Vec<Enemy>) {
+    fn spawn_wave(
+        &mut self,
+        screen_w: f32,
+        screen_h: f32,
+        enemies: &mut Vec<Enemy>,
+        factory_launch: bool,
+    ) {
+        self.wave_index += 1;
+        if factory_launch {
+            // Conservar el suministro si tocaba escolta y omitir los flancos.
+            if self.wave_index % 6 == 2 {
+                self.spawn_descent_carrier(screen_w, screen_h, enemies);
+            }
+            let (x, y) = factory_exit(screen_w, screen_h);
+            let mut drone = Self::make_vertical_enemy(x, y, EnemyType::PatrolDrone, -95.0);
+            drone.fire_timer = 1.2;
+            enemies.push(drone);
+            return;
+        }
         let first = enemies.len();
         self.spawn_formation(screen_w, screen_h, enemies);
         // Las patrullas humanas solo protegen puntos de acceso. En el océano
@@ -842,8 +887,6 @@ impl LevelManager {
     }
 
     fn spawn_formation(&mut self, screen_w: f32, screen_h: f32, enemies: &mut Vec<Enemy>) {
-        self.wave_index += 1;
-
         // Flanqueo periódico estilo Final Mission: unidades rápidas que entran por el
         // borde opuesto al avance para romper la formación del jugador (márgenes seguros).
         if self.wave_index % 6 == 0 && enemies.len() < 9 {
@@ -887,6 +930,16 @@ impl LevelManager {
             7 => self.spawn_stage7_wave(screen_w, screen_h, enemies),
             _ => self.spawn_stage8_wave(screen_w, screen_h, enemies),
         }
+    }
+
+    fn spawn_descent_carrier(&mut self, screen_w: f32, screen_h: f32, enemies: &mut Vec<Enemy>) {
+        let item = self.next_stage_item();
+        enemies.push(Self::make_vertical_carrier(
+            screen_w * 0.48,
+            screen_h + 52.0,
+            item,
+            -68.0,
+        ));
     }
 
     /// Stage 1: Tierra - Nueva York en Ruinas (autopista, pozos de torre, azoteas y fortaleza TITAN-01).
@@ -1251,7 +1304,7 @@ impl LevelManager {
                 }
             }
             StagePhase::DescendDown => {
-                // Sección 4: Descenso al aire libre desde las azoteas de vuelta al viaducto urbano
+                // Descenso desde las azoteas por la fábrica de drones.
                 let sy = screen_h + 28.0;
                 match w_idx % 6 {
                     0 => {
@@ -1280,13 +1333,7 @@ impl LevelManager {
                         }
                     }
                     2 => {
-                        let item = self.next_stage_item();
-                        enemies.push(Self::make_vertical_carrier(
-                            screen_w * 0.48,
-                            sy + 24.0,
-                            item,
-                            -68.0,
-                        ));
+                        self.spawn_descent_carrier(screen_w, screen_h, enemies);
                         enemies.push(Self::make_vertical_enemy(
                             screen_w * 0.70,
                             sy + 40.0,
@@ -3177,6 +3224,59 @@ impl LevelManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn factory_call_is_a_single_pulse_in_the_first_stage_only() {
+        let mut lm = LevelManager::new(1);
+        for stage in (1..=8).chain([1]) {
+            lm.set_stage(stage);
+            let mut enemies = Vec::new();
+            lm.stage_progress = FACTORY_CALL_PROGRESS - 0.00001;
+            lm.distance_traveled = lm.stage_progress * lm.config.stage_length;
+            lm.update(1.0 / 60.0, 960., 540., &mut enemies);
+            assert_eq!(lm.event_factory_call, stage == 1);
+            lm.update(0., 960., 540., &mut enemies);
+            assert!(!lm.event_factory_call);
+        }
+    }
+
+    #[test]
+    fn factory_launch_replaces_one_formation_and_preserves_its_supply() {
+        for wave in 1..=6 {
+            let mut lm = LevelManager::new(1);
+            lm.current_phase = StagePhase::DescendDown;
+            lm.stage_progress = FACTORY_WARNING_PROGRESS;
+            lm.distance_traveled = lm.stage_progress * lm.config.stage_length;
+            lm.wave_index = wave - 1;
+            lm.stage_carrier_count = 5;
+            lm.spawn_timer = if wave == 6 { 1.5 } else { 0.0 };
+            let mut enemies = Vec::new();
+            for _ in 0..75 {
+                lm.update(1.0 / 60.0, 960., 540., &mut enemies);
+                if lm.stage_progress >= FACTORY_LAUNCH_PROGRESS {
+                    break;
+                }
+                assert!(enemies.is_empty());
+                assert_eq!(lm.wave_index, wave - 1);
+            }
+            assert_eq!(lm.wave_index, wave);
+            let drone = enemies.pop().unwrap();
+            assert_eq!(drone.enemy_type, EnemyType::PatrolDrone);
+            assert!(drone.hackable && !drone.is_anchored() && drone.vy < 0.0);
+            assert_eq!((drone.x, drone.y), (0.61 * 960., 560.));
+            assert_eq!(lm.stage_carrier_count, 5 + usize::from(wave == 2));
+            if wave == 2 {
+                let supply = enemies.pop().unwrap();
+                assert_eq!(supply.item_drop, Some(ItemType::Bomb));
+                assert_eq!(supply.enemy_type, EnemyType::ItemCarrier);
+            }
+            for _ in 0..60 {
+                lm.update(1.0 / 60.0, 960., 540., &mut enemies);
+            }
+            assert!(enemies.is_empty());
+            assert_eq!(lm.wave_index, wave);
+        }
+    }
 
     fn is_supported_spanish_char(ch: char) -> bool {
         ch == ' '

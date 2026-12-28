@@ -1280,15 +1280,212 @@ impl Renderer {
 
         if stage != 1 {
             self.distant_battle(buffer, stage, s_x, s_y, t);
+            self.distant_patrol(buffer, stage, s_x, s_y, t);
         }
 
-        self.distant_patrol(buffer, stage, s_x, s_y, t);
         self.draw_lateral_flanks(buffer, stage, s_y);
+    }
+
+    /// El reloj marca las 03:24. Bajo el parte falso de las 03:17 sigue el tren
+    /// de la cámara civil, con su franja naranja y los faros apagados.
+    fn manhattan_station(&self, b: &mut [u32], x: isize, deck: isize) {
+        if x - 630 >= self.width as isize || x + 228 < 0 || deck - 310 >= self.height as isize {
+            return;
+        }
+        let copper = 0xFF995D40;
+        let edge = 0xFFD39B6B;
+        let night = 0xFF070F1D;
+        let y = deck - 232;
+        // Galerías acristaladas a ambos lados de la torre del reloj.
+        for side in [-1, 1] {
+            let wing = if side < 0 { x - 222 } else { x + 54 };
+            self.draw_rect_vgrad(b, wing, y + 56, 168, 176, 0xFF523433, night);
+            self.draw_rect(b, wing, y + 56, 168, 2, copper);
+            for i in 0..4 {
+                let cx = wing + 21 + i * 42;
+                self.draw_aa_circle(b, cx as f32, y as f32 + 96., 17., 0xFF35606A, copper, 2.);
+                self.draw_rect_vgrad(b, cx - 15, y + 96, 31, 50, 0xFF35606A, 0xFF101C2C);
+                for dx in [-6, 5] {
+                    self.draw_rect(b, cx + dx, y + 82, 2, 64, 0xFF251F29);
+                }
+                self.draw_rect(b, cx - 16, y + 98, 33, 2, 0xFF251F29);
+                self.draw_rect(b, cx - 21, y + 62, 42, 3, 0xFF322331);
+                self.draw_rect(b, cx - 20, y + 74, 2, 68, copper);
+            }
+        }
+        // Torre escalonada de cobre con agujas de longitudes distintas.
+        for (dy, half) in [(-68, 13), (-59, 30), (-47, 48), (-36, 58)] {
+            self.draw_rect_vgrad(
+                b,
+                x - half,
+                y + dy,
+                (2 * half) as usize,
+                184,
+                0xFF704132,
+                0xFF211A26,
+            );
+            self.draw_rect(b, x - half, y + dy, (2 * half) as usize, 2, copper);
+        }
+        for dx in [-55, -48, 44, 51] {
+            self.draw_rect_hgrad(b, x + dx, y - 34, 5, 141, copper, 0xFF301F25);
+        }
+        let (cx, cy) = (x as f32, y as f32);
+        self.draw_aa_circle(b, cx, cy, 44., night, edge, 2.);
+        self.draw_aa_circle(b, cx, cy, 37., 0xFF182537, copper, 3.);
+        for i in 0..12 {
+            let (dx, dy) = (i as f32 * std::f32::consts::FRAC_PI_6).sin_cos();
+            let inner = if i % 3 == 0 { 24. } else { 28. };
+            self.draw_aa_capsule(
+                b,
+                cx + inner * dx,
+                cy + inner * dy,
+                cx + 31. * dx,
+                cy + 31. * dy,
+                1.,
+                edge,
+            );
+        }
+        self.draw_aa_capsule(b, cx, cy, cx + 17., cy + 4., 1.9, 0xFFF2BE87);
+        self.draw_aa_capsule(b, cx, cy, cx + 16., cy + 22., 1., 0xFFFFD59C);
+        self.draw_circle(b, x, y, 3, copper);
+        self.draw_text_centered(b, "MANHATTAN", x, y + 53, edge, 1);
+
+        // El cartel de NYX y la marquesina comparten las ménsulas de la estación.
+        self.draw_rect(b, x - 128, y + 76, 256, 52, night);
+        self.draw_rect(b, x - 128, y + 76, 256, 2, edge);
+        self.draw_text_centered(
+            b,
+            "03:24   ANDÉN 01   SALIÓ 03:17",
+            x,
+            y + 85,
+            0xFFE5B586,
+            1,
+        );
+        self.draw_text_centered(b, "EVACUACIÓN COMPLETA", x, y + 101, 0xFF78C7AD, 2);
+        self.draw_rect_vgrad(b, x - 228, y + 128, 456, 12, copper, 0xFF241C27);
+        self.draw_rect(b, x - 228, y + 128, 456, 2, edge);
+        self.draw_rect_vgrad(b, x - 623, deck - 90, 843, 90, 0xFF172135, night);
+        for j in 0..15 {
+            let post = x - 622 + j * 60;
+            self.draw_rect(b, post, deck - 90, 6, 90, 0xFF2E3745);
+            self.draw_rect(b, post, deck - 88, 22, 2, 0xFF687A84);
+        }
+        self.draw_rect(b, x - 630, deck - 20, 850, 3, 0xFF3A516A);
+        for car in 0..5 {
+            let end = x + 182 - car * 160;
+            let top = deck - 72;
+            if end + 18 < 0 || end - 156 >= self.width as isize {
+                continue;
+            }
+            self.draw_rect(b, end - 93, top - 4, 64, 4, 0xFF303E53);
+            self.draw_rect_vgrad(b, end - 156, top, 156, 46, 0xFF415976, 0xFF192A42);
+            self.draw_rect(b, end - 154, top, 152, 2, 0xFF7891AA);
+            self.draw_rect(b, end - 156, top + 34, 156, 4, 0xFFC88032);
+            for i in 0..6 {
+                let wx = end - 25 - i * 25;
+                self.draw_rect(b, wx, top + 7, 19, 21, 0xFF0D192C);
+                self.draw_rect(b, wx, top + 7, 19, 3, 0xFF060D1A);
+            }
+            for dx in [-138, -24] {
+                self.draw_circle(b, end + dx, top + 46, 5, 0xFF213049);
+            }
+            let door = end - 102;
+            for jamb in [door - 2, door + 29] {
+                self.draw_rect(b, jamb, top + 3, 2, 43, night);
+            }
+            if car == 0 {
+                // Cabina hacia la boca del túnel.
+                let (u, v) = (end as f32, top as f32);
+                self.draw_poly(
+                    b,
+                    &[
+                        (u - 3., v),
+                        (u + 16., v + 21.),
+                        (u + 16., v + 39.),
+                        (u - 1., v + 46.),
+                        (u - 3., v + 46.),
+                    ],
+                    0xFF314865,
+                );
+                self.draw_poly(
+                    b,
+                    &[
+                        (u - 6., v + 5.),
+                        (u, v + 5.),
+                        (u + 14., v + 22.),
+                        (u - 6., v + 22.),
+                    ],
+                    night,
+                );
+                self.draw_rect(b, end - 2, top + 34, 13, 4, 0xFFC88032);
+                self.draw_rect(b, end + 11, top + 32, 5, 6, night);
+                self.draw_rect_vgrad(b, door, top + 4, 29, 42, 0xFFF6C483, 0xFF984639);
+                self.draw_rect(b, door, top + 4, 29, 2, 0xFFFFDC9D);
+                for (dx, dy) in [(8, 17), (20, 23)] {
+                    self.draw_circle(b, door + dx, top + dy, 4, 0xFF301F29);
+                    self.draw_rect(
+                        b,
+                        door + dx - 4,
+                        top + dy + 4,
+                        9,
+                        (42 - dy - 4) as usize,
+                        0xFF301F29,
+                    );
+                }
+            } else {
+                self.draw_rect(b, door + 14, top + 4, 1, 42, night);
+            }
+        }
+    }
+
+    /// Siluetas que cruzan hacia la estación tras la vidriera de la pasarela.
+    fn evacuation_bridge(&self, b: &mut [u32], x: isize, floor: isize, t: f32) {
+        if floor < 0
+            || floor - 52 >= self.height as isize
+            || x + 480 < 0
+            || x >= self.width as isize
+        {
+            return;
+        }
+        let shade = 0xFF0A1728;
+        self.draw_rect_vgrad(b, x, floor - 39, 480, 39, 0xFF142A3D, 0xFF497178);
+        for offset in [0., 53., 77., 163., 190., 246., 380., 397.] {
+            let phase = t * 24. + offset;
+            let px = x as f32 + 468. - phase.rem_euclid(456.);
+            let stride = (phase * 0.35).sin() * 4.;
+            let py = floor as f32 - 18. - stride.abs() * 0.36;
+            self.draw_aa_circle(b, px - 2., py - 5., 3., shade, 0, 0.);
+            self.draw_aa_capsule(b, px - 1., py, px + 1., py + 8., 3., shade);
+            for step in [-stride, stride] {
+                self.draw_aa_capsule(b, px, py + 7., px + step, floor as f32, 1., shade);
+                self.draw_aa_capsule(b, px, py + 1., px - step * 1.5, py + 7., 1., shade);
+            }
+        }
+        self.draw_rect(b, x, floor - 42, 480, 4, 0xFF89543B);
+        for edge in [x, x + 460] {
+            self.draw_rect(b, edge, floor - 38, 20, 38, shade);
+        }
+        for bay in 0..=10 {
+            let post = x + bay * 48;
+            self.draw_rect(b, post - 2, floor - 38, 4, 38, shade);
+            if bay < 10 {
+                self.draw_rect(b, post + 5, floor - 36, 18, 1, 0xFF8EBBB5);
+            }
+        }
+        self.draw_rect(b, x + 146, floor - 50, 188, 19, shade);
+        self.draw_text_centered(
+            b,
+            "<< EVACUACIÓN   ANDÉN 01",
+            x + 240,
+            floor - 44,
+            0xFF89C4B8,
+            1,
+        );
     }
 
     /// Nivel 1: Nueva York en Ruinas — mundo 2D lineal continuo (s_x, s_y):
     /// calle y viaducto en y=0, ascenso libre bordeando rascacielos de altura finita hasta
-    /// emerger AL AIRE LIBRE sobre las azoteas de Manhattan y descenso limpio de vuelta a la ciudad.
+    /// las azoteas de Manhattan y descenso por la fábrica de drones hasta el túnel.
     fn render_stage_1_earth(&self, buffer: &mut [u32], s_x: f32, s_y: f32, t: f32) {
         let (w, h) = (self.width, self.height);
         let alt = (-s_y / 4400.0).clamp(0.0, 1.0);
@@ -1325,61 +1522,7 @@ impl Renderer {
             self.draw_aa_circle(buffer, moon_x + dx, moon_y + dy, r, col, 0x66CBD5E1, 0.7);
         }
 
-        // Nubes tormentosas suaves en altura con borde iluminado por relámpagos
-        let storm_flash = t % 5.7 < 0.24;
-        self.lightning(buffer, t, s_x);
-        let cloud_scroll = (s_x * 0.08) as isize;
-        let cloud_y_off = (-s_y * 0.025).round() as isize;
-        for c in 0..(w / 76 + 3) {
-            let cx = c as isize * 76 - cloud_scroll.rem_euclid(76);
-            let cy = 18
-                + ((c * 17) % 26) as isize
-                + (cloud_y_off / 3)
-                + ((t * 0.4 + c as f32).sin() * 3.0) as isize;
-            let wob = ((c * 7) % 5) as f32 * 1.6;
-            let rim = if storm_flash && c % 2 == 0 {
-                0xAA9333EA
-            } else {
-                0x66312E81
-            };
-            let body = 0xAA0D0A1C;
-            self.draw_aa_circle(
-                buffer,
-                cx as f32 + 12.0 + wob,
-                cy as f32 + 2.0,
-                19.0,
-                body,
-                0,
-                0.0,
-            );
-            self.draw_aa_circle(
-                buffer,
-                cx as f32 + 34.0,
-                cy as f32 - 3.0,
-                15.0,
-                body,
-                0,
-                0.0,
-            );
-            self.draw_aa_circle(
-                buffer,
-                cx as f32 + 54.0 - wob,
-                cy as f32 + 3.0,
-                17.0,
-                body,
-                0,
-                0.0,
-            );
-            self.draw_aa_capsule(
-                buffer,
-                cx as f32 + 6.0,
-                cy as f32 + 12.0,
-                cx as f32 + 62.0,
-                cy as f32 + 12.0,
-                1.4,
-                rim,
-            );
-        }
+        self.storm_front(buffer, s_x, s_y, t, moon_x, moon_y);
 
         // Capa lejana (0.14x H, 0.14x V): horizonte Art-Deco variado que deja ver cielo, luna y derrumbes
         let far_vx = (s_x * 0.14) as isize;
@@ -1389,11 +1532,11 @@ impl Renderer {
         let far_last = far_first + (w as isize / far_sp) + 3;
         for col in far_first..=far_last {
             let bx = col * far_sp - far_vx;
-            let _idx = col.rem_euclid(4096) as usize;
-            let (height, _, drop) = Self::skyline(col, far_vx as f32, self.width as f32);
+            // El derrumbe y sus escombros en distant_battle usan la misma cámara.
+            let (height, _, drop) = Self::skyline(col, s_x, self.width as f32);
             let bld_h = height - drop.round() as isize;
             let by_raw = h as isize - 46 - bld_h + far_vy;
-            if by_raw >= h as isize {
+            if by_raw >= h as isize + 52 {
                 continue;
             }
             let by = by_raw.max(-30);
@@ -1417,36 +1560,38 @@ impl Renderer {
         self.draw_rect_vgrad(buffer, 0, h as isize - 170, w, 120, 0x00131932, 0x3E1B193A);
         self.distant_battle(buffer, 1, s_x, s_y, t);
 
-        // Capa media (0.30x H, 0.28x V): rascacielos 2.5D con azoteas reales en altura finita (1080..1460)
-        // Al llegar a s_y = -4320 (+1210 px), sus azoteas quedan en y = 244..624 (aire libre sobre la ciudad).
+        // Capa media. Cada manzana conserva sus alturas, materiales y plantas a oscuras
+        // al cambiar de eje o al reaparecer desde abajo durante el descenso.
         let mid_vx = (s_x * 0.30) as isize;
         let mid_vy = (-s_y * 0.28).round() as isize;
         let mid_sp = 136isize;
         let mid_first = mid_vx.div_euclid(mid_sp) - 1;
         let mid_last = mid_first + (w as isize / mid_sp) + 3;
-        let story_h = 22isize;
 
         for col in mid_first..=mid_last {
-            let bx = col * mid_sp - mid_vx;
             let idx = col.rem_euclid(4096) as usize;
-            let bld_h = if idx % 2 == 1 {
-                195 + (Self::hash(idx * 53 + 7) % 125) as isize
+            let seed = Self::hash(idx * 53 + 7);
+            let bx = col * mid_sp - mid_vx + (seed % 20) as isize;
+            let bld_h = if matches!(idx % 9, 1 | 3 | 5 | 6 | 8) {
+                132 + (seed % 225) as isize
             } else {
-                1140 + (Self::hash(idx * 53 + 7) % 300) as isize
+                1100 + (seed % 330) as isize
             };
             let by_raw = h as isize - 46 - bld_h + mid_vy;
-            if by_raw >= h as isize {
+            if by_raw >= h as isize + 48 || bx >= w as isize + 2 || bx + 130 < 0 {
                 continue;
             }
             let by = by_raw.max(-50);
             let draw_h = (h as isize - by).max(0) as usize;
-            if draw_h == 0 {
-                continue;
-            }
-            let fw = 78usize;
+            // Viviendas de ladrillo, oficinas de cristal y depósitos de servicio.
+            let (fw, story_h, bays, shade, light) = match idx % 5 {
+                1 | 2 => (84, 20, 4, 0xFF241F30, 0xFFCC945C),
+                0 | 3 => (96, 24, 3, 0xFF162940, 0xFF4D9AB9),
+                _ => (76, 29, 2, 0xFF192337, 0xFF7789AF),
+            };
             let sw = 18usize;
 
-            self.draw_rect_vgrad(buffer, bx, by, fw, draw_h, 0xFF18263E, 0xFF0E1626);
+            self.draw_rect_vgrad(buffer, bx, by, fw, draw_h, shade, 0xFF0E1626);
             self.draw_rect_vgrad(
                 buffer,
                 bx + fw as isize,
@@ -1462,7 +1607,30 @@ impl Renderer {
             if by_raw >= -40 {
                 self.draw_rect(buffer, bx - 2, by_raw, fw + 4, 4, 0xFF3E526E);
                 self.draw_rect(buffer, bx - 2, by_raw + 4, fw + 2, 3, 0xFF080D18);
-                if idx % 3 == 0 {
+                if idx % 5 == 1 {
+                    // Depósito cilíndrico apoyado en una celosía.
+                    let (x, y) = ((bx + 41) as f32, by_raw as f32);
+                    for dx in [-10., 10.] {
+                        self.draw_aa_capsule(buffer, x + dx, y, x - dx, y - 14., 1., 0xFF36445A);
+                    }
+                    self.draw_rect_hgrad(
+                        buffer,
+                        bx + 26,
+                        by_raw - 36,
+                        30,
+                        24,
+                        0xFF453646,
+                        0xFF11192A,
+                    );
+                    self.draw_poly(
+                        buffer,
+                        &[(x - 18., y - 36.), (x, y - 45.), (x + 18., y - 36.)],
+                        0xFF394962,
+                    );
+                    for dy in [-32, -17] {
+                        self.draw_rect(buffer, bx + 25, by_raw + dy, 32, 2, 0xFF192137);
+                    }
+                } else if idx % 3 == 0 {
                     // Depósito de agua y caseta de ascensor en azotea
                     self.draw_beveled_panel(
                         buffer,
@@ -1518,33 +1686,86 @@ impl Renderer {
                 }
             }
 
-            // Ventanas indexadas en coordenadas de mundo (totalmente estables en X e Y)
-            let first_story = (by - mid_vy - 12).div_euclid(story_h);
-            let last_story = (h as isize - mid_vy).div_euclid(story_h) + 1;
+            let first_story = (-by_raw).div_euclid(story_h).max(0);
+            let last_story = (h as isize - by_raw).div_euclid(story_h);
+            let pitch = (fw as isize - 12) / bays;
+            let glass = (pitch - 7) as usize;
             for st in first_story..=last_story {
-                let wy = st * story_h + mid_vy + 12;
-                if wy < by_raw + 8 || wy >= h as isize {
-                    continue;
-                }
-                if st.rem_euclid(4) == 0 {
+                let wy = by_raw + st * story_h + 10;
+                let floor = Self::hash(idx * 97 + st as usize * 13);
+                let dark = floor % 4 == 0 || (idx % 5 == 4 && st % 8 < 4);
+                if st % 4 == 0 {
                     self.draw_rect(buffer, bx - 1, wy - 4, fw + 2, 2, 0xFF283750);
                     self.draw_rect(buffer, bx, wy - 2, fw, 2, 0xFF080D16);
                 }
-                for wc in 0..3isize {
-                    let wx = bx + 11 + wc * 21;
-                    let w_hash =
-                        Self::hash(idx * 97 + st.rem_euclid(512) as usize * 13 + wc as usize * 7);
-                    self.draw_rect(buffer, wx - 1, wy - 1, 11, 12, 0xFF070B14);
-                    let wcol = match w_hash % 9 {
-                        0 => 0xFF00E5FF,
-                        1 => 0xFFF59E0B,
-                        2 => 0xFF38BDF8,
-                        3 | 4 => 0xFF1E293B,
-                        _ => 0xFF0B101D,
-                    };
-                    self.draw_rect(buffer, wx, wy, 9, 10, wcol);
-                    if w_hash % 9 <= 2 {
-                        self.draw_rect(buffer, wx, wy, 9, 2, 0x55FFFFFF);
+                for wc in 0..bays {
+                    let wx = bx + 9 + wc * pitch;
+                    let lit = !dark && (floor >> (2 + wc * 3)) & 7 < 3;
+                    self.draw_rect(buffer, wx - 1, wy - 1, glass + 2, 12, 0xFF080E19);
+                    if lit {
+                        self.draw_rect_vgrad(buffer, wx, wy, glass, 10, light, 0xFF273548);
+                        self.draw_rect(buffer, wx + pitch / 2 - 4, wy, 2, 10, shade);
+                    } else {
+                        self.draw_rect(buffer, wx, wy, glass, 2, 0xFF152034);
+                    }
+                }
+            }
+
+            // La brecha corta varias plantas. Del forjado incendiado sube el humo.
+            if idx % 5 == 3 {
+                let x = (bx + 45) as f32;
+                let y = (by_raw + 94) as f32;
+                if y > -45. && y < h as f32 + 75. {
+                    self.draw_poly(
+                        buffer,
+                        &[
+                            (x - 46., y - 23.),
+                            (x - 24., y - 21.),
+                            (x - 20., y - 37.),
+                            (x - 8., y - 18.),
+                            (x + 19., y - 25.),
+                            (x + 32., y + 10.),
+                            (x + 9., y + 15.),
+                            (x - 15., y + 38.),
+                            (x - 47., y + 29.),
+                        ],
+                        0xFF060B16,
+                    );
+                    self.draw_aa_capsule(buffer, x - 43., y + 17., x - 8., y + 23., 2., 0xFF3D3742);
+                    self.draw_aa_capsule(buffer, x + 3., y + 19., x + 25., y + 1., 1., 0xFF69413D);
+                    let flame = y - (t * 8.).sin() * 4.;
+                    self.draw_poly(
+                        buffer,
+                        &[
+                            (x - 23., y + 19.),
+                            (x - 15., flame + 8.),
+                            (x - 13., y + 14.),
+                            (x - 6., flame),
+                            (x - 3., y + 13.),
+                            (x + 1., y + 20.),
+                        ],
+                        0xFF955533,
+                    );
+                    self.draw_point_light(
+                        buffer,
+                        x as isize - 9,
+                        y as isize + 16,
+                        22,
+                        0xFFFA581D,
+                        0.36 + 0.09 * (t * 7.).sin(),
+                    );
+                    for i in 0..6 {
+                        let age = (t * 0.32 + i as f32 / 6.).fract();
+                        let alpha = (88. * (1. - age)) as u32;
+                        self.draw_aa_circle(
+                            buffer,
+                            x - 10. + age * age * 34.,
+                            y + 10. - age * 62.,
+                            6. + age * 14.,
+                            (alpha << 24) | 0x394153,
+                            0,
+                            0.,
+                        );
                     }
                 }
             }
@@ -1552,12 +1773,12 @@ impl Renderer {
             // Letrero neón anclado a la fachada en coordenada de mundo
             if idx % 2 == 0 {
                 let sign_story = (by_raw - mid_vy + 60).div_euclid(story_h) * story_h + mid_vy;
-                if sign_story > by_raw + 12 && sign_story + 20 < h as isize {
+                if sign_story > -30 && sign_story < h as isize + 16 {
                     let flicker = (t * 11.0 + idx as f32 * 4.3).sin() > -0.35;
                     let (txt, ncol) = match idx % 6 {
                         0 => ("NEO-NY", if flicker { 0xFFFF007F } else { 0xFF4A0028 }),
                         2 => ("NYX GRID", if flicker { 0xFF00F0FF } else { 0xFF003844 }),
-                        _ => ("AI CORE", if flicker { 0xFFFFD700 } else { 0xFF473300 }),
+                        _ => ("TÚNEL N", if flicker { 0xFFDBA854 } else { 0xFF473300 }),
                     };
                     self.draw_beveled_panel(
                         buffer,
@@ -1579,44 +1800,79 @@ impl Renderer {
             }
         }
 
-        // Capa cercana (0.55x H, 0.42x V): torres de primer plano con azoteas reales en altura finita
-        // En s_y = 0 son gigantes; al subir a s_y = -4320 (+1814 px), sus azoteas quedan en y = 344..484
-        // formando la línea de azoteas por debajo del jugador en el cielo abierto.
+        // Capa cercana. La torre 12 lleva al reloj y la 14 al repetidor del andén.
         let near_vx = (s_x * 0.55) as isize;
         let near_vy = (-s_y * 0.42).round() as isize;
         let near_sp = 276isize;
-        let near_first = near_vx.div_euclid(near_sp) - 1;
-        let near_last = near_first + (w as isize / near_sp) + 3;
+        // Mantener el semáforo a la derecha de la grúa también en panorámico.
+        let signal_offset = 136 + (w.saturating_sub(960) as f32 * 0.65).round() as isize;
+        let near_first = (near_vx - signal_offset - 31).div_euclid(near_sp);
+        let near_last = (near_vx + w as isize + 4).div_euclid(near_sp);
         for col in near_first..=near_last {
             let bx = col * near_sp - near_vx;
             let idx = col.rem_euclid(4096) as usize;
-            let bld_h = if idx % 2 == 1 {
-                155 + (Self::hash(idx * 41 + 3) % 95) as isize
+            let bld_h = if idx % 2 == 1 || matches!(col, 2 | 6 | 10) {
+                92 + (Self::hash(idx * 41 + 3) % 175) as isize
             } else {
                 1855 + (Self::hash(idx * 41 + 3) % 125) as isize
             };
             let by_raw = h as isize - 46 - bld_h + near_vy;
-            if by_raw < h as isize {
+            let visible = bx + 118 >= 0 || (col == 14 && bx + signal_offset + 31 >= 0);
+            if by_raw < h as isize + 186 && bx < w as isize + 4 && visible {
                 let by = by_raw.max(-20);
                 let draw_h = (h as isize - by).max(0) as usize;
                 let fw = 94usize;
                 let sw = 22usize;
                 self.draw_rect_vgrad(buffer, bx, by, fw, draw_h, 0xFF152035, 0xFF0A101D);
                 self.draw_rect(buffer, bx + fw as isize, by + 5, sw, draw_h, 0xFF060912);
-                for pil in 0..4isize {
+                let pillars = if col == 12 { 2 } else { 3 + idx % 3 };
+                let pitch = 88 / pillars as isize;
+                for pil in 0..pillars as isize {
                     self.draw_rect_hgrad(
                         buffer,
-                        bx + 10 + pil * 22,
+                        bx + 4 + pil * pitch,
                         by + 6,
                         8,
                         draw_h.saturating_sub(6),
-                        0xFF23324D,
+                        if col == 12 { 0xFF89513D } else { 0xFF293857 },
                         0xFF0E1524,
                     );
                 }
+                let band = if col == 12 {
+                    68
+                } else {
+                    90 + 15 * (idx % 4) as isize
+                };
+                let mut ledge = by_raw + band;
+                while ledge < h as isize {
+                    if ledge >= -42 {
+                        self.draw_rect(buffer, bx, ledge, fw, 9, 0xFF080E1A);
+                        self.draw_rect(buffer, bx, ledge, fw, 1, 0xFF30445F);
+                        if col == 12 {
+                            self.draw_rect(buffer, bx + 3, ledge, 88, 2, 0xFF89513D);
+                            for dx in [14, 58] {
+                                self.draw_rect_vgrad(
+                                    buffer,
+                                    bx + dx,
+                                    ledge + 13,
+                                    24,
+                                    29,
+                                    0xFF264A5D,
+                                    0xFF10192C,
+                                );
+                                self.draw_rect(buffer, bx + dx + 11, ledge + 13, 2, 29, 0xFF10192C);
+                            }
+                        }
+                    }
+                    ledge += band;
+                }
                 if by_raw >= -18 {
-                    // Tejado acorazado con borde luminoso cian, barandilla y equipamiento de azotea
-                    self.draw_rect(buffer, bx - 3, by_raw, fw + 6, 4, 0xFF38BDF8);
+                    let rim = match col {
+                        12 => 0xFFC9814F,
+                        14 => 0xFF38BDF8,
+                        _ => 0xFF405678,
+                    };
+                    self.draw_rect(buffer, bx - 3, by_raw, fw + 6, 4, rim);
                     self.draw_rect(buffer, bx - 2, by_raw + 4, fw + 4, 4, 0xFF090E18);
                     self.draw_rect(
                         buffer,
@@ -1631,13 +1887,13 @@ impl Renderer {
                     }
                     if col == 14 {
                         // Repetidor del andén en la azotea que cruza la radio del 44 %.
-                        let x = bx + 64;
-                        let y = by_raw - 101;
+                        let x = bx + signal_offset;
+                        let y = by_raw - 159;
                         let since = self.stage_progress - crate::level::MID_ALERT_PROGRESS;
                         let brake =
                             (0.009..0.013).contains(&since) || (0.017..0.021).contains(&since);
-                        self.draw_rect(buffer, x - 4, y + 12, 8, 89, 0xff0c162a);
-                        self.draw_rect(buffer, x - 3, y + 12, 2, 89, 0xff50749b);
+                        self.draw_rect(buffer, x - 4, y + 12, 8, 147, 0xff0c162a);
+                        self.draw_rect(buffer, x - 3, y + 12, 2, 147, 0xff50749b);
                         self.draw_rect(buffer, x - 16, y - 15, 33, 52, 0xff071329);
                         self.draw_rect(buffer, x - 15, y - 15, 31, 2, 0xff64748b);
                         for (dy, color, active) in
@@ -1670,17 +1926,18 @@ impl Renderer {
             }
         }
 
-        // Pasarelas aéreas 2.5D fijas en altitudes medias del ascenso/descenso (cielo despejado sobre azoteas)
-        let girder_off = (s_x * 0.55).round() as isize;
-        for &world_alt in &[680.0f32, 1220.0f32] {
-            let by = (h as f32 - 46.0 - world_alt - s_y * 0.42).round() as isize;
-            if by > 48 && by < h as isize - 38 {
+        let station_x = 12 * near_sp + 58 - near_vx;
+        let deck = h as isize - 46 + near_vy;
+        self.manhattan_station(buffer, station_x, deck);
+        self.evacuation_bridge(buffer, station_x + 18, deck - 680, t);
+        for by in [deck - 680, deck - 1220] {
+            if by > -26 && by < h as isize + 5 {
                 self.draw_rect_vgrad(buffer, 0, by + 16, w, 10, 0x5502040A, 0x0002040A);
                 self.draw_rect_vgrad(buffer, 0, by, w, 16, 0xCC1E293B, 0xCC0B1220);
                 self.draw_rect(buffer, 0, by, w, 2, 0xFF475569);
                 self.draw_rect(buffer, 0, by + 15, w, 1, 0xFF060912);
                 let bay = 48isize;
-                let g0 = girder_off.rem_euclid(bay);
+                let g0 = near_vx.rem_euclid(bay);
                 for k in -1..=(w as isize / bay + 2) {
                     let gx = k * bay - g0;
                     self.draw_rect(buffer, gx, by + 2, 3, 13, 0xFF334155);
@@ -1693,12 +1950,15 @@ impl Renderer {
                         0.9,
                         0xFF283548,
                     );
-                    if k.rem_euclid(4) == 0 {
-                        self.draw_circle(buffer, gx + 1, by - 2, 2, 0xFFF59E0B);
+                    if (k + near_vx.div_euclid(bay)).rem_euclid(4) == 0 {
+                        self.draw_circle(buffer, gx + 1, by - 2, 2, 0xFFB07A44);
                     }
                 }
             }
         }
+
+        self.distant_patrol(buffer, 1, s_x, s_y, t);
+        self.draw_factory_route(buffer);
 
         // Viaducto urbano 2.5D anclado estrictamente a y = 0 del mundo (nunca reaparece en las alturas;
         // baja fuera de pantalla al ascender y vuelve a subir suavemente al descender a la ciudad).

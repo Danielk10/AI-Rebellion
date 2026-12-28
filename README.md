@@ -10,9 +10,9 @@
 
 En 2099, la red de defensa NYX utiliza las voces de los desaparecidos para desviar al escuadrón EXO. Desde Nueva York hasta el núcleo de la red, tu tarea es mantener con vida a los evacuados y descubrir quién sigue pidiendo ayuda.
 
-[Descargar APK universal de Android · v1.0.0-rc12](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc12/IA-Rebellion-v1.0.0-rc12-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc12) · [Plan y pruebas](PLAN.md)
+[Descargar APK universal de Android · v1.0.0-rc13](https://github.com/Danielk10/AI-Rebellion/releases/download/v1.0.0-rc13/IA-Rebellion-v1.0.0-rc13-universal.apk) · [Prelanzamiento](https://github.com/Danielk10/AI-Rebellion/releases/tag/v1.0.0-rc13) · [Plan y pruebas](PLAN.md)
 
-**RC12** · El panel de Manhattan asegura que el último tren ya salió. Mara, su conductora, sigue esperando a que termine de subir la gente. Busca la señal del freno en las azoteas y abre el túnel norte. Para ver la misma historia en todas las pantallas, instala RC12 en los dispositivos del grupo.
+**RC13** · Una estación de cobre marca las 03:24 frente a la salida de las 03:17 mientras el frente de tormenta cubre las azoteas de Nueva York. Sigue la carcasa amarilla de tres franjas hasta la fábrica de drones sobre el túnel norte: al 60 % entra la radio de Sigourney, el riel avisa 1,2 s antes y al 66 % despega una patrulla convertible. Para jugar en grupo, instala RC13 en todos los dispositivos: el protocolo 4 advierte de versiones incompatibles sin cerrar la sala.
 
 ## Campaña
 
@@ -26,9 +26,25 @@ El [prólogo](docs/rc12/prologo.png) se ajusta al tamaño de tu pantalla en ambo
 
 | La señal de Mara en las azoteas | Jefe TITAN-01 rediseñado (Sector 1) |
 | :---: | :---: |
-| ![Mara acciona el semáforo del andén](docs/rc12/anden.png) | ![Jefe TITAN-01 rediseñado](docs/rc4/boss_sector1.png) |
+| ![Mara y el semáforo del andén junto a la estación](docs/rc12/anden.png) | ![Jefe TITAN-01 rediseñado](docs/rc4/boss_sector1.png) |
 
-Fotogramas del motor Rust. La portada es de RC7, el prólogo y las azoteas de RC12 y el jefe de RC4.
+| Estación de cobre: 03:24, salida 03:17 | Frente de tormenta y relámpago en las azoteas |
+| :---: | :---: |
+| ![Reloj de la estación de Manhattan con evacuación completa y la puerta del tren abierta](docs/rc13/estacion.png) | ![Nubes de tormenta de dos capas con un relámpago en sus bordes](docs/rc13/tormenta.png) |
+
+| Semáforo manual y aviso de Mara al 44 % | Cadena de montaje de la fábrica de drones |
+| :---: | :---: |
+| ![Mara en la radio con el semáforo del andén a la derecha de la grúa](docs/rc13/semaforo.png) | ![Brazo de montaje y carcasa amarilla bajo el techo de cristal](docs/rc13/taller.png) |
+
+| Lente colocada y radio de Sigourney al 60 % | Aviso del riel 1,2 s antes de la salida |
+| :---: | :---: |
+| ![Sigourney avisa mientras la línea sujeta la lente y la carcasa](docs/rc13/lente.png) | ![Riel iluminado con flechas naranjas antes de soltar la patrulla](docs/rc13/aviso.png) |
+
+| Patrulla lanzada al 66 % | Muelle, meta de 12 y compuerta norte |
+| :---: | :---: |
+| ![Patrulla en vuelo tras salir del riel de la fábrica](docs/rc13/patrulla.png) | ![Muelle con el indicador mecánico de doce posiciones](docs/rc13/muelle.png) |
+
+Fotogramas del motor Rust. La portada es de RC7, el prólogo de RC12, las azoteas y la fábrica de RC13 y el jefe de RC4.
 
 * **Nueva partida** te permite elegir uno de los cuatro operadores. Puedes volver al menú sin perder el avance hasta que despegues.
 * **Continuar** recupera el comienzo del último sector alcanzado en solitario, con tu operador, armamento, vidas, bombas, puntos y rescates. En **Multijugador** hay otro guardado para la misma historia.
@@ -133,7 +149,7 @@ En solitario puedes elegir libremente. En cooperativo la plaza determina el oper
 2. Cada invitado elige **Unirse**, toca su piloto preferido y pulsa **Conectar**. Si la plaza está ocupada, el juego prueba las demás. Caben cuatro personas contando a P1.
 3. Si Android lo pide, concede **Dispositivos cercanos** desde API 31 o **Ubicación** en API 24–30 y acepta encender Bluetooth.
 4. **El invitado inicia la vinculación**. Android muestra el código. Comprueba que coincida en ambos dispositivos antes de aceptarlo. El último teléfono vinculado queda seleccionado y el invitado se conecta automáticamente. Para cambiar de teléfono, toca el nombre antes de entrar. Si la búsqueda automática no encuentra la sala, elige el dispositivo de P1 por su nombre.
-5. Cuando haya de dos a cuatro pilotos en línea, P1 pulsa **Iniciar**. Todos ven el mismo prólogo en una partida nueva. Cualquier piloto puede pulsar **Siguiente** u **Omitir** para el grupo. Si dos pilotos avanzan el mismo acto, se avanza una sola vez. Todos pueden pausar. P1 reanuda o reintenta.
+5. Cuando haya de dos a cuatro pilotos en línea, P1 pulsa **Iniciar**. Todos ven el mismo prólogo en una partida nueva. Cualquier piloto puede pulsar **Siguiente** u **Omitir** para el grupo. Si dos pilotos avanzan el mismo acto, se avanza una sola vez. Todos pueden pausar. P1 reanuda o reintenta. RC13 usa el protocolo 4: si un dispositivo lleva una versión anterior, muestra un aviso de incompatibilidad, libera su plaza provisional y permite reintentar con la misma versión sin cerrar la sala del anfitrión.
 
 ### Continuar con otro equipo
 
